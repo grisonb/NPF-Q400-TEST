@@ -447,7 +447,7 @@ async function requestGlobalLinkNpfAuthorization() {
                 finishResolve(docsSession);
             } catch (error) {
                 submitButton.disabled = false;
-                setGlobalLinkPasswordStatus(error?.message || String(error), 'error');
+                setGlobalLinkPasswordStatus(npfTexteErreurNas(error), 'error');
                 try {
                     input.focus();
                     input.select();
@@ -1997,7 +1997,7 @@ function initializeGlobalLinkUi() {
              * v16.53 — ne plus bloquer le bouton pendant un rechargement
              * automatique de captcha pouvant durer 45 s.
              */
-            setGlobalLinkAuthStatus(error.message || String(error), 'error');
+            setGlobalLinkAuthStatus(npfTexteErreurNas(error), 'error');
         } finally {
             if (submitButton) { submitButton.disabled = false; submitButton.textContent = originalText; }
         }

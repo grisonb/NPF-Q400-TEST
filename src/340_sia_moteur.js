@@ -1298,6 +1298,11 @@ function ensureSiaFilterModal() {
                         title="Afficher ou masquer la coupe verticale des espaces devant l'avion">
                     PROFIL ESPACES
                 </button>
+                <!-- v18.14 — calque foudre EUMETSAT (src/400) : à gauche du RADAR, éteint au lancement. -->
+                <button type="button" id="sia-filter-foudre" aria-pressed="false" title="Afficher les éclairs des 30 dernières minutes (EUMETSAT)">
+                    <span class="sia-filter-foudre-titre">FOUDRE OFF</span>
+                    <span class="sia-filter-foudre-heure">EUMETSAT</span>
+                </button>
                 <!-- v18.12 — calque radar Météo-France (src/390) : à gauche du RTBA, éteint au lancement. -->
                 <button type="button" id="sia-filter-radar" aria-pressed="false" title="Afficher le radar de pluie (Météo-France)">
                     <span class="sia-filter-radar-titre">RADAR OFF</span>

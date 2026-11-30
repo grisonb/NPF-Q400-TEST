@@ -46,3 +46,4 @@
 370_rtba.js
 380_meteo_pelics.js
 390_radar_meteo.js
+400_foudre_eumetsat.js

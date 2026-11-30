@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
-Mise à jour : 27/11/2026
-Version de travail actuelle : TEST v18.13
+Mise à jour : 30/11/2026
+Version de travail actuelle : TEST v18.14
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -602,12 +602,16 @@ NON IMPLÉMENTÉ / OUVERT :
   CALQUE RADAR Météo-France (lame d'eau, mm/h, animation 1 h, bouton RADAR du panneau, éteint au lancement ; service VPS
   npf-meteo-radar 1.0.0 PRÉPARÉ, NON INSTALLÉ, compte Météo-France à créer par Bastien) ; étude foudre. À MESURER sur iPad ;
   POUSSÉE le 26/11/2026 (03c5bf6) ; paquet NAS 1.2 INSTALLÉ le 26/11/2026 à 18:23, VALIDÉ sur iPad par Bastien (« Ça
-  fonctionne ») ; compte Météo-France créé par Bastien le 26/11, souscription « Données radar » faite, service radar VPS
-  toujours NON INSTALLÉ ;
+  fonctionne ») ; compte Météo-France créé par Bastien le 26/11, souscription « Données radar » faite ; service radar VPS
+  npf-meteo-radar 1.0.0 INSTALLÉ le 27/11/2026 (VPS redémarré le 27/11 à 13:22, tout est revenu) ;
 - v18.13 : trajet de COMPARAISON carte actuelle / prototype GPU : boutons « Trajet 30 min / 60 min » (DIAG et prototype) =
   départ LFTW (données de l'app), route magnétique 360,0° constante (WMM2025), 250 kt, 8000 ft, suivi ON ; DIAG des deux
-  côtés : départ, route, vitesse, altitude, heure de début, position toutes les 10 min de vol simulé. COMMIT LOCAL, NON
-  POUSSÉE ;
+  côtés : départ, route, vitesse, altitude, heure de début, position toutes les 10 min de vol simulé. POUSSÉE le
+  27/11/2026 (ed59b2f) ;
+- v18.14 : calque FOUDRE (satellite MTG d'EUMETSAT, éclairs des 30 dernières minutes, couleur selon l'âge, bouton FOUDRE à
+  gauche de RADAR, éteint au lancement) ; message « Le NAS ne répond pas, réessaie dans quelques minutes » à la place de
+  « Fetch is aborted ». Service VPS npf-meteo-foudre 1.0.0 PRÉPARÉ, NON INSTALLÉ (compte EUMETSAT à créer par Bastien).
+  À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2509,6 +2513,94 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.14 — CALQUE FOUDRE (SATELLITE MTG D'EUMETSAT) ; MESSAGE « LE NAS NE RÉPOND PAS »
+Date : 30/11/2026
+Base fonctionnelle : v18.13 (commit ed59b2f, poussée le 27/11/2026). Seule la TEST change : pérenne, RUN, BFG et NAS
+inchangés ; VPS : service foudre PRÉPARÉ, NON INSTALLÉ (OK de Bastien attendu). sia.js inchangé (identique à la v17.81).
+Moteur de tuiles, séquenceur, RTBA, météo des pélics, radar, prototype (hors numéros de version) : INCHANGÉS.
+
+0. CONTEXTE
+- v18.13 poussée le 27/11/2026 (ed59b2f) ; GitHub Pages vérifié.
+- Radar Météo-France : service VPS npf-meteo-radar 1.0.0 INSTALLÉ le 27/11/2026 (13:18) par Bastien (OK donné) ; 1er essai
+  arrêté (paquet Ubuntu python3.14-venv absent) puis installateur corrigé (paquet officiel installé par apt, seul ajout
+  système, OK de Bastien) ; vrai fichier HDF5 lu du premier coup ; minuterie toutes les 5 min. Redémarrage du VPS le 27/11 à
+  13:22 (OK de Bastien) : nouveau noyau 7.0.0-44, services bfg-*, Caddy, carte et radar repartis seuls. Constat : sudo du
+  VPS ne demande AUCUN mot de passe (réglage OVH) -> une fenêtre .ps1 agit dès son ouverture.
+- Panne du 30/11 (08:36-08:38Z, iPad en 4G, « Fetch is aborted » sous le code Moyens Nationaux, BFG « Connexion Briefing
+  en cours… ») : ENQUÊTE en lecture seule -> le NAS lui-même ne répondait plus de 08:31:39 à 08:41:00Z (le VPS non plus
+  ne le joignait pas : délais dépassés, pages 502 du Synology) ; coupures du NAS presque chaque jour depuis le 12/11 (27 à
+  53 par jour). Météo des pélics et 4G ÉCARTÉES. Cause côté NAS : INCONNUE (journaux DSM à lire). Statut : À REVOIR.
+- Étude foudre / nuages / vent (30/11) ; décisions de Bastien : ordre foudre -> vent -> nuages ; foudre par le Lightning
+  Imager de MTG (EUMETSAT, précision 5 à 10 km acceptée) ; espace pro Météo-France NON utilisé ; compte EUMETSAT gratuit créé
+  par Bastien, clé UNIQUEMENT sur le VPS ; vent plus tard à 10 m, 2000 ft, FL50, FL100.
+- NOTE VENT (À VÉRIFIER à l'étape vent, NON IMPLÉMENTÉ) : niveaux AROME les plus proches en atmosphère standard :
+  2000 ft (610 m) -> 950 hPa (~540 m, ~1 770 ft) ; 925 hPa (~760 m, ~2 500 ft) juste au-dessus : prendre 950 hPa ou
+  interpoler 950 / 925 hPa ; FL50 -> 850 hPa (~1 460 m, ~4 780 ft) ; FL100 -> 700 hPa (~3 010 m, ~9 880 ft) ; 10 m : vent
+  à 10 m du modèle. Présence exacte des niveaux 950 / 925 hPa dans les paquets AROME 0,025° à vérifier dans le fichier.
+
+A. VPS : SERVICE FOUDRE npf-meteo-foudre 1.0.0 (~/vps-a-copier, PRÉPARÉ, NON INSTALLÉ)
+- Source : EUMETSAT Data Store, EO:EUM:DAT:0691 « LI Lightning Flashes - MTG - 0 degree » (LI-2-LFL), produit « Core »
+  (gratuit, CC BY 4.0, rediffusion autorisée avec la mention « Contient des données EUMETSAT modifiées », reprise dans
+  foudre.json et dans la légende).
+- Retard réel MESURÉ le 30/11 sur 60 produits (10 h, catalogue public) : un produit par tranche de 10 min, publié 29 à 50 s
+  après la fin (médiane 41 s), 180 à 640 Ko. Un éclair arrive sur l'iPad 1 à 14 min après avoir eu lieu (VPS chaque minute,
+  app toutes les 2 min) : PAS du temps réel ; légende = heure de la dernière tranche reçue.
+- Chaque minute (hh:mm:50) : recherche publique, téléchargement des seules tranches nouvelles (jeton OAuth2 clé:secret,
+  renouvelé seul), lecture NetCDF (h5py), seuls les éclairs métropole + Corse (40,5-52 N, 6,5 W-10,5 E) gardés ;
+  foudre.json (écriture atomique) dans /srv/npf-cartes/meteo-foudre (déjà servi par Caddy, CORS grisonb.github.io : AUCUNE
+  modification de Caddy) ; au plus 8 000 éclairs ; dernier fichier GARDÉ en cas d'échec.
+- POURQUOI UN JSON ET PAS DES IMAGES : 1 000 éclairs = 20 Ko (temps calme < 1 Ko) contre 110-175 Ko par image radar ; rien
+  à décoder (une image 1280 x 1200 décodée = 6 Mo) ; couleur selon l'âge recalculée par l'iPad sans nouveau téléchargement ;
+  points nets à tous les zooms.
+- Installation : installer-npf-meteo-foudre-1.0.0.ps1 (arrêt à la première erreur ; saisie MASQUÉE de la clé puis du secret ;
+  sauvegarde de l'état AVANT dans /root, rien d'existant remplacé ; essai réel ; contrôle HTTPS + CORS + mention EUMETSAT ;
+  radar toujours servi ; minuterie ; état APRÈS identique) ; retour arrière séparé (retour-arriere-…ps1) ; notice
+  INSTALLATION-npf-meteo-foudre-1.0.0.txt (étapes du compte EUMETSAT). Archive 515adb7a….
+- Essais PC : tranches INVENTÉES (format du lecteur de référence satpy) : hors emprise et valeurs manquantes écartés ;
+  cycle complet contre un FAUX serveur EUMETSAT : 1er passage 1 jeton + 1 recherche + 3 téléchargements (2,9 s), 2e passage
+  rien de retéléchargé, clé fausse : « jeton EUMETSAT refusé : HTTP 401 », aucun secret affiché, fichier précédent gardé.
+  Point à surveiller à l'installation : structure exacte des vrais fichiers non lue (téléchargement réservé aux comptes).
+
+B. APP : BOUTON « FOUDRE » (src/400_foudre_eumetsat.js, style.css, src/340, DIAG src/010)
+- Panneau « Calques aéronautiques », même ligne que RADAR et RTBA (FOUDRE, RADAR, RTBA à droite) ; les trois boutons un peu
+  resserrés (marges intérieures 6 px, texte 13 / 11 px) pour tenir sur la ligne (vérifié 1180 x 820, 1080 x 810, 810 x 1080).
+  ÉTEINT au lancement ; « FOUDRE ON / données HH:MMZ » ; allumé = orange foncé.
+- Éclairs des 30 dernières minutes, cercles colorés selon l'âge : 0-5 min jaune vif (#fff200, plus gros), 5-10 orange,
+  10-20 orange-rouge, 20-30 bordeaux ; contour sombre ; plus de 30 min : jamais affichés (aussi sans réseau) ; au plus 4 000
+  points (les plus récents).
+- Légende : « Foudre 30 min », heure de la dernière donnée en vert jusqu'à 15 min puis rouge, 4 classes d'âge, nombre
+  d'éclairs, « EUMETSAT (MTG) » ; messages : chargement, indisponible, dernières données gardées, aucun éclair, rien de moins
+  de 30 min. Radar allumé : légende foudre juste au-dessus de celle du radar.
+- Niveau 419 : au-dessus du radar (418), sous les noms des communes (420), les zones SIA, les zones de toucher et les
+  symboles ; le doigt traverse. Moteur canvas Leaflet dédié, retiré quand le calque est éteint.
+- Aucun calcul pendant les gestes (création / recoloration reportées à la fin du geste) ; recoloration chaque minute ;
+  relecture toutes les 2 min (en ligne, premier plan, calque allumé) ; ligne DIAG « FOUDRE (v18.14) ». Service worker :
+  passage direct du VPS déjà en place (rien dans ses caches), seul SW_VERSION change.
+
+C. MESSAGE « LE NAS NE RÉPOND PAS, RÉESSAIE DANS QUELQUES MINUTES » (src/170, src/180, src/210)
+- npfTexteErreurNas() : une demande au NAS abandonnée (« Fetch is aborted », « operation was aborted », AbortError) affiche
+  ce message au lieu du message brut, aux 9 endroits qui affichent une erreur venant du NAS : FdS / GAAR (bandeaux, visionneuse,
+  mot de passe de session x2), Moyens Nationaux (mot de passe, code de sécurité), recherche NOTAM SOFIA. Les autres messages
+  sont inchangés.
+
+D. ESSAIS PC (faux serveurs ; vrai VPS, vrai NAS, EUMETSAT et Météo-France jamais appelés : toutes les requêtes externes coupées)
+- Foudre (éclairs INVENTÉS) : Chrome 18/18, WebKit 18/18, 0 erreur JS : bouton éteint au lancement, ON / OFF, couleurs selon
+  l'âge (le plus récent jaune vif, le plus ancien bordeaux), légende et mention EUMETSAT, heure verte / rouge, sans réseau :
+  plus rien au-delà de 30 min, radar + foudre ensemble (légende foudre au-dessus de celle du radar), aucun calcul pendant
+  les gestes, ligne DIAG, ligne de boutons FOUDRE / RADAR / RTBA tenue sur une seule ligne.
+- Fluidité Chrome CPU x6 (8 gestes, vraie carte, 2 passages) : v18.13 saccades 14 / 8 ; v18.14 foudre éteinte 8 / 9 ;
+  foudre allumée (~2 880 éclairs) 17 / 13 ; foudre + radar 19 / 17 ; images par seconde médianes identiques (125) ;
+  recoloration de tous les éclairs en CPU x6 : 38 à 65 ms (< 100 ms). Tas JS : 32-34 Mo éteint, 43 Mo allumé.
+- Non-régression : MÉTÉO et Rafraîchir 16/16 + 21/21, RADAR 17/17, RTBA (toucher, trait feu-pélic, fenêtre terrain, échecs,
+  hors ligne) sur les deux navigateurs, 0 erreur JS ; service worker réel 9/9 (passage direct foudre compris) ; Moyens
+  Nationaux (glr100 16/16, glr101 8/8, glr102 13/13 sur les deux navigateurs ; contour 14/14) ; FdS / GAAR (BFG connecté
+  silencieux, sinon mot de passe de session + NAS) ; carte, échelle NM, HT, Routes, retour du suivi GPS, feu + pélic + BINGO,
+  fenêtre terrain : 0 exception, 0 erreur console ; nr114 13/13 ; mise à jour de version et hors ligne : OK, cache de la
+  pérenne (npf-q400-app-shell-sw-v2026-67_test) toujours présent ; aucun « NPF » écrit seul.
+
+STATUT : À MESURER sur iPad. Service VPS npf-meteo-foudre 1.0.0 PRÉPARÉ, NON INSTALLÉ (compte EUMETSAT à créer par Bastien,
+puis OK de Bastien). COMMIT LOCAL, NON POUSSÉE.
 
 VERSION TEST v18.13 — TRAJET DE COMPARAISON CARTE ACTUELLE / PROTOTYPE GPU (LFTW, 360,0°, 250 kt, 8000 ft)
 Date : 27/11/2026

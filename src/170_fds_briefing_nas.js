@@ -310,6 +310,16 @@ async function isNpfNasReachableForBridge() {
     }
 }
 
+/* v18.14 — demande au NAS abandonnée faute de réponse (Safari : « Fetch is aborted ») : message clair au lieu du message
+ * brut, partout où une erreur venant du NAS est affichée (FdS / GAAR, mot de passe de session, Moyens Nationaux, SOFIA). */
+const NPF_TEXTE_NAS_MUET = 'Le NAS ne répond pas, réessaie dans quelques minutes';
+function npfTexteErreurNas(error) {
+    const nom = String(error && error.name || '');
+    const texte = String(error && error.message || error || '');
+    if (nom === 'AbortError' || /fetch is aborted|operation was aborted|signal is aborted|user aborted a request|^aborted$/i.test(texte.trim())) return NPF_TEXTE_NAS_MUET;
+    return texte;
+}
+
 async function fetchBriefingDocsNas(url, options = {}, timeoutMs = 15000) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -773,7 +783,7 @@ async function openBriefingDoc(type) {
         const record = await getBriefingDocRecord(safeType);
         return await displayBriefingDocInViewer(safeType, record);
     } catch (error) {
-        showNpfInfoBanner(`Ouverture ${getBriefingDocLabel(safeType)} impossible : ${error.message || error}`, { kind: 'error' });
+        showNpfInfoBanner(`Ouverture ${getBriefingDocLabel(safeType)} impossible : ${npfTexteErreurNas(error)}`, { kind: 'error' });
         return false;
     }
 }
@@ -1001,7 +1011,7 @@ async function handleBriefingDocMapButtonClick(type) {
         }
         return await displayBriefingDocInViewer(safeType, result.record);
     } catch (error) {
-        showNpfInfoBanner(`${getBriefingDocLabel(safeType)} : ${error.message || error}`, { kind: 'error' });
+        showNpfInfoBanner(`${getBriefingDocLabel(safeType)} : ${npfTexteErreurNas(error)}`, { kind: 'error' });
         await refreshBriefingDocMapButtons();
         return false;
     }
@@ -1035,7 +1045,7 @@ function initializeBriefingDocsUi() {
         button.addEventListener('click', () => {
             closeBriefingDocSelectorModal();
             handleBriefingDocMapButtonClick(type).catch(error => {
-                showNpfInfoBanner(`${getBriefingDocLabel(type)} : ${error.message || error}`, { kind: 'error' });
+                showNpfInfoBanner(`${getBriefingDocLabel(type)} : ${npfTexteErreurNas(error)}`, { kind: 'error' });
             });
         });
     };
@@ -1101,7 +1111,7 @@ function initializeBriefingDocsUi() {
                     openBriefingDocsPasswordModal(type);
                     setBriefingDocViewerStatus('Autorisation expirée : saisis à nouveau le mot de passe NPF-Q400.', { error: true });
                 } else {
-                    setBriefingDocViewerStatus(error.message || String(error), { error: true });
+                    setBriefingDocViewerStatus(npfTexteErreurNas(error), { error: true });
                 }
             } finally {
                 viewerRefreshButton.disabled = false;
@@ -1166,7 +1176,7 @@ function initializeBriefingDocsUi() {
             closeBriefingDocsPasswordModal();
             await displayBriefingDocInViewer(targetType, result.record);
         } catch (error) {
-            if (passwordStatus) passwordStatus.textContent = error?.message || String(error);
+            if (passwordStatus) passwordStatus.textContent = npfTexteErreurNas(error);
             await refreshBriefingDocMapButtons();
         } finally {
             if (bfgCodeButton) {
@@ -1212,7 +1222,7 @@ function initializeBriefingDocsUi() {
             closeBriefingDocsPasswordModal();
             await displayBriefingDocInViewer(targetType, result.record);
         } catch (error) {
-            if (passwordStatus) passwordStatus.textContent = error.message || String(error);
+            if (passwordStatus) passwordStatus.textContent = npfTexteErreurNas(error);
             await refreshBriefingDocMapButtons();
         } finally {
             if (authorizeButton) {

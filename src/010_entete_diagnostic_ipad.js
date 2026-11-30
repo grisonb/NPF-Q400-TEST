@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.13';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.14';
 
 
 /*
@@ -3332,7 +3332,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.13 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.14 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -4615,6 +4615,10 @@ function buildNpfStartupDiagnosticExportText() {
     /* v18.12 — calque radar Météo-France (src/390). */
     if (typeof getNpfRadarDiagLine === 'function') {
         try { lines.push(getNpfRadarDiagLine()); } catch (_) {}
+    }
+    /* v18.14 — calque foudre EUMETSAT (src/400). */
+    if (typeof getNpfFoudreDiagLine === 'function') {
+        try { lines.push(getNpfFoudreDiagLine()); } catch (_) {}
     }
     lines.push(
         'Détail couches : '

@@ -1854,7 +1854,7 @@ async function refreshNpfNotamsFromNasManually(options = {}) {
         } else if (error?.name === 'AbortError') {
             setNpfNotamsRefreshStatus('Le NAS ne répond pas (délai dépassé). Les NOTAM de cet iPad restent affichés.', { error: true });
         } else {
-            setNpfNotamsRefreshStatus(`Recherche des NOTAM sur SOFIA impossible : ${error?.message || String(error)}. Les NOTAM de cet iPad restent affichés.`, { error: true });
+            setNpfNotamsRefreshStatus(`Recherche des NOTAM sur SOFIA impossible : ${npfTexteErreurNas(error)}. Les NOTAM de cet iPad restent affichés.`, { error: true });
         }
     } finally {
         setNpfNotamsRefreshBusy(false);
