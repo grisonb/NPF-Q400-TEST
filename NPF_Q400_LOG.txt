@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 01/12/2026
-Version de travail actuelle : TEST v18.16
+Version de travail actuelle : TEST v18.17
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -622,7 +622,12 @@ NON IMPLÉMENTÉ / OUVERT :
   sélecteur 10 m | 2000 ft | FL50 | FL100 (niveaux réels : 10 m, 625 m sol, 850 hPa, 700 hPa) en 2e ligne du panneau
   « Calques aéronautiques » ; barbules en nœuds colorées selon la force, légende, heure en cours seulement, un seul
   canvas entre radar et foudre ; hors ligne : dernière grille valable pour l'heure en cours. Service VPS npf-meteo-vent
-  1.0.0 PRÉPARÉ, NON INSTALLÉ. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
+  1.0.0 INSTALLÉ le 01/12/2026 (8/8 OK ; constat : IP1 publié plus tard que SP1 / HP1, service resté sur le réseau 09Z à
+  17:26Z). À MESURER sur iPad ; POUSSÉE le 01/12/2026 (dcc40ac) ;
+- v18.17 : décision A sur le vent : chaque niveau passe au nouveau réseau AROME dès que SON paquet est publié (10 m :
+  SP1, 2000 ft : HP1, FL50 et FL100 : IP1) ; un niveau resté sur l'ancien réseau garde son fichier ; légende : réseau
+  du niveau affiché (vert / rouge) ; DIAG « VENT » : réseau des 4 niveaux (nouveau vent-reseaux.json). Service VPS
+  npf-meteo-vent 1.0.1 PRÉPARÉ, NON INSTALLÉ. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2524,6 +2529,74 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.17 — VENT : CHAQUE NIVEAU SUIT SON PROPRE RÉSEAU AROME (DÉCISION A) ; SERVICE VPS npf-meteo-vent 1.0.1
+Date : 01/12/2026
+Base fonctionnelle : v18.16 (commit dcc40ac, poussée le 01/12/2026). Seule la TEST change : pérenne, RUN, BFG et NAS
+inchangés ; VPS : mise à jour 1.0.1 du service vent PRÉPARÉE, NON INSTALLÉE (OK de Bastien attendu). sia.js inchangé.
+Moteur de tuiles, séquenceur, RTBA, météo des pélics, radar, foudre, FdS / GAAR, dessin des barbules, prototype (hors
+numéros de version) : INCHANGÉS. Service worker : seul SW_VERSION change (le VPS passe déjà en direct).
+
+0. CONTEXTE
+- v18.16 poussée le 01/12/2026 (dcc40ac) ; GitHub Pages vérifié (sw.js, index.html en appv=v18.16, script.js avec le vent).
+- Service VPS npf-meteo-vent 1.0.0 INSTALLÉ le 01/12/2026 (« OK installation VPS vent ») : 8/8 OK en 87 s ; 4 fichiers en
+  ligne (CORS, mention) ; radar, foudre, carte et services bfg-* inchangés ; minuterie toutes les 15 min.
+- CONSTAT (01/12, 17:26Z) : fichiers publiés sur le réseau 09Z alors que le réseau 12Z était partiellement en ligne : SP1 et
+  HP1 de 12Z publiés, IP1 (850 / 700 hPa) PAS ENCORE. La 1.0.0 attendait les 3 paquets du même réseau : les 4 niveaux
+  sont restés sur 09Z (plus de 7 h : heure du réseau en rouge). Météo-France publie IP1 plus tard que SP1 / HP1.
+- Décision A de Bastien (01/12) : chaque niveau passe au nouveau réseau dès que SON paquet est publié.
+
+A. VPS : SERVICE npf-meteo-vent 1.0.1 (~/vps-a-copier, PRÉPARÉ, NON INSTALLÉ)
+- Réseau cherché paquet par paquet : 10 m -> SP1, 2000 ft -> HP1, FL50 et FL100 -> IP1. Un niveau ne change de réseau que si
+  le nouveau contient l'heure en cours (calculée en premier) ; sinon son fichier actuel est gardé tel quel. Jamais de
+  retour à un réseau plus ancien (paquet disparu : fichier gardé).
+- Même budget (480 s, coupure systemd à 600 s), mêmes délais (5 s / 15 s, 3 essais) ; à la 1re panne de la source : plus
+  aucune demande pendant le passage, fichiers publiés gardés, reprise au passage suivant.
+- Nouveau : vent-reseaux.json (quelques centaines d'octets : réseau de chacun des 4 niveaux), réécrit seulement s'il change.
+- Mise à jour : mettre-a-jour-npf-meteo-vent-1.0.1.ps1 (aucune saisie ; arrêt à la première erreur ; minuterie arrêtée ;
+  programme 1.0.0 ET fichiers publiés gardés dans /root/npf-meteo-vent-1.0.0-avant-1.0.1-<date>/ ; essai réel ; contrôle
+  HTTPS + CORS + mention + vent-reseaux.json, radar et foudre toujours servis ; minuterie relancée ; état APRÈS identique).
+  Retour à la 1.0.0 séparé : revenir-npf-meteo-vent-1.0.0.ps1. Retrait complet inchangé :
+  retour-arriere-npf-meteo-vent-1.0.0.ps1. Notice INSTALLATION-npf-meteo-vent-1.0.1.txt. Archive 81f3c7b2….
+- Essais du service (fausse source AROME sur le PC : vrais messages GRIB2 réécrits pour plusieurs réseaux, messages leurres
+  comme dans les vrais paquets ; aucun appel à Météo-France) : 10/10 OK
+  . 09Z complet : 4 niveaux sur 09Z, 8 heures ; vent-reseaux.json juste ;
+  . SP1 + HP1 de 12Z sans IP1 : 10 m et 2000 ft sur 12Z, FL50 et FL100 restent sur 09Z (fichiers inchangés à l'octet) ;
+  . IP1 de 12Z arrive : FL50 et FL100 sur 12Z, 10 m et 2000 ft inchangés ; passage sans nouveauté : 0 téléchargement ;
+  . source muette : arrêt en erreur en 53 s, 3 demandes, fichiers intacts ; aucun réseau publié : arrêt en 1 s ;
+  . source lente, budget réduit à 20 s : arrêt à 22 s, 10 m sur le nouveau réseau avec l'heure en cours, les autres gardés ;
+    reprise : les 4 niveaux sur le nouveau réseau ;
+  . IP1 récent disparu : FL50 / FL100 gardent leur fichier (pas de retour en arrière).
+  . Mise à jour et retour à la 1.0.0 essayés dans un bac à sable sur le PC (systemctl simulé).
+
+B. APP (src/410, DIAG)
+- Légende VENT : heure du réseau DU NIVEAU AFFICHÉ (chaque fichier porte son réseau), vert jusqu'à 7 h, rouge au-delà (déjà
+  le cas en v18.16, vérifié niveau par niveau).
+- vent-reseaux.json lu avec le niveau affiché (calque allumé seulement, même rythme de 10 min, 304 si inchangé), gardé dans
+  l'iPad (localStorage) ; erreur sans effet sur le calque.
+- Ligne DIAG « VENT (v18.17) » : en plus, « réseaux des 4 niveaux : 10m 15Z (3 h, à jour) · 2000ft 15Z (…) · FL50 09Z (9 h,
+  VIEUX) · FL100 09Z (…) (relevés à HH:MM) » ; sans vent-reseaux.json (service 1.0.0, hors ligne) : réseau des fichiers
+  gardés dans l'iPad (« iPad »), sinon « — ».
+
+C. ESSAIS DE L'APP (faux serveurs uniquement ; aucun appel au vrai VPS, au vrai NAS ni à Météo-France)
+- Calque vent (vent117) : WebKit 26/26, Chrome 26/26, 0 erreur JS : les 22 points de la v18.16 + légende de chaque niveau
+  avec SON réseau (10 m / 2000 ft 15Z en vert, FL50 / FL100 09Z en rouge), ligne DIAG avec les 4 réseaux, sans
+  vent-reseaux.json : réseaux relus dans l'iPad, vent-reseaux.json relu avec le niveau affiché.
+- Prototype + service worker : 12/12 (nouveau : vent-reseaux.json passe en direct, jamais mis en cache). Note : le 1er
+  passage donnait 11/12 par erreur de l'essai (le nom du cache v18.17 contient « vent-reseaux ») ; essai corrigé, relancé.
+
+D. NON-RÉGRESSION RAPIDE (Chrome et WebKit) : AUCUN KO
+- Lancement sans erreur JS, carte + échelle NM, feu + pélic + BINGO, fenêtre terrain, retour du suivi GPS : nr117 13/13 ;
+  carte / popups / bouton Moyens Nationaux / écrans NPF-Q400 : 0 erreur.
+- FdS / GAAR (BFG connecté silencieux, sinon mot de passe + recherche Gmail) : 32/32 et 34/34.
+- Global Link : 16/16, 8/8, 13/13 (deux navigateurs) ; cercle Moyens Nationaux 14/14.
+- MÉTÉO + Rafraîchir 16/16, règle TAF 21/21 ; RADAR 17/17 ; FOUDRE 18/18 ; VENT 26/26 ; RTBA 0 erreur.
+- Mise à jour v18.16 -> v18.17 et hors ligne OK ; caches de la pérenne non effacés ; aucun « NPF » isolé.
+- Contrôles : script.js reconstruit IDENTIQUE, syntaxe JS OK, manifest JSON OK, sia.js identique.
+
+STATUT : À MESURER sur iPad ; service VPS npf-meteo-vent 1.0.1 PRÉPARÉ, NON INSTALLÉ (OK de Bastien attendu) ; COMMIT
+LOCAL, NON POUSSÉE.
+
 
 VERSION TEST v18.16 — CALQUE VENT (AROME, MÉTÉO-FRANCE, DONNÉES PUBLIQUES) : 10 m, 2000 ft, FL50, FL100
 Date : 01/12/2026

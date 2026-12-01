@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.16';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.17';
 
 
 /*
@@ -3332,7 +3332,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.16 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.17 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -72044,6 +72044,12 @@ function getNpfFoudreEtat() {
  *  - bouton VENT au début de la 2e ligne du panneau « Calques aéronautiques » (la 1re ligne est pleine ; les boutons
  *    existants ne sont pas réduits), sélecteur de niveau à côté ; ÉTEINT au lancement ; ligne DIAG « VENT ».
  * Le service worker laisse déjà passer le VPS en direct (isNpfMapServerRequest) : rien n'est copié dans ses caches.
+ *
+ * v18.17 — décision A de Bastien (01/12/2026) : le service VPS npf-meteo-vent 1.0.1 fait passer chaque niveau au nouveau
+ * réseau AROME dès que SON paquet est publié (10 m : SP1, 2000 ft : HP1, FL50 et FL100 : IP1, publié plus tard). Chaque
+ * fichier porte donc son propre réseau : la légende affiche celui du niveau affiché (vert à jour, rouge trop vieux). Le VPS
+ * publie aussi vent-reseaux.json (quelques centaines d'octets : réseau de chacun des 4 niveaux), lu avec le niveau affiché
+ * (calque allumé seulement) et gardé dans l'iPad : la ligne DIAG « VENT » donne le réseau des 4 niveaux.
  */
 const NPF_VENT_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-';
 const NPF_VENT_NIVEAUX = [
@@ -72061,6 +72067,8 @@ const NPF_VENT_ECART_PX = 44;            // écart minimal entre deux barbules
 const NPF_VENT_MARGE = 0.15;             // marge du canvas autour de l'écran (glissement sans trou)
 const NPF_VENT_DB = 'NpfVentDB';
 const NPF_VENT_NIVEAU_KEY = 'npfVentNiveauV1';
+const NPF_VENT_RESEAUX_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-reseaux.json';   // v18.17
+const NPF_VENT_RESEAUX_KEY = 'npfVentReseauxV1';
 /* Palette douce (façon Windy), en nœuds. */
 const NPF_VENT_CLASSES = [
     { max: 5, couleur: '#8fb8e8', libelle: '0' },
@@ -72097,7 +72105,10 @@ const npfVent = {
     barbules: 0,
     pas: 1,
     heureAffichee: null,
-    etatTexte: ''
+    etatTexte: '',
+    reseaux: null,          // v18.17 : vent-reseaux.json (réseau de chacun des 4 niveaux)
+    reseauxRecusA: null,
+    reseauxErreur: ''
 };
 
 function npfVentHhZ(date, minutes) {
@@ -72447,7 +72458,8 @@ function npfVentRefresh(reason) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) { npfVentDessiner(); return Promise.resolve(false); }
     npfVent.lastRequestAt = now;
     const niveau = npfVent.niveau;
-    npfVent.inFlight = npfVentRequest(niveau, reason).finally(() => { npfVent.inFlight = null; npfVentDessiner(); });
+    npfVent.inFlight = Promise.all([npfVentRequest(niveau, reason), npfVentRequestReseaux()])
+        .then(r => r[0]).finally(() => { npfVent.inFlight = null; npfVentDessiner(); });
     npfVentMajBouton();
     return npfVent.inFlight;
 }
@@ -72492,6 +72504,10 @@ function installNpfVent() {
     npfVent.installed = true;
     npfVent.visible = false;     // éteint au lancement
     try { const n = localStorage.getItem(NPF_VENT_NIVEAU_KEY); if (NPF_VENT_NIVEAUX.some(x => x.id === n)) npfVent.niveau = n; } catch (_) {}
+    try {   /* v18.17 : dernier relevé des réseaux des 4 niveaux (DIAG, hors ligne compris) */
+        const r = JSON.parse(localStorage.getItem(NPF_VENT_RESEAUX_KEY) || 'null');
+        if (r && r.doc && r.doc.type === 'vent-reseaux' && r.doc.niveaux) { npfVent.reseaux = r.doc; npfVent.reseauxRecusA = new Date(r.recuA); }
+    } catch (_) {}
     document.addEventListener('click', event => {
         const cible = event.target && event.target.closest ? event.target : null;
         if (!cible) return;
@@ -72539,17 +72555,62 @@ function installNpfVent() {
     setTimeout(attempt, 950);
 })();
 
+/* v18.17 — réseau de chacun des 4 niveaux (vent-reseaux.json). Erreur : sans effet sur le calque (le DIAG garde le dernier). */
+async function npfVentRequestReseaux() {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), NPF_VENT_TIMEOUT_MS) : null;
+    try {
+        const response = await fetch(NPF_VENT_RESEAUX_URL, {
+            method: 'GET', cache: 'no-cache', credentials: 'omit', signal: controller ? controller.signal : undefined
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const doc = await response.json();
+        if (!doc || doc.type !== 'vent-reseaux' || !doc.niveaux) throw new Error('fichier non reconnu');
+        npfVent.reseaux = doc;
+        npfVent.reseauxRecusA = new Date();
+        npfVent.reseauxErreur = '';
+        try { localStorage.setItem(NPF_VENT_RESEAUX_KEY, JSON.stringify({ recuA: npfVent.reseauxRecusA.toISOString(), doc })); } catch (_) {}
+        return true;
+    } catch (error) {
+        npfVent.reseauxErreur = error && error.name === 'AbortError' ? 'délai dépassé'
+            : (error && error.name === 'TypeError' ? 'réseau indisponible' : (error && error.message || String(error)));
+        return false;
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
+/* Réseau de chaque niveau : celui annoncé par le VPS, sinon celui du fichier gardé dans l'iPad. */
+function npfVentReseauxNiveaux(nowMs = Date.now()) {
+    const vps = (npfVent.reseaux && npfVent.reseaux.niveaux) || {};
+    return NPF_VENT_NIVEAUX.map(n => {
+        const v = vps[n.id] && vps[n.id].reseau ? vps[n.id].reseau : null;
+        const ipad = npfVent.docs[n.id] ? npfVent.docs[n.id].reseau : null;
+        const reseau = v || ipad;
+        const t = reseau ? new Date(reseau).getTime() : NaN;
+        const ageH = Number.isFinite(t) ? (nowMs - t) / 3600000 : null;
+        return { niveau: n.id, reseau, source: v ? 'VPS' : (ipad ? 'iPad' : ''), ageH,
+            aJour: ageH !== null && ageH <= NPF_VENT_RESEAU_FRAIS_H };
+    });
+}
+
 function getNpfVentDiagLine() {
     const etat = npfVentEtatNiveau();
     const doc = etat.doc;
-    return 'VENT (v18.16) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
+    const reseaux = npfVentReseauxNiveaux().map(r => r.niveau + ' ' + (r.reseau
+        ? npfVentHhZ(new Date(r.reseau)) + ' (' + Math.round(r.ageH) + ' h, ' + (r.aJour ? 'à jour' : 'VIEUX') + (r.source === 'iPad' ? ', iPad' : '') + ')'
+        : '—')).join(' · ');
+    return 'VENT (v18.17) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
         + (doc ? ' (' + doc.niveauArome + ')' : '')
         + ' | réseau ' + (etat.reseau ? npfVentHhZ(etat.reseau) + ' (' + Math.round(etat.ageReseauH) + ' h)' : '—')
         + ' | heure affichée ' + (etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : 'aucune' + (etat.raison ? ' (' + etat.raison + ')' : ''))
         + (npfVent.deMemoire[npfVent.niveau] ? ' | grille gardée dans l\'iPad' : '')
         + ' | barbules ' + npfVent.barbules + ' (1 sur ' + npfVent.pas + ') | dessin ' + npfVent.drawMs + ' ms'
         + ' | téléchargements ' + npfVent.downloads + ' (inchangés ' + npfVent.notModified + ') | échecs ' + npfVent.failures
-        + (npfVent.lastError ? ' (dernier : ' + npfVent.lastError + ')' : '');
+        + (npfVent.lastError ? ' (dernier : ' + npfVent.lastError + ')' : '')
+        + ' | réseaux des 4 niveaux : ' + reseaux
+        + (npfVent.reseauxRecusA ? ' (relevés à ' + npfVent.reseauxRecusA.toTimeString().slice(0, 5) + ')' : ' (pas encore relevés)')
+        + (npfVent.reseauxErreur ? ' (dernier relevé : ' + npfVent.reseauxErreur + ')' : '');
 }
 
 function getNpfVentEtat() {
@@ -72561,6 +72622,8 @@ function getNpfVentEtat() {
         deMemoire: !!npfVent.deMemoire[npfVent.niveau], barbules: npfVent.barbules, pas: npfVent.pas, drawMs: npfVent.drawMs, dessins: npfVent.dessins,
         canvas: c ? { w: c.width, h: c.height, surCarte: !!c.parentNode } : null, message: npfVent.etatTexte,
         downloads: npfVent.downloads, failures: npfVent.failures, notModified: npfVent.notModified, lastError: npfVent.lastError,
+        reseauxNiveaux: npfVentReseauxNiveaux(), reseauxRecusA: npfVent.reseauxRecusA ? npfVent.reseauxRecusA.toISOString() : null,
+        reseauxErreur: npfVent.reseauxErreur,
         diag: getNpfVentDiagLine()
     };
 }
