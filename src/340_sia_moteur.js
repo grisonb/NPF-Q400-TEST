@@ -1314,6 +1314,18 @@ function ensureSiaFilterModal() {
                     <span class="sia-filter-rtba-titre">RTBA ON</span>
                     <span class="sia-filter-rtba-heure">—</span>
                 </button>
+                <!-- v18.16 — calque vent AROME (src/410) : la 1re ligne est pleine, VENT et son sélecteur de niveau ouvrent la
+                     2e ligne, à gauche de la case FL115 (boutons existants inchangés) ; éteint au lancement. -->
+                <span class="sia-filter-saut-ligne" aria-hidden="true"></span>
+                <div id="sia-filter-vent-groupe" class="sia-filter-vent-groupe">
+                    <button type="button" id="sia-filter-vent" aria-pressed="false" title="Afficher le vent AROME (Météo-France) pour l'heure en cours">
+                        <span class="sia-filter-vent-titre">VENT OFF</span>
+                        <span class="sia-filter-vent-heure">AROME</span>
+                    </button>
+                    <div id="sia-filter-vent-niveaux" class="sia-filter-vent-niveaux" role="group" aria-label="Niveau du vent">
+                        ${(typeof NPF_VENT_NIVEAUX !== 'undefined' ? NPF_VENT_NIVEAUX : []).map(n => `<button type="button" class="sia-vent-niveau ${typeof npfVentClasseNiveau === 'function' ? npfVentClasseNiveau(n.id) : ''}" data-niveau="${n.id}" title="${n.titre}">${n.bouton}</button>`).join('')}
+                    </div>
+                </div>
                 <label class="sia-filter-altitude-option"
                        title="Masquer les zones dont le plancher est au FL115 / 11 500 ft ou au-dessus">
                     <input type="checkbox" id="sia-filter-hide-above-fl115">

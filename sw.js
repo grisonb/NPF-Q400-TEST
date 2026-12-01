@@ -1,5 +1,5 @@
-const SW_VERSION = 'sw-v18-15_fds-gmail';
-const APP_VERSION = 'v18.15';
+const SW_VERSION = 'sw-v18-16_vent';
+const APP_VERSION = 'v18.16';
 const SIA_DATA_REVISION = 'sia-2026-10-29-v02-g15';
 const SIA_DATA_URL = './sia.js';
 /*

@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.15';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.16';
 
 
 /*
@@ -3332,7 +3332,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.15 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.16 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -4619,6 +4619,10 @@ function buildNpfStartupDiagnosticExportText() {
     /* v18.14 — calque foudre EUMETSAT (src/400). */
     if (typeof getNpfFoudreDiagLine === 'function') {
         try { lines.push(getNpfFoudreDiagLine()); } catch (_) {}
+    }
+    /* v18.16 — calque vent AROME (src/410) : niveau, réseau, heure affichée, barbules, temps de dessin. */
+    if (typeof getNpfVentDiagLine === 'function') {
+        try { lines.push(getNpfVentDiagLine()); } catch (_) {}
     }
     /* v18.15 — FdS / GAAR : dernière recherche (appui, mot de passe ou Maj), appel Gmail ou non, durée, résultat. */
     if (typeof getNpfDocsRechercheDiagLine === 'function') {

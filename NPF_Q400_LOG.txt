@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 01/12/2026
-Version de travail actuelle : TEST v18.15
+Version de travail actuelle : TEST v18.16
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -617,7 +617,12 @@ NON IMPLÉMENTÉ / OUVERT :
   un appel par appui, attente de 90 s au plus, « Recherche de la FdS dans Gmail… ») ; déjà sur le NAS : sans Gmail ;
   NAS éteint 00:00-05:30 : « Le NAS ne répond pas… » ; Maj n'abandonne plus au 1er relevé. Complément (2e commit) :
   « TAF non à jour » CORRIGÉ aux changements de mois et d'année (src/380) ; BFG TEST garde l'ancienne règle (même
-  défaut) : À DÉCIDER. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
+  défaut) : À DÉCIDER. À MESURER sur iPad ; POUSSÉE le 01/12/2026 (70d39ff + 02ab97b) ;
+- v18.16 : calque VENT (AROME de Météo-France, données publiques sans compte) : bouton VENT éteint au lancement et
+  sélecteur 10 m | 2000 ft | FL50 | FL100 (niveaux réels : 10 m, 625 m sol, 850 hPa, 700 hPa) en 2e ligne du panneau
+  « Calques aéronautiques » ; barbules en nœuds colorées selon la force, légende, heure en cours seulement, un seul
+  canvas entre radar et foudre ; hors ligne : dernière grille valable pour l'heure en cours. Service VPS npf-meteo-vent
+  1.0.0 PRÉPARÉ, NON INSTALLÉ. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2519,6 +2524,79 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.16 — CALQUE VENT (AROME, MÉTÉO-FRANCE, DONNÉES PUBLIQUES) : 10 m, 2000 ft, FL50, FL100
+Date : 01/12/2026
+Base fonctionnelle : v18.15 (commits 70d39ff + 02ab97b, poussée le 01/12/2026). Seule la TEST change : pérenne, RUN, BFG et
+NAS inchangés ; VPS : service vent PRÉPARÉ, NON INSTALLÉ (OK de Bastien attendu). sia.js inchangé (identique à la v17.81).
+Moteur de tuiles, séquenceur, RTBA, météo des pélics, radar, foudre, FdS / GAAR, prototype (hors numéros de version) :
+INCHANGÉS. Service worker : seul SW_VERSION change (le VPS passe déjà en direct).
+
+0. CONTEXTE
+- v18.15 poussée le 01/12/2026 (70d39ff + 02ab97b) ; GitHub Pages vérifié.
+- Demande de Bastien (01/12) : calque VENT sur le modèle de RADAR et FOUDRE ; source AROME, de préférence sans compte.
+
+A. SOURCE CHOISIE ET NIVEAUX RÉELS
+- Paquets AROME 0,025° en DONNÉES PUBLIQUES de Météo-France (data.gouv.fr, Licence Ouverte Etalab 2.0, mention
+  « Météo-France AROME »), sur https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net/pnt/ : AUCUN compte, aucune clé ;
+  l'identifiant Météo-France du radar n'est pas utilisé. 8 réseaux par jour, échéances horaires, GRIB2 CCSDS, publiés
+  ~3 h 30 après l'heure du réseau.
+- Niveaux (le plus proche dans AROME) : 10 m -> 10 m (SP1, DD + FF) ; 2000 ft sol -> 625 m sol = 2050 ft (HP1, DD + FF ;
+  niveaux disponibles … 500, 625, 750 m …) ; FL50 -> 850 hPa (843 hPa en atmosphère standard) ; FL100 -> 700 hPa (697 hPa)
+  (IP1, U + V). Note : 850 hPa peut être sous le relief le plus haut (valeur extrapolée par le modèle).
+
+B. VPS : SERVICE npf-meteo-vent 1.0.0 (~/vps-a-copier, PRÉPARÉ, NON INSTALLÉ)
+- Toutes les 15 min : réseau le plus récent complet pour l'heure en cours ; en-têtes des paquets lus par morceaux
+  (requêtes Range ; SP1 ~59 Mo, IP1 ~500 Mo, HP1 ~800 Mo jamais téléchargés en entier), 2 grilles par niveau et par heure
+  (~0,7 Mo chacune), décodage GRIB2 / CCSDS (numpy + imagecodecs, versions figées), France métropolitaine + Corse au pas de
+  0,1° (171 x 116 points), direction et force (nœuds) sur un octet chacune, de l'heure précédente à +6 h ->
+  /srv/npf-cartes/meteo-vent/vent-<niveau>.json (~424 Ko). Heures déjà calculées gardées ; fichier non réécrit s'il ne
+  change pas (304 pour l'iPad). Délai court par demande (5 s / 15 s, 3 essais), 480 s au plus par passage (service coupé à
+  600 s), source muette : niveau suivant et reprise au passage suivant, fichiers publiés gardés.
+- Installation : installer-npf-meteo-vent-1.0.0.ps1 (arrêt à la première erreur ; aucune saisie ; sauvegarde de l'état
+  AVANT dans /root ; rien d'existant remplacé ; essai réel ; contrôle HTTPS + CORS + mention, radar et foudre toujours
+  servis ; minuterie ; état APRÈS identique) ; retour arrière séparé (retour-arriere-npf-meteo-vent-1.0.0.ps1) ; notice
+  INSTALLATION-npf-meteo-vent-1.0.0.txt. Archive 5c56eed2….
+- Essais depuis le PC (vraie source publique) : 1er passage 1 334 demandes, 41 Mo, 140 s ; passage suivant 4 demandes,
+  1 s, aucun fichier réécrit ; décodage vérifié (force recalculée de U, V = FF Météo-France à 0,009 m/s, direction à
+  0,15°) ; pannes simulées (aucun réseau publié : arrêt en 1 s ; source muette : arrêt propre en 205 s) : fichiers gardés.
+
+C. APP : BOUTON « VENT » (src/410_vent_arome.js, src/340, style.css, DIAG src/010)
+- Panneau « Calques aéronautiques » : la 1re ligne étant pleine (boutons NON réduits), VENT et son sélecteur de niveau
+  (10 m | 2000 ft | FL50 | FL100) ouvrent la 2e ligne, à gauche de la case FL115. ÉTEINT au lancement ; choisir un niveau
+  allume le calque ; niveau retenu sur l'iPad.
+- Barbules aéronautiques en nœuds (fanion 50 kt, barbe 10 kt, demi-barbe 5 kt, cercle si < 3 kt), hampe vers d'où vient
+  le vent, couleur selon la force (palette douce à 9 classes, 0 à 50+ kt), halo sombre ; densité selon le zoom (au moins
+  44 px entre deux barbules : jamais de chevauchement).
+- Heure en cours seulement (échéance la plus proche) ; légende : « Vent <niveau> », valable HHZ, réseau HHZ (vert jusqu'à
+  7 h, rouge au-delà), niveau AROME réel, « Météo-France AROME » ; réseau de plus de 12 h, fichier absent ou heure absente
+  : rien affiché, message clair.
+- UN SEUL canvas (aucun marqueur), niveau 418 placé APRÈS le radar (au-dessus de lui) et sous la foudre (419), doigt
+  traversant ; aucun calcul pendant les gestes (redessin à la fin du déplacement ou du zoom ; canvas masqué pendant
+  l'animation de zoom) ; légendes radar, foudre, vent empilées.
+- Hors ligne : dernier fichier de chaque niveau gardé dans l'iPad (IndexedDB NpfVentDB), affiché seulement s'il contient
+  l'heure en cours. Actualisation toutes les 10 min (calque allumé, en ligne, premier plan) ; redessin au changement
+  d'heure. Ligne DIAG « VENT (v18.16) ».
+
+D. ESSAIS (faux serveurs uniquement ; aucun appel au vrai VPS, au vrai NAS ni à Météo-France depuis l'app)
+- Calque vent (vent116) : WebKit 22/22, Chrome 22/22, 0 erreur JS : 4 niveaux (bouton, légende, niveau AROME réel, heure
+  valable et heure du réseau justes, vert / rouge) ; densité selon le zoom (z6 1 point sur 9, z8 1 sur 3, z10 tous ;
+  écart ≥ 44 px) ; aucun dessin pendant un glisser ; empilement radar < vent < foudre, légendes sans chevauchement ;
+  réseau trop vieux, fichier absent (404), heure absente : rien affiché, message clair ; hors ligne : dernière grille de
+  l'iPad si elle contient l'heure en cours, sinon rien.
+- Fluidité à CPU x6 (Chrome, 2 passages, 8 gestes) : v18.15 RADAR + FOUDRE 9 / 5 saccades ; v18.16 RADAR + FOUDRE 5 / 7 ;
+  v18.16 VENT + RADAR + FOUDRE 4 / 5 ; médiane 125 images/s partout. Dessin des barbules à x6 : 1 à 16 ms (cible
+  < 100 ms) ; vue large z6 / z7 / z8 : 5 / 10 / 14 ms au plus (323 / 748 / 609 barbules).
+- Mémoire sur PC : tas JS +1 Mo (41 contre 40 Mo) ; mémoire totale du navigateur avec VENT + RADAR + FOUDRE allumés
+  ~+140 Mo par rapport à RADAR + FOUDRE éteints (images radar et canvas compris ; part du vent seul non isolée).
+- Non-régression (Chrome et WebKit) : FdS / GAAR 32/32 et 34/34 ; météo 16/16 et règle TAF 21/21 ; RADAR 17/17 ; FOUDRE
+  18/18 ; RTBA 0 erreur ; prototype + SW 11/11 ; Global Link 16/16, 8/8, 13/13 ; cercle Moyens Nationaux 14/14 ; nr116
+  13/13 (lancement sans erreur JS, carte + échelle NM, feu + pélic + BINGO, fenêtre terrain, retour du suivi GPS) ; carte
+  / popups / bouton Moyens Nationaux / écrans NPF-Q400 : 0 erreur ; mise à jour v18.15 -> v18.16 et hors ligne OK, caches de
+  la pérenne non effacés ; aucun « NPF » isolé.
+
+STATUT : À MESURER sur iPad ; service VPS npf-meteo-vent PRÉPARÉ, NON INSTALLÉ (OK de Bastien attendu) ; COMMIT LOCAL,
+NON POUSSÉE.
 
 VERSION TEST v18.15 (COMPLÉMENT, 2e COMMIT) — « TAF NON À JOUR » CORRIGÉ AUX CHANGEMENTS DE MOIS ET D'ANNÉE
 Date : 01/12/2026
