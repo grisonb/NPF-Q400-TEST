@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
-Mise à jour : 30/11/2026
-Version de travail actuelle : TEST v18.14
+Mise à jour : 01/12/2026
+Version de travail actuelle : TEST v18.15
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -610,8 +610,13 @@ NON IMPLÉMENTÉ / OUVERT :
   27/11/2026 (ed59b2f) ;
 - v18.14 : calque FOUDRE (satellite MTG d'EUMETSAT, éclairs des 30 dernières minutes, couleur selon l'âge, bouton FOUDRE à
   gauche de RADAR, éteint au lancement) ; message « Le NAS ne répond pas, réessaie dans quelques minutes » à la place de
-  « Fetch is aborted ». Service VPS npf-meteo-foudre 1.0.0 PRÉPARÉ, NON INSTALLÉ (compte EUMETSAT à créer par Bastien).
-  À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
+  « Fetch is aborted ». Service VPS npf-meteo-foudre INSTALLÉ le 01/12/2026 (1.0.0 arrêtée à l'étape 6, correctif 1.0.1 :
+  12 s par demande, reprise à la minute suivante). À MESURER sur iPad ; POUSSÉE le 30/11/2026 (e23a5ba) ;
+- v18.15 : FdS / GAAR absente du NAS avec BFG non connecté : après le mot de passe de session (et au second appui, et
+  sur Maj), NPF-Q400 la fait venir de Gmail comme BFG (FdS : script Google ; GAAR : relais request-gaar-import.php du NAS ;
+  un appel par appui, attente de 90 s au plus, « Recherche de la FdS dans Gmail… ») ; déjà sur le NAS : sans Gmail ;
+  NAS éteint 00:00-05:30 : « Le NAS ne répond pas… » ; Maj n'abandonne plus au 1er relevé. Défaut ancien « TAF non à
+  jour » le 1er du mois (src/380 et BFG) : À DÉCIDER. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2513,6 +2518,99 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.15 — FdS / GAAR ABSENTE DU NAS : NPF-Q400 LA FAIT VENIR DE GMAIL COMME BFG (MOT DE PASSE, 2e APPUI, Maj)
+Date : 01/12/2026
+Base fonctionnelle : v18.14 (commit e23a5ba, poussée le 30/11/2026). Seule la TEST change : pérenne, RUN, BFG, NAS et VPS
+inchangés. sia.js inchangé (identique à la v17.81). Moteur de tuiles, séquenceur, RTBA, météo des pélics, radar, foudre,
+prototype (hors numéros de version) : INCHANGÉS. Service worker : seul SW_VERSION change (relais GAAR du NAS et script
+Google déjà en passage direct depuis la v15.16).
+
+0. CONTEXTE
+- v18.14 poussée le 30/11/2026 (e23a5ba) ; GitHub Pages vérifié.
+- Foudre : service VPS npf-meteo-foudre INSTALLÉ le 01/12/2026 (OK de Bastien « OK installation VPS foudre »). 1.0.0 :
+  étapes 1 à 5 OK (clé EUMETSAT acceptée, vrai fichier lu sans erreur), ARRÊT à l'étape 6 (essai réel) : un
+  téléchargement EUMETSAT resté sans réponse, le programme attendait 60 s alors que systemd coupe le service à 50 s ->
+  passage tué, rien publié, minuterie non activée. Correctif 1.0.1 (OK de Bastien « OK correction foudre 1.0.1 ») :
+  12 s au plus par demande (connexion 5 s), tranches les plus récentes d'abord, une tranche en échec n'empêche plus de
+  publier (reprise à la minute suivante), 30 s au plus de téléchargements par passage ; programme 1.0.0 gardé dans /root.
+  Correction 8/8 OK (01/12 07:41Z) : foudre.json publié (HTTPS, CORS, mention EUMETSAT), minuterie chaque minute, état
+  bfg-* / carte / radar identique avant / après. Premier passage automatique : 2 téléchargements EUMETSAT sans réponse
+  coupés à 12 s, repris à la minute suivante (tranche 07:30-07:40Z publiée 107 s après la fin). Ligne parasite « o. »
+  retirée de installer-npf-meteo-foudre-1.0.0.ps1. Calque foudre : À MESURER sur iPad.
+- Panne FdS du 01/12 à 08:01 (iPad, v18.14, BFG TEST non connecté) : « Pont BFG refusé » -> mot de passe de session ->
+  « Aucune FdS de la date du jour disponible sur le NAS. » ; BFG connecté juste après : FdS trouvée tout de suite, puis
+  NPF-Q400 aussi. ENQUÊTE en lecture seule (essai v115/pw_fds115.js, faux NAS) :
+  * PROUVÉ : le chemin mot de passe (src/170 authorizePending) ne faisait que LIRE le NAS ; il ne demandait jamais au
+    script Google d'aller chercher la FdS dans Gmail. BFG TEST, lui, l'appelle à son démarrage si le NAS n'a pas la FdS du
+    jour (Briefing_fdf_TEST/index.html 8955-8961) : c'est pourquoi BFG l'a trouvée tout de suite.
+  * PROUVÉ : PAS une régression : chemin identique de la v17.40 à la v18.14 (même résultat v18.13 / v18.14) ; la v17.40
+    avait rétabli « mot de passe puis lecture du NAS » ; l'appel Gmail dans ce chemin n'avait jamais été écrit.
+  * PROUVÉ : « Maj » appelait Gmail mais abandonnait au 1er relevé (2,5 s) quand le NAS n'avait encore aucune FdS du jour
+    (défaut depuis la v15.16, 12/08).
+  * NAS : npf-docs-api.php relit les fichiers à chaque demande (aucun cache) ; la FdS n'arrive sur le NAS que par
+    upload-feuille-service.php, appelé par le script Google. SUPPOSÉ : si ce script a un déclenchement automatique, il a
+    pu tomber pendant la coupure du NAS (23:59-05:30 depuis le 30/11). À VÉRIFIER : noms des fichiers
+    feuille-service-20261201-HHMMSS.pdf (heure UTC de chaque arrivée) dans File Station > web > briefing-data >
+    feuille-service.
+
+A. RÈGLE DE BASTIEN, MAINTENANT ENTIÈREMENT VRAIE (src/170_fds_briefing_nas.js)
+- BFG connecté -> FdS et GAAR sans rien demander (inchangé).
+- BFG non connecté -> mot de passe de session ET le document du jour est fait venir sur le NAS s'il n'y est pas encore :
+  * déjà sur le NAS : téléchargé directement, SANS appel Gmail ;
+  * absent : UN appel à la source, comme BFG TEST : FdS = script Google (iframe invisible, même adresse que BFG) ;
+    GAAR = relais du NAS request-gaar-import.php par une vraie demande (comme requestGaarImportViaNas_ de BFG TEST : le
+    NAS interroge le script Google et répond quand l'import est fini, 65 s au plus) ; puis relecture du NAS toutes les
+    2 s pendant 90 s au plus, « Recherche de la FdS dans Gmail… (n s) » ; dès qu'elle apparaît : téléchargée, affichée ;
+  * rien après 90 s : « Pas encore de FdS du jour dans Gmail. Réessaie plus tard avec Maj. » (GAAR : même texte).
+- Chemins concernés : fenêtre du mot de passe (« Autoriser jusqu'à minuit », avancement dans la fenêtre) et appui sur
+  FdS / GAAR quand la session est déjà ouverte (avancement dans le bandeau). Chemin de l'association par code BFG :
+  inchangé.
+- « Maj » de la visionneuse : même attente de 90 s, qui attend un document DU JOUR différent du précédent (fin de
+  l'abandon au 1er relevé) ; les 3 relances Gmail pendant l'attente sont retirées (un seul appel par appui).
+- Garde-fous : « du jour » = date de l'iPad, heure de Paris (une FdS / GAAR de la veille n'est jamais affichée ni
+  enregistrée, et ne compte pas comme « version d'avant ») ; un seul appel Gmail par appui ; aucune boucle de fond (plus
+  aucune demande au NAS après l'abandon) ; attente non bloquante ; NAS éteint de 00:00 à 05:30 (heure de Paris, horloge
+  de l'iPad) : « Le NAS ne répond pas, réessaie dans quelques minutes » (message de la v18.14), ni pont, ni NAS, ni
+  Gmail ; nouvel appui pendant une attente : « Une mise à jour FdS / GAAR est déjà en cours. » (pas de 2e recherche) ;
+  BFG qui se connecte pendant l'attente et fait venir la FdS : vue par la relecture, téléchargée une seule fois.
+- DIAG : ligne « FdS / GAAR (v18.15) : dernière recherche … | Gmail appelé : oui / non | n s | résultat | relais GAAR
+  du NAS : … | appels Gmail depuis le lancement ».
+
+B. ESSAIS PC (faux NAS + faux script Google + faux relais GAAR ; vrai NAS, vrai VPS et Google jamais appelés : tout coupé
+   sauf localhost ; mot de passe, identifiants et PDF INVENTÉS) — v115/pw_fds115b.js
+- WebKit 30/30 + 2/2, Chrome 32/32 + 2/2, 0 erreur JavaScript :
+  * FdS absente, mot de passe, Gmail la dépose 20 s après : « Recherche de la FdS dans Gmail… (n s) », FdS affichée après
+    22 s, 1 appel Gmail, 1 téléchargement, ligne DIAG ;
+  * GAAR absente : relais GAAR du NAS appelé 1 fois (comme BFG), GAAR affichée après 21 s ;
+  * FdS déjà sur le NAS : affichée en 1 s, AUCUN appel Gmail ;
+  * rien en 90 s : « Pas encore de FdS du jour dans Gmail. Réessaie plus tard avec Maj. » après 94 s, 1 seul appel
+    Gmail, carte utilisable pendant et après, plus aucune demande au NAS ensuite ;
+  * FdS de la veille seulement : jamais affichée, jamais enregistrée ;
+  * second appui (session ouverte) : bandeau « Recherche de la FdS dans Gmail… », FdS affichée, 1 appel Gmail ;
+  * Maj quand le NAS n'a plus de FdS du jour, nouvelle version 20 s après : « Nouvelle version téléchargée. » (v2) ;
+  * créneau 00:00-05:30 (heure de Paris, hiver et été) : appui et mot de passe -> « Le NAS ne répond pas, réessaie dans
+    quelques minutes », aucune demande au NAS ni à Gmail ;
+  * BFG qui se connecte pendant l'attente + nouvel appui : « déjà en cours », 1 seul appel Gmail, FdS apportée par BFG
+    téléchargée une seule fois ;
+  * BFG connecté : FdS et GAAR sans mot de passe, sans Gmail ni relais (inchangé).
+- Fluidité Chrome CPU x6 (vraie carte V11, 6 glissements, 3 passages) : v18.14 médiane 7 ms, saccades 0 / 3 / 0 ;
+  v18.15 PENDANT l'attente médiane 7 ms, saccades 0 / 0 / 2. Gestes habituels (8 gestes) : v18.14 saccades 4, images
+  1 274 ; v18.15 saccades 6, images 1 315 ; tas JS 34 Mo des deux côtés.
+- Non-régression : FOUDRE 18/18 (x2), MÉTÉO + Rafraîchir 16/16 (x2), RADAR 17/17 (x2), RTBA (toucher, trait feu-pélic,
+  hors ligne) x2, service worker réel 10/10 (relais GAAR en passage direct compris), Moyens Nationaux glr100 16/16,
+  glr101 8/8, glr102 13/13 (x2), contour 14/14, FdS / GAAR npf66, carte, échelle NM, HT, Routes, retour du suivi GPS,
+  feu + pélic + BINGO, fenêtre terrain : 0 exception, 0 erreur console ; nr115 13/13 ; mise à jour v18.14 -> v18.15
+  et hors ligne : OK, cache de la pérenne (npf-q400-app-shell-sw-v2026-67_test) toujours présent ; aucun « NPF » isolé.
+- MÉTÉO meteo110 : 20/21 en v18.15 ET en v18.14 (même KO B4, donc PAS une régression) : DÉFAUT ANCIEN TROUVÉ, NON
+  CORRIGÉ (règle de calcul, décision de Bastien) : npfMeteoTafExpired (src/380, v18.10, copie de la règle de BFG TEST,
+  index.html ~15175, même défaut) place la fin de validité dans le MOIS EN COURS puis ajoute un mois si jour de fin <
+  jour d'émission. Le 1er du mois, un TAF émis le 30 et valable jusqu'au 01 à 09Z est donc jugé valable jusqu'au 01 du
+  mois SUIVANT : « TAF non à jour » ne s'affiche pas (seulement autour du changement de mois). Correction possible :
+  partir du mois d'émission (mois précédent si le jour d'émission est après aujourd'hui). Statut : À DÉCIDER (NPF-Q400 et
+  BFG TEST).
+
+STATUT : À MESURER sur iPad. COMMIT LOCAL, NON POUSSÉE.
 
 VERSION TEST v18.14 — CALQUE FOUDRE (SATELLITE MTG D'EUMETSAT) ; MESSAGE « LE NAS NE RÉPOND PAS »
 Date : 30/11/2026

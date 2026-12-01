@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.14';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.15';
 
 
 /*
@@ -3332,7 +3332,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.14 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.15 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -4619,6 +4619,10 @@ function buildNpfStartupDiagnosticExportText() {
     /* v18.14 — calque foudre EUMETSAT (src/400). */
     if (typeof getNpfFoudreDiagLine === 'function') {
         try { lines.push(getNpfFoudreDiagLine()); } catch (_) {}
+    }
+    /* v18.15 — FdS / GAAR : dernière recherche (appui, mot de passe ou Maj), appel Gmail ou non, durée, résultat. */
+    if (typeof getNpfDocsRechercheDiagLine === 'function') {
+        try { lines.push(getNpfDocsRechercheDiagLine()); } catch (_) {}
     }
     lines.push(
         'Détail couches : '
@@ -33213,6 +33217,25 @@ function triggerBriefingDocSourceRefreshInBackground(type) {
     const safeType = String(type || '').toLowerCase();
     const url = getBriefingDocSourceRefreshUrl(safeType);
     if (!url) return Promise.reject(new Error('Type de document inconnu'));
+    npfDocRecherche.gmailAppels += 1;
+
+    if (safeType === 'gaar') {
+        /* v18.15 — comme BFG TEST (requestGaarImportViaNas_) : demande au relais du NAS, qui interroge le script Google
+         * et répond quand l'import est fini (65 s au plus). Elle n'est pas attendue ici : l'état du NAS est relu à part. */
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 65000);
+        npfDocRecherche.importGaar = 'en cours';
+        fetch(url, { cache: 'no-store', signal: controller.signal })
+            .then(response => response.json().catch(() => null).then(payload => {
+                npfDocRecherche.importGaar = (response.ok && payload && payload.ok !== false)
+                    ? 'ok' : `refusé (${String(payload?.error || response.status).slice(0, 40)})`;
+            }))
+            .catch(error => {
+                npfDocRecherche.importGaar = error?.name === 'AbortError' ? 'délai dépassé' : `échec (${String(error?.message || error).slice(0, 40)})`;
+            })
+            .finally(() => clearTimeout(timer));
+        return Promise.resolve(true);
+    }
 
     return new Promise((resolve, reject) => {
         try {
@@ -33246,39 +33269,71 @@ function waitBriefingDocsMs(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function waitForBriefingDocSourceRefresh(type, session, previousSignature) {
+/* v18.15 — FdS / GAAR absente du NAS : le document du jour est fait venir comme dans BFG (un seul appel au script Google
+ * par appui, attente de 90 s au plus, aucune boucle en arrière-plan). Le NAS est éteint de 00:00 à 05:30 (heure de
+ * Paris, horloge de l'iPad) : ni NAS ni Gmail pendant ce créneau. */
+const NPF_DOC_ATTENTE_MAX_MS = 90000;
+const NPF_DOC_ATTENTE_PAS_MS = 2000;
+const NPF_NAS_COUPURE_FIN_MIN = 5 * 60 + 30;
+const npfDocRecherche = { gmailAppels: 0, importGaar: '', derniere: null };
+
+function npfNasDansCoupureNuit(date = new Date()) {
+    try {
+        const parts = new Intl.DateTimeFormat('fr-FR', {
+            timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+        }).formatToParts(date);
+        const v = {};
+        parts.forEach(part => { v[part.type] = part.value; });
+        const minutes = (Number(v.hour) % 24) * 60 + Number(v.minute);
+        return Number.isFinite(minutes) && minutes < NPF_NAS_COUPURE_FIN_MIN;
+    } catch (_) {
+        return false;
+    }
+}
+
+function npfTexteDocPasDansGmail(type) {
+    return `Pas encore de ${getBriefingDocLabel(type)} du jour dans Gmail. Réessaie plus tard avec Maj.`;
+}
+
+function getNpfDocsRechercheDiagLine() {
+    const d = npfDocRecherche.derniere;
+    if (!d) return 'FdS / GAAR (v18.15) : aucune recherche depuis le lancement | appels Gmail ' + npfDocRecherche.gmailAppels;
+    return 'FdS / GAAR (v18.15) : dernière recherche ' + d.type.toUpperCase() + ' ' + d.heure + ' (' + d.chemin + ')'
+        + ' | Gmail appelé : ' + (d.gmail ? 'oui' : 'non') + ' | ' + d.secondes + ' s | ' + d.resultat
+        + (d.type === 'gaar' && d.gmail ? ' | relais GAAR du NAS : ' + (npfDocRecherche.importGaar || '?') : '')
+        + ' | appels Gmail depuis le lancement ' + npfDocRecherche.gmailAppels;
+}
+
+async function waitForBriefingDocSourceRefresh(type, session, previousSignature, options = {}) {
     const safeType = String(type || '').toLowerCase();
-    const maxAttempts = 45; // environ 90 secondes, comme l'attente robuste BFG
-    const retrySourceAttempts = new Set([8, 20, 32]);
+    const onStatus = typeof options.onStatus === 'function'
+        ? options.onStatus
+        : (message => setBriefingDocViewerStatus(message));
+    /* v18.15 — jusqu'à 90 s : on attend un document DU JOUR, différent du précédent s'il y en avait un. Avant : retour
+     * dès le premier relevé quand le NAS n'avait aucun document (défaut depuis la v15.16) et 3 relances Gmail. */
+    const debut = Date.now();
     let lastPayload = null;
     let lastError = null;
+    let attempt = 0;
 
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-        await waitBriefingDocsMs(attempt === 0 ? 2500 : 2000);
-
-        if (retrySourceAttempts.has(attempt)) {
-            setBriefingDocViewerStatus(
-                `Toujours en attente du NAS — relance ${getBriefingDocLabel(safeType)}…`
-            );
-            await triggerBriefingDocSourceRefreshInBackground(safeType).catch(() => {});
-        }
-
+    while (Date.now() - debut < NPF_DOC_ATTENTE_MAX_MS) {
+        await waitBriefingDocsMs(attempt === 0 ? 2500 : NPF_DOC_ATTENTE_PAS_MS);
+        attempt += 1;
+        const secondes = Math.round((Date.now() - debut) / 1000);
         try {
             lastPayload = await fetchBriefingDocsStatusPayload(session);
+            lastError = null;
             const meta = lastPayload?.[safeType];
-            const signature = getBriefingDocsRemoteSignature(meta);
-            if (!previousSignature || (signature && signature !== previousSignature)) {
-                return { payload: lastPayload, changedOnNas: true };
+            if (isBriefingDocMetaForToday(meta)) {
+                const signature = getBriefingDocsRemoteSignature(meta);
+                if (!previousSignature || signature !== previousSignature) {
+                    return { payload: lastPayload, changedOnNas: true };
+                }
             }
-            setBriefingDocViewerStatus(
-                `Mise à jour ${getBriefingDocLabel(safeType)} en cours…`
-            );
+            onStatus(`Recherche de la ${getBriefingDocLabel(safeType)} dans Gmail… (${secondes} s)`);
         } catch (error) {
             lastError = error;
-            setBriefingDocViewerStatus(
-                `NAS temporairement indisponible — nouvelle tentative en cours…`,
-                { error: false }
-            );
+            onStatus(`NAS temporairement indisponible — nouvelle tentative… (${secondes} s)`);
         }
     }
 
@@ -33289,6 +33344,8 @@ async function waitForBriefingDocSourceRefresh(type, session, previousSignature)
 async function refreshSingleBriefingDocFromNas(type, options = {}) {
     const safeType = String(type || '').toLowerCase();
     if (!NPF_BRIEFING_DOC_TYPES.includes(safeType)) throw new Error('Type de document inconnu');
+    // v18.15 — NAS éteint de 00:00 à 05:30 : aucun appel au NAS ni à Gmail.
+    if (npfNasDansCoupureNuit()) throw new Error(NPF_TEXTE_NAS_MUET);
     if (npfBriefingDocsSyncInProgress) throw new Error('Une mise à jour FdS / GAAR est déjà en cours.');
 
     const session = getStoredBriefingDocsSession();
@@ -33297,6 +33354,16 @@ async function refreshSingleBriefingDocFromNas(type, options = {}) {
 
     npfBriefingDocsSyncInProgress = true;
     await refreshBriefingDocMapButtons().catch(() => {});
+    const trace = {
+        type: safeType,
+        chemin: options.sourceRefresh === true ? 'Maj' : (options.fetchIfMissing === true ? 'appui' : 'lecture'),
+        heure: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }),
+        gmail: false,
+        secondes: 0,
+        resultat: 'en cours'
+    };
+    const debut = Date.now();
+    npfDocRecherche.derniere = trace;
     try {
         let payload;
         if (options.sourceRefresh === true) {
@@ -33305,16 +33372,31 @@ async function refreshSingleBriefingDocFromNas(type, options = {}) {
             // iframe invisible, puis on attend que le NAS expose la nouvelle révision.
             const beforePayload = await fetchBriefingDocsStatusPayload(session);
             const beforeMeta = beforePayload?.[safeType];
-            const beforeSignature = getBriefingDocsRemoteSignature(beforeMeta);
+            // v18.15 — seul un document DU JOUR compte comme « version d'avant ».
+            const beforeSignature = isBriefingDocMetaForToday(beforeMeta) ? getBriefingDocsRemoteSignature(beforeMeta) : '';
             await triggerBriefingDocSourceRefreshInBackground(safeType);
-            const waitResult = await waitForBriefingDocSourceRefresh(safeType, session, beforeSignature);
+            trace.gmail = true;
+            const waitResult = await waitForBriefingDocSourceRefresh(safeType, session, beforeSignature, { onStatus: options.onStatus });
             payload = waitResult.payload;
         } else {
             payload = await fetchBriefingDocsStatusPayload(session);
+            /* v18.15 — règle de Bastien : BFG non connecté -> mot de passe de session ET le document du jour est fait
+             * venir sur le NAS s'il n'y est pas encore, comme BFG (un seul appel Gmail, attente de 90 s au plus).
+             * Déjà sur le NAS : téléchargé directement, sans Gmail. */
+            if (options.fetchIfMissing === true && !isBriefingDocMetaForToday(payload?.[safeType])) {
+                const onStatus = typeof options.onStatus === 'function' ? options.onStatus : (() => {});
+                onStatus(`Recherche de la ${getBriefingDocLabel(safeType)} dans Gmail…`);
+                await triggerBriefingDocSourceRefreshInBackground(safeType);
+                trace.gmail = true;
+                const waitResult = await waitForBriefingDocSourceRefresh(safeType, session, '', { onStatus });
+                payload = waitResult.payload;
+            }
         }
         const meta = payload[safeType];
         if (!isBriefingDocMetaForToday(meta)) {
-            throw new Error(`Aucune ${getBriefingDocLabel(safeType)} de la date du jour disponible sur le NAS.`);
+            throw new Error(trace.gmail
+                ? npfTexteDocPasDansGmail(safeType)
+                : `Aucune ${getBriefingDocLabel(safeType)} de la date du jour disponible sur le NAS.`);
         }
 
         const remoteSignature = getBriefingDocsRemoteSignature(meta);
@@ -33337,8 +33419,13 @@ async function refreshSingleBriefingDocFromNas(type, options = {}) {
         }
 
         try { localStorage.setItem(NPF_BRIEFING_DOCS_LAST_SYNC_KEY, String(Date.now())); } catch (_) {}
+        trace.resultat = `${getBriefingDocLabel(safeType)} du jour ${downloaded ? 'téléchargée' : 'déjà à jour'}`;
         return { changed, downloaded, record, meta };
+    } catch (error) {
+        trace.resultat = String(npfTexteErreurNas(error)).slice(0, 120);
+        throw error;
     } finally {
+        trace.secondes = Math.round((Date.now() - debut) / 1000);
         npfBriefingDocsSyncInProgress = false;
         await refreshBriefingDocMapButtons().catch(() => {});
     }
@@ -33395,14 +33482,25 @@ async function handleBriefingDocMapButtonClick(type) {
         return false;
     }
 
+    // v18.15 — NAS éteint de 00:00 à 05:30 : message de la v18.14, ni pont, ni NAS, ni Gmail.
+    if (npfNasDansCoupureNuit()) {
+        showNpfInfoBanner(NPF_TEXTE_NAS_MUET, { kind: 'error' });
+        return false;
+    }
+
     if (!await ensureBriefingDocsInteractiveAuthorization(safeType)) return false;
 
     try {
-        const result = await refreshSingleBriefingDocFromNas(safeType);
+        // v18.15 — absente du NAS : on la fait venir de Gmail (un appel, 90 s au plus), avancement dans le bandeau.
+        const result = await refreshSingleBriefingDocFromNas(safeType, {
+            fetchIfMissing: true,
+            onStatus: message => showNpfInfoBanner(message)
+        });
         if (!isBriefingDocRecordForToday(result.record)) {
             showNpfInfoBanner(`Aucune ${getBriefingDocLabel(safeType)} du jour disponible sur le NAS.`);
             return false;
         }
+        try { hideNpfInfoBanner(); } catch (_) {}
         return await displayBriefingDocInViewer(safeType, result.record);
     } catch (error) {
         showNpfInfoBanner(`${getBriefingDocLabel(safeType)} : ${npfTexteErreurNas(error)}`, { kind: 'error' });
@@ -33481,6 +33579,11 @@ function initializeBriefingDocsUi() {
             const type = npfBriefingDocViewerType;
             if (!type) return;
 
+            // v18.15 — NAS éteint de 00:00 à 05:30 : ni pont, ni NAS, ni Gmail.
+            if (npfNasDansCoupureNuit()) {
+                setBriefingDocViewerStatus(NPF_TEXTE_NAS_MUET, { error: true });
+                return;
+            }
             if (!await ensureBriefingDocsInteractiveAuthorization(type, { viewer: true })) return;
             if (!navigator.onLine) {
                 setBriefingDocViewerStatus('Hors ligne : impossible de vérifier une mise à jour.', { error: true });
@@ -33590,6 +33693,12 @@ function initializeBriefingDocsUi() {
             return;
         }
 
+        // v18.15 — NAS éteint de 00:00 à 05:30 : aucun appel au NAS ni à Gmail.
+        if (targetType !== 'notams' && npfNasDansCoupureNuit()) {
+            if (passwordStatus) passwordStatus.textContent = NPF_TEXTE_NAS_MUET;
+            return;
+        }
+
         const originalText = authorizeButton?.textContent || 'Autoriser jusqu’à minuit';
         try {
             if (authorizeButton) {
@@ -33607,7 +33716,11 @@ function initializeBriefingDocsUi() {
             }
             if (passwordStatus) passwordStatus.textContent = `Téléchargement ${getBriefingDocLabel(targetType)} du jour…`;
 
-            const result = await refreshSingleBriefingDocFromNas(targetType);
+            // v18.15 — absente du NAS : on la fait venir de Gmail comme BFG (un appel, 90 s au plus).
+            const result = await refreshSingleBriefingDocFromNas(targetType, {
+                fetchIfMissing: true,
+                onStatus: message => { if (passwordStatus) passwordStatus.textContent = message; }
+            });
             if (!isBriefingDocRecordForToday(result.record)) {
                 if (passwordStatus) passwordStatus.textContent = `${getBriefingDocLabel(targetType)} du jour non disponible sur le NAS.`;
                 return;
