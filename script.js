@@ -70748,7 +70748,8 @@ function getNpfRtbaEtat() {
  *  - aucune station de repli : un pélic sans METAR ni TAF n'a PAS de bouton ; METAR sans TAF : METAR seul (et inversement) ;
  *  - bouton « MÉTÉO » dans la fenêtre du pélic, à côté de « NOTAMS » ; un toucher ouvre le METAR et le TAF en texte brut,
  *    âge du METAR (vert jusqu'à 35 min, rouge au-delà) et « TAF non à jour » : mêmes règles que BFG TEST
- *    (checkWeatherValidity) ;
+ *    (checkWeatherValidity) ; v18.15 : « TAF non à jour » corrigé aux changements de mois et d'année (BFG TEST garde
+ *    l'ancienne règle, même défaut le 1er du mois : À DÉCIDER côté BFG) ;
  *  - sans réseau : dernier fichier valable du jour gardé avec son heure ; JAMAIS celui d'un jour de Paris précédent ; un échec
  *    ne remplace jamais le dernier fichier valable ;
  *  - au lancement, au retour au premier plan, toutes les 10 min (en ligne, app au premier plan) ; jamais deux demandes en moins
@@ -70913,17 +70914,46 @@ function npfMeteoMetarAgeMinutes(texte, nowMs) {
     return (nowMs - d.getTime()) / 60000;
 }
 
-/* TAF périmé (fin de validité dépassée, règle de BFG), true / false, ou null si illisible. */
-function npfMeteoTafExpired(texte, nowMs) {
-    const m = String(texte || '').match(/(\d{2})\d{4}Z\s+\d{2}(\d{2})\/(\d{2})(\d{2})/);
-    if (!m) return null;
+/* v18.15 — jour JJ + heure HH (UTC) rattaché au mois (précédent, en cours ou suivant, changement d'année compris) qui le
+ * place le plus près de nowMs ; un jour absent du mois (31/11, 30/02…) est écarté ; HH = 24 accepté (fin de journée).
+ * Renvoie l'heure en ms, ou null. */
+function npfMeteoJourProche(jour, heure, nowMs) {
     const now = new Date(nowMs);
-    const issueDay = Number(m[1]);
-    const endDay = Number(m[3]);
-    const endHour = Number(m[4]);
-    const expiry = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), endDay, endHour, 0));
-    if (endDay < issueDay) expiry.setUTCMonth(expiry.getUTCMonth() + 1);
-    return nowMs > expiry.getTime();
+    let meilleur = null;
+    for (const decalage of [-1, 0, 1]) {
+        const base = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + decalage, jour));
+        if (base.getUTCDate() !== jour) continue;
+        const t = base.getTime() + heure * 3600000;
+        if (meilleur === null || Math.abs(t - nowMs) < Math.abs(meilleur - nowMs)) meilleur = t;
+    }
+    return meilleur;
+}
+
+/* TAF périmé (fin de validité dépassée), true / false, ou null si illisible.
+ * v18.15 — correction : avant, la fin était placée dans le mois en cours puis décalée d'un mois si jour de fin < jour
+ * d'émission ; le 01/12, un TAF 3018/0109 du 30/11 était jugé valable jusqu'au 01/01 (« TAF non à jour » absent). Désormais
+ * début et fin sont chacun rattachés au mois le plus proche de l'heure actuelle ; si cela donne une fin avant le début ou
+ * plus de 30 h de validité (jamais dans un TAF), la fin est reprise comme la première échéance JJ/HH après le début. */
+function npfMeteoTafExpired(texte, nowMs) {
+    const m = String(texte || '').match(/(\d{2})(\d{2})(\d{2})Z\s+(\d{2})(\d{2})\/(\d{2})(\d{2})/);
+    if (!m) return null;
+    const debutJour = Number(m[4]);
+    const debutHeure = Number(m[5]);
+    const finJour = Number(m[6]);
+    const finHeure = Number(m[7]);
+    if (debutJour < 1 || debutJour > 31 || finJour < 1 || finJour > 31 || debutHeure > 24 || finHeure > 24) return null;
+    const debut = npfMeteoJourProche(debutJour, debutHeure, nowMs);
+    let fin = npfMeteoJourProche(finJour, finHeure, nowMs);
+    if (debut === null || fin === null) return null;
+    const MAX_VALIDITE_MS = 30 * 3600000;
+    if (fin <= debut || fin - debut > MAX_VALIDITE_MS) {
+        fin = null;
+        for (const t of [npfMeteoJourProche(finJour, finHeure, debut), npfMeteoJourProche(finJour, finHeure, debut + 86400000)]) {
+            if (t !== null && t > debut && t - debut <= MAX_VALIDITE_MS && (fin === null || t < fin)) fin = t;
+        }
+        if (fin === null) return null;
+    }
+    return nowMs > fin;
 }
 
 /* ---------- Téléchargement ---------- */

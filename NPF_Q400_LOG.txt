@@ -615,8 +615,9 @@ NON IMPLÉMENTÉ / OUVERT :
 - v18.15 : FdS / GAAR absente du NAS avec BFG non connecté : après le mot de passe de session (et au second appui, et
   sur Maj), NPF-Q400 la fait venir de Gmail comme BFG (FdS : script Google ; GAAR : relais request-gaar-import.php du NAS ;
   un appel par appui, attente de 90 s au plus, « Recherche de la FdS dans Gmail… ») ; déjà sur le NAS : sans Gmail ;
-  NAS éteint 00:00-05:30 : « Le NAS ne répond pas… » ; Maj n'abandonne plus au 1er relevé. Défaut ancien « TAF non à
-  jour » le 1er du mois (src/380 et BFG) : À DÉCIDER. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
+  NAS éteint 00:00-05:30 : « Le NAS ne répond pas… » ; Maj n'abandonne plus au 1er relevé. Complément (2e commit) :
+  « TAF non à jour » CORRIGÉ aux changements de mois et d'année (src/380) ; BFG TEST garde l'ancienne règle (même
+  défaut) : À DÉCIDER. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2518,6 +2519,44 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.15 (COMPLÉMENT, 2e COMMIT) — « TAF NON À JOUR » CORRIGÉ AUX CHANGEMENTS DE MOIS ET D'ANNÉE
+Date : 01/12/2026
+Base : v18.15 (commit 70d39ff, NON POUSSÉE ; complétée par un nouveau commit, sans amend, même numéro de version, même
+SW_VERSION). Seul src/380_meteo_pelics.js change (et script.js reconstruit). sia.js inchangé.
+
+A. DÉFAUT (trouvé pendant la v18.15, essai meteo110 B4, présent depuis la v18.10 ; règle recopiée de BFG TEST)
+- npfMeteoTafExpired plaçait la fin de validité dans le MOIS EN COURS puis ajoutait un mois si jour de fin < jour
+  d'émission : le 01/12, un TAF 301700Z 3018/0109 était jugé valable jusqu'au 01/01 -> « TAF non à jour » absent.
+
+B. CORRECTION (demandée par Bastien, règle de Bastien)
+- npfMeteoJourProche (nouveau) : un jour JJ + heure HH (UTC) est rattaché au mois précédent, en cours ou suivant qui le
+  place le plus près de l'heure actuelle (changements de mois ET d'année ; jour absent du mois, ex. 30/02, écarté ;
+  HH = 24 accepté).
+- npfMeteoTafExpired : début et fin de validité rattachés chacun ainsi ; un TAF ne dépasse jamais 30 h : si la fin
+  tombe avant le début ou à plus de 30 h, elle est reprise comme la première échéance JJ/HH après le début (sinon
+  illisible -> pas de mention, comme avant). « TAF non à jour » = heure actuelle après la fin.
+- Âge du METAR (npfMeteoMetarAgeMinutes) : INCHANGÉ. Affichage, couleurs, textes : inchangés.
+- BFG TEST (index.html ~15175, checkWeatherValidity) garde l'ancienne règle et donc le même défaut le 1er du mois :
+  NON MODIFIÉ (hors NPF-Q400 TEST). Statut : À DÉCIDER.
+
+C. ESSAIS (date simulée, aucun appel réel)
+- Règle seule (18 contrôles, tous OK) : 01/12 10Z, 301700Z 3018/0109 -> non à jour ; 01/12 08Z -> valable ;
+  30/11 18Z -> valable ; 01/01 10Z, 311700Z 3118/0109 -> non à jour (changement d'année) ; 01/01 08Z -> valable ;
+  01/03 10Z, 281700Z 2818/0109 (février 28 j) -> non à jour ; 01/03 08Z -> valable ; 01/03/2028 10Z, 2918/0109
+  (février 29 j) -> non à jour ; 151100Z 1512/1618 : valable le 15 à 13Z et le 16 à 17:59Z, non à jour le 16 à
+  18:01Z ; 0918/1024 (HH = 24) : valable le 10 à 12Z, non à jour le 11 à 00:30Z ; texte illisible -> aucune mention ;
+  âge METAR identique (10, 20 et 30 min, y compris à cheval sur un mois et une année).
+- meteo110 : 21/21 sur Chrome ET WebKit (B4 de nouveau OK) ; meteo112 16/16 (x2).
+- Non-régression : FdS / GAAR v18.15 WebKit 32/32, Chrome 34/34 (BFG connecté silencieux, mot de passe + recherche
+  Gmail sinon, 0 erreur JS) ; FOUDRE 18/18 (x2), RADAR 17/17 (x2), RTBA (toucher, trait feu-pélic, hors ligne) x2 ;
+  service worker réel 10/10 ; Moyens Nationaux glr100 16/16, glr101 8/8, glr102 13/13 (x2), contour 14/14 ; FdS /
+  GAAR npf66, carte, échelle NM, HT, Routes, retour du suivi GPS, feu + pélic + BINGO, fenêtre terrain : 0 exception,
+  0 erreur console ; nr115 13/13 ; mise à jour v18.14 -> v18.15 et hors ligne OK, cache de la pérenne toujours
+  présent ; fluidité CPU x6 (8 gestes) : v18.14 saccades 2, v18.15 saccades 4, tas JS 32 Mo des deux côtés ; aucun
+  « NPF » isolé.
+
+STATUT : CORRIGÉ, À MESURER sur iPad (le 1er du mois). COMMIT LOCAL, NON POUSSÉE.
 
 VERSION TEST v18.15 — FdS / GAAR ABSENTE DU NAS : NPF-Q400 LA FAIT VENIR DE GMAIL COMME BFG (MOT DE PASSE, 2e APPUI, Maj)
 Date : 01/12/2026
