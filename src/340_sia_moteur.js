@@ -1331,6 +1331,17 @@ function ensureSiaFilterModal() {
                     <input type="checkbox" id="sia-filter-hide-above-fl115">
                     <span>Masquer zones &gt; FL115</span>
                 </label>
+                <!-- v18.19 — calque nuages (src/430) : NUAGES et son sélecteur ouvrent une 3e ligne (VENT et la case FL115 restent sur
+                     la 2e ligne, inchangés) ; éteint au lancement ; le dernier choix est gardé sur l'appareil. -->
+                <div id="sia-filter-nuages-groupe" class="sia-filter-nuages-groupe">
+                    <button type="button" id="sia-filter-nuages" aria-pressed="false" title="Afficher les nuages (AROME Météo-France, satellite MTG EUMETSAT) pour l'heure en cours">
+                        <span class="sia-filter-nuages-titre">NUAGES OFF</span>
+                        <span class="sia-filter-nuages-heure">AROME · MTG</span>
+                    </button>
+                    <div id="sia-filter-nuages-choix" class="sia-filter-nuages-choix" role="group" aria-label="Nuages affichés">
+                        ${(typeof NPF_NUAGES_CHOIX !== 'undefined' ? NPF_NUAGES_CHOIX : []).map(c => `<button type="button" class="sia-nuages-choix ${typeof npfNuagesClasseChoix === 'function' ? npfNuagesClasseChoix(c.id) : ''}" data-choix="${c.id}" title="${c.titre}">${c.bouton}</button>`).join('')}
+                    </div>
+                </div>
             </div>
             <div id="sia-filter-sections" class="sia-filter-sections">
                 <div class="sia-filter-loading">Chargement des données SIA…</div>

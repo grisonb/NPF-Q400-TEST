@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 04/12/2026
-Version de travail actuelle : TEST v18.18
+Version de travail actuelle : TEST v18.19
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -632,8 +632,14 @@ NON IMPLÉMENTÉ / OUVERT :
   de la carte, un bloc par calque allumé (nom, heure verte / rouge, échelle fine ; ▶ du radar ; nombre d'éclairs), détail
   sur appui ; messages d'échec en français : « Serveur météo injoignable » (délai dépassé, pas de réponse) ou « Pas de
   donnée » (le serveur répond sans donnée valable) ; nouvel essai 30 s / 60 s / 2 min ; DIAG : heure et raison du dernier
-  échec de chaque calque. Enquête du 04/12 (VPS sain le 03/12, IPv6 annoncée mais absente). À MESURER sur iPad ; COMMIT
-  LOCAL, NON POUSSÉE ;
+  échec de chaque calque. Enquête du 04/12 (VPS sain le 03/12, IPv6 annoncée mais absente). À MESURER sur iPad ; POUSSÉE
+  le 04/12/2026 (c42d41b). Journal des visites météo de Caddy INSTALLÉ le 04/12/2026 ; IPv6 du VPS PRÉPARÉE (À DÉCIDER) ;
+- v18.19 : calque NUAGES : bouton NUAGES (éteint au lancement) + Bas | Moyens | Hauts | Plafond | Satellite ; AROME
+  (nébulosités SP2 ; plafond CALCULÉ à partir de la fraction nuageuse HP2 : AROME ne publie pas de plafond) et masque
+  nuageux du satellite MTG (EUMETSAT) ; grilles compressées, une petite image sous le radar, aucun calcul pendant les
+  gestes ; bloc « Nuages » dans la barre ; hors ligne sans heure périmée ; DIAG « NUAGES ». Service VPS npf-meteo-nuages
+  1.0.0 PRÉPARÉ, NON INSTALLÉ. ⚠ API v1 d'EUMETSAT arrêtée fin janvier 2027 (foudre + satellite) : À DÉCIDER. À MESURER
+  sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2535,6 +2541,107 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.19 — CALQUE NUAGES (AROME MÉTÉO-FRANCE + SATELLITE MTG EUMETSAT) : BAS | MOYENS | HAUTS | PLAFOND | SATELLITE
+Date : 04/12/2026
+Base fonctionnelle : v18.18 (commit c42d41b, poussée le 04/12/2026). Seule la TEST change : pérenne, RUN, BFG et NAS
+inchangés ; VPS : service npf-meteo-nuages 1.0.0 PRÉPARÉ, NON INSTALLÉ (OK de Bastien attendu). sia.js inchangé.
+Moteur de tuiles, séquenceur, RTBA, météo des pélics, radar, foudre, vent, FdS / GAAR, prototype (hors numéros de
+version) : INCHANGÉS. Barre météo (src/420) : bloc « Nuages » ajouté en premier. Service worker : seul SW_VERSION change.
+
+0. CONTEXTE
+- v18.18 poussée le 04/12/2026 (c42d41b) ; GitHub Pages vérifié (sw.js sw-v18-18_barre-meteo, index.html en appv=v18.18).
+- Journal des visites météo (Caddy) INSTALLÉ sur le VPS le 04/12/2026 (« OK journal visites ») : 7/7 OK en 13 s, sans
+  coupure ; /var/log/caddy/npf-meteo-visites.log (radar, foudre, vent seulement ; cartes et Doc FdF jamais), rotation
+  quotidienne 14 jours ; Caddyfile d'avant : /etc/caddy/Caddyfile.avant-npf-meteo-visites-20261204-125019 ; retour :
+  revenir-npf-caddy-visites-meteo-1.0.0.ps1.
+- IPv6 du VPS : PRÉPARÉE, NON INSTALLÉE (installer-npf-ipv6-1.0.0.ps1 : netplan try à retour automatique, pare-feu IPv6
+  déjà identique à l'IPv4 : 22, 80, 443) ; passerelle IPv6 à lire par Bastien dans l'espace client OVH (Bare Metal
+  Cloud > Serveurs privés virtuels > vps-3c305ff2 > Vue d'ensemble > Détails de connexion). À DÉCIDER (moment sans vol).
+- Demande de Bastien (04/12) : calque NUAGES sur le modèle du VENT et de la barre de légendes.
+
+A. SOURCES ET PARAMÈTRES (vérifiés sur les vrais fichiers)
+- Bas / Moyens / Hauts : AROME 0,025° public (aucun compte), paquet SP2, GRIB2 0-6-3 / 0-6-4 / 0-6-5, en % (0 à 100) ;
+  échéances 1 à 51 h.
+- Plafond : AROME ne publie AUCUN plafond ni hauteur de base dans ses 12 paquets publics (SP1-3, HP1-3, IP1-5 parcourus
+  le 04/12 : catégorie « nuages » = 0-6-1 totale (SP1), 0-6-3/4/5 (SP2), 0-6-32 fraction par hauteur (HP2) et par
+  isobare (IP2)). Alternative sans invention : plafond CALCULÉ sur le VPS = plus bas des 25 niveaux AROME de HP2 (10 à
+  3000 m sol) où la fraction nuageuse 0-6-32 (fraction 0 à 1) atteint 5/8 ; en ft sol ; rien sous 3000 m (~9800 ft) =
+  « pas de plafond ». À MESURER : comparaison aux METAR.
+- Satellite : masque nuageux MTG d'EUMETSAT (EO:EUM:DAT:0678, FCI-2-CLM, CC BY 4.0, mention « EUMETSAT »), toutes les
+  10 min, ~8 min après la fin du balayage ; clair / partiel (semi-transparent) / opaque / poussière. Type (CT) et sommet
+  (CTTH) : non retenus (disque complet seulement, 22 et 82 Mo toutes les 10 min) ; Data Tailor possible : À DÉCIDER.
+- Clé EUMETSAT : celle de la foudre, transmise par systemd au service (LoadCredential) : jamais copiée, lue ni affichée.
+
+B. APP (nouveau src/430_nuages.js ; src/340 panneau ; src/420 barre ; src/010 DIAG ; style.css)
+- Bouton « NUAGES » (éteint au lancement) + sélecteur Bas | Moyens | Hauts | Plafond | Satellite sur une 3e ligne du
+  panneau « Calques aéronautiques » (VENT et la case FL115 restent ensemble sur la 2e ligne) ; choisir une option allume le
+  calque ; dernier choix gardé sur l'iPad.
+- GRILLES (comme le vent), pas des images : un octet par point, compressé (zlib, décompressé par Safari :
+  DecompressionStream) ; AROME 0,1° (171 x 116), satellite 0,05° (341 x 231) ; l'iPad en fait UNE petite image
+  reprojetée en Mercator (une seule fois par donnée), posée sur la carte comme le radar : aucun calcul pendant les gestes.
+  Pourquoi : 18 à 77 Ko par fichier AROME (8 heures) et 4 à 16 Ko par masque, contre 100 à 300 Ko pour une image ;
+  palette changeable sans retélécharger ; mémoire : rien de mesurable.
+- Rendu : Bas / Moyens / Hauts : voile GRIS ARDOISE transparent, plus opaque quand c'est plus couvert (45 % au plus ;
+  un voile blanc disparaissait sur le fond clair) ; Plafond : palette claire en ft sol (<500 rouge, 500, 1000, 1500,
+  3000, 5000+ bleu clair ; 50 % d'opacité) ; Satellite : gris foncé = opaque, gris clair = partiel, ocre = poussière,
+  ciel clair : rien.
+- Heure en cours seulement : AROME = échéance la plus proche (réseau vert jusqu'à 7 h, rouge au-delà, rien au-delà de
+  12 h) ; satellite = image de moins de 60 min (verte jusqu'à 30 min). Bloc « Nuages » en tête de la barre (heure,
+  échelle) ; détail : source, paramètre, réseau AROME ou heure du satellite.
+- Niveau 416 : au-dessus de la carte, des HT et des Routes, sous le radar et le vent (418) et la foudre (419) ; doigt
+  traversant.
+- Hors ligne : dernier fichier de chaque choix gardé dans l'iPad (IndexedDB NpfNuagesDB), affiché seulement s'il contient
+  l'heure en cours (jamais une heure périmée). « Serveur météo injoignable » / « Pas de donnée » et nouvel essai 30 s /
+  60 s / 2 min comme les autres calques. Ligne DIAG « NUAGES (v18.19) ».
+
+C. VPS : SERVICE npf-meteo-nuages 1.0.0 (~/vps-a-copier, PRÉPARÉ, NON INSTALLÉ) — archive 78f26f98…
+- Toutes les 5 min : satellite (seul le .nc du produit, ~4 à 6 Mo), contrôle de sens contre AROME (image retournée :
+  rien publié), puis AROME (réseaux de SP2 et de HP2 SÉPARÉS : chaque fichier avance dès que SON paquet est publié et
+  contient l'heure en cours, sinon il est gardé). Chaque source indépendante ; délais courts, 3 essais, budgets 70 s / 170 s,
+  coupure à 290 s ; source muette : plus de demande pendant le passage.
+- installer-npf-meteo-nuages-1.0.0.ps1 (arrêt à la première erreur, sauvegarde de l'état AVANT, rien d'existant remplacé,
+  essai réel jusqu'aux 5 fichiers, contrôle HTTPS / CORS / mentions, radar, foudre et vent servis, minuterie, état APRÈS)
+  ; retour-arriere-npf-meteo-nuages-1.0.0.ps1 (clé de la foudre non touchée) ; notice INSTALLATION-npf-meteo-nuages-1.0.0.txt.
+- ⚠ À DÉCIDER : EUMETSAT arrête son API v1 (clé consommateur) fin janvier 2027 (actualité du 02/12/2026 : OAuth2, jetons
+  JWT de 8 h) : la FOUDRE et le SATELLITE des nuages devront migrer avant.
+
+D. ESSAIS (faux serveurs pour l'app ; aucun appel au vrai VPS ni au vrai NAS)
+- Calque NUAGES (nuages119, iPad 9e génération 1080 x 810 et 810 x 1080) : WebKit et Chrome, paysage et portrait : 4 x 20/20,
+  0 erreur JS : éteint au lancement ; panneau (3e ligne, VENT et FL115 inchangés) ; les 5 choix (image, bloc, heure verte,
+  détail : source, paramètre, réseau AROME ou heure satellite, unités) ; heures rouges (réseau de 9 h, satellite de 40 min) ;
+  trop vieux (14 h, 90 min) : rien, « Pas de donnée » ; 404 : « Pas de donnée » ; coupure : « Serveur météo injoignable »,
+  DIAG (heure et raison), puis retour tout seul ; hors ligne : grille valable relue dans l'iPad, grille sans l'heure en
+  cours et satellite de 70 min : RIEN ; aucun calcul pendant un glissement ; 4 blocs Nuages, Vent, Foudre, Radar sans
+  chevauchement, rien recouvert ; empilement 416 < 418 < 419 ; ligne DIAG ; dernier choix gardé.
+- Tailles (fichiers réels AROME du 04/12, masque inventé) : bas 77 Ko, moyens 38 Ko, hauts 9 à 18 Ko, plafond 17 à 64 Ko
+  (8 heures), satellite 4 à 16 Ko ; l'iPad retélécharge le fichier du choix affiché une fois par heure (AROME) ou toutes les
+  10 min (satellite) : moins de 100 Ko par heure.
+- Mémoire (Chrome) : tas JS identique avec ou sans NUAGES (36,6 Mo avec les 4 calques, 36,6 Mo NUAGES éteint).
+- Fluidité CPU x6 (Chrome, 8 gestes, 2 passages) : v18.18 VENT + RADAR + FOUDRE 9 / 7 saccades, médiane 143 images/s ;
+  v18.19 NUAGES + VENT + RADAR + FOUDRE 7 / 8 saccades, médiane 143 ; image NUAGES faite UNE fois, jamais pendant les
+  gestes ; barre : 0 mise à jour pendant les gestes ; tas JS 40-42 Mo dans les deux versions.
+- Service (fausses sources AROME + EUMETSAT sur le PC) : 9/9 ; vraie source AROME publique depuis le PC : 1er passage
+  172 s / 45 Mo, suivant 7 s ; projection = pyproj au millimètre ; masque inventé : 99,7 % des points justes, image
+  retournée refusée.
+
+E. NON-RÉGRESSION RAPIDE (Chrome et WebKit) : AUCUN KO
+- Lancement sans erreur JS, carte + échelle NM, feu + pélic + BINGO, fenêtre terrain, retour du suivi GPS : nr119 13/13 ;
+  carte / popups / bouton Moyens Nationaux / écrans NPF-Q400 : 0 erreur.
+- FdS / GAAR : 32/32 (WebKit) et 34/34 (Chrome). Global Link : 16/16, 8/8, 13/13 (deux navigateurs) ; cercle 14/14.
+- MÉTÉO + Rafraîchir 16/16, règle TAF 21/21 ; RADAR 17/17 (animation comprise) ; FOUDRE 18/18 ; VENT 26/26 (4 niveaux) ;
+  RTBA 0 erreur ; barre de légendes 4 x 25/25.
+  Note : 1 passage RADAR WebKit a relevé 1 message « NPF-Q400-VAC/manifest.json … access control checks » (demande VAC
+  coupée par l'essai, déjà vue en v17.84-v17.87) ; relancé 2 fois : 0 erreur (passager, sans lien avec NUAGES).
+- Prototype + service worker réel 13/13 (nouveau : les fichiers nuages passent en direct, jamais en cache) ; mise à jour
+  v18.18 -> v18.19 et hors ligne OK ; caches de la pérenne non effacés ; aucun « NPF » isolé.
+- Contrôles : script.js reconstruit IDENTIQUE (src/ORDER.txt : + 430_nuages.js), syntaxe JS OK, manifest JSON OK, sia.js
+  identique ; script.js essayé = script.js livré.
+
+STATUT : À MESURER sur iPad (5 choix, lisibilité de la carte sous le voile, plafond comparé aux METAR) ; service VPS
+npf-meteo-nuages 1.0.0 PRÉPARÉ, NON INSTALLÉ (OK de Bastien attendu) ; IPv6 du VPS PRÉPARÉE, À DÉCIDER ; API v1
+EUMETSAT (fin janvier 2027) : À DÉCIDER ; COMMIT LOCAL, NON POUSSÉE.
+
 
 VERSION TEST v18.18 — BARRE MÉTÉO COMPACTE (VENT, FOUDRE, RADAR) ; MESSAGES D'ÉCHEC CLAIRS (« SERVEUR MÉTÉO INJOIGNABLE »)
 Date : 04/12/2026

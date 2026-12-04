@@ -23,7 +23,7 @@ const NPF_METEO_BARRE_MAX_PX = 760;
 
 const npfMeteoBarre = {
     installed: false,
-    ouvert: '',            // calque dont le détail est ouvert ('vent' | 'foudre' | 'radar' | '')
+    ouvert: '',            // calque dont le détail est ouvert ('nuages' | 'vent' | 'foudre' | 'radar' | '')
     place: null,           // dernier placement calculé { bas, gauche, droite }
     placements: 0,
     majs: 0,
@@ -115,7 +115,8 @@ function npfMeteoBarreEnsure() {
     barre.id = 'npf-meteo-barre';
     barre.className = 'npf-meteo-barre';
     barre.hidden = true;
-    barre.innerHTML = ['vent', 'foudre', 'radar'].map(c => `
+    /* v18.19 : bloc Nuages en premier (couche la plus basse). */
+    barre.innerHTML = ['nuages', 'vent', 'foudre', 'radar'].map(c => `
         <div class="npf-meteo-bloc" id="npf-meteo-bloc-${c}" data-calque="${c}" role="button" tabindex="0" aria-expanded="false" hidden>
             <div class="npf-meteo-bloc-ligne">
                 <span class="npf-meteo-bloc-nom"></span>
@@ -138,6 +139,7 @@ function npfMeteoBarreEnsure() {
 /* État de chaque calque, fourni par son propre fichier (src/390, 400, 410). */
 function npfMeteoEtats() {
     const e = {};
+    try { if (typeof npfNuagesBlocEtat === 'function') e.nuages = npfNuagesBlocEtat(); } catch (_) {}   // v18.19 (src/430)
     try { if (typeof npfVentBlocEtat === 'function') e.vent = npfVentBlocEtat(); } catch (_) {}
     try { if (typeof npfFoudreBlocEtat === 'function') e.foudre = npfFoudreBlocEtat(); } catch (_) {}
     try { if (typeof npfRadarBlocEtat === 'function') e.radar = npfRadarBlocEtat(); } catch (_) {}
@@ -158,7 +160,7 @@ function npfMeteoBarreMaj() {
     npfMeteoBarre.majs += 1;
     const etats = npfMeteoEtats();
     let visibles = 0;
-    ['vent', 'foudre', 'radar'].forEach(c => {
+    ['nuages', 'vent', 'foudre', 'radar'].forEach(c => {
         const bloc = barre.querySelector(`#npf-meteo-bloc-${c}`);
         const e = etats[c];
         const montrer = !!(e && e.visible);

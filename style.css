@@ -1,4 +1,4 @@
-/* NPF_STYLE_BUILD_VERSION: v18.18 */
+/* NPF_STYLE_BUILD_VERSION: v18.19 */
 /* v14.83 — nettoyage des références techniques et limitation des cartouches routiers. */
 /* v14.81 — recherche phonétique nationale élargie aux fragments sur deux lettres. */
 /* v14.80 — Brive conservé uniquement sous LFSL. */
@@ -20182,4 +20182,73 @@ body.npf-meteo-modal-open {
     margin-top: 4px;
     font-size: 11px;
     color: #40556c;
+}
+
+/* ==========================================================================
+   v18.19 — CALQUE NUAGES (src/430) : bouton NUAGES + sélecteur Bas | Moyens | Hauts | Plafond | Satellite sur une 3e ligne du
+   panneau « Calques aéronautiques » (VENT et la case FL115 restent sur la 2e ligne), image du calque (niveau 416).
+   ========================================================================== */
+.sia-filter-nuages-groupe {
+    flex: 1 1 100%;
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+}
+.sia-filter-global-actions #sia-filter-nuages {
+    min-height: 40px;
+    padding: 2px 10px;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    line-height: 1.05;
+    background: #ffffff;
+    color: #6b7280;
+    border: 2px solid #9ca3af;
+}
+.sia-filter-global-actions #sia-filter-nuages.active {
+    background: #475569;
+    border-color: #475569;
+    color: #ffffff;
+}
+.sia-filter-nuages-titre {
+    font-size: 15px;
+    font-weight: 900;
+    letter-spacing: .3px;
+}
+.sia-filter-nuages-heure {
+    font-size: 12px;
+    font-weight: 700;
+}
+#sia-filter-nuages.nuages-sans-donnee .sia-filter-nuages-heure {
+    color: #fde68a;
+}
+.sia-filter-nuages-choix {
+    display: flex;
+    border: 2px solid #9ca3af;
+    border-radius: 10px;
+    overflow: hidden;
+}
+.sia-filter-global-actions .sia-nuages-choix {
+    min-height: 36px;
+    padding: 2px 10px;
+    border: 0;
+    border-right: 1px solid #cbd5e1;
+    border-radius: 0;
+    background: #ffffff;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 850;
+}
+.sia-filter-global-actions .sia-nuages-choix:last-child {
+    border-right: 0;
+}
+.sia-filter-global-actions .sia-nuages-choix.active {
+    background: #475569;
+    color: #ffffff;
+}
+.leaflet-pane.leaflet-npfNuages-pane,
+.leaflet-pane.leaflet-npfNuages-pane img {
+    pointer-events: none !important;
 }

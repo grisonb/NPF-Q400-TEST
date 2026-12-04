@@ -1,5 +1,5 @@
-const SW_VERSION = 'sw-v18-18_barre-meteo';
-const APP_VERSION = 'v18.18';
+const SW_VERSION = 'sw-v18-19_nuages';
+const APP_VERSION = 'v18.19';
 const SIA_DATA_REVISION = 'sia-2026-10-29-v02-g15';
 const SIA_DATA_URL = './sia.js';
 /*

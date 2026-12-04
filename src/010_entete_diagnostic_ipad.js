@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.18';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.19';
 
 
 /*
@@ -3332,7 +3332,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.18 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.19 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -4623,6 +4623,10 @@ function buildNpfStartupDiagnosticExportText() {
     /* v18.16 — calque vent AROME (src/410) : niveau, réseau, heure affichée, barbules, temps de dessin. */
     if (typeof getNpfVentDiagLine === 'function') {
         try { lines.push(getNpfVentDiagLine()); } catch (_) {}
+    }
+    /* v18.19 — calque nuages (src/430) : choix, heure affichée, réseau AROME ou heure satellite, fichiers reçus, échecs. */
+    if (typeof getNpfNuagesDiagLine === 'function') {
+        try { lines.push(getNpfNuagesDiagLine()); } catch (_) {}
     }
     /* v18.15 — FdS / GAAR : dernière recherche (appui, mot de passe ou Maj), appel Gmail ou non, durée, résultat. */
     if (typeof getNpfDocsRechercheDiagLine === 'function') {
