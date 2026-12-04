@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
-Mise à jour : 01/12/2026
-Version de travail actuelle : TEST v18.17
+Mise à jour : 04/12/2026
+Version de travail actuelle : TEST v18.18
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -627,7 +627,13 @@ NON IMPLÉMENTÉ / OUVERT :
 - v18.17 : décision A sur le vent : chaque niveau passe au nouveau réseau AROME dès que SON paquet est publié (10 m :
   SP1, 2000 ft : HP1, FL50 et FL100 : IP1) ; un niveau resté sur l'ancien réseau garde son fichier ; légende : réseau
   du niveau affiché (vert / rouge) ; DIAG « VENT » : réseau des 4 niveaux (nouveau vent-reseaux.json). Service VPS
-  npf-meteo-vent 1.0.1 PRÉPARÉ, NON INSTALLÉ. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
+  npf-meteo-vent 1.0.1 INSTALLÉ le 01/12/2026 (8/8 OK en 21 s). À MESURER sur iPad ; POUSSÉE le 01/12/2026 (68dbf40) ;
+- v18.18 : barre météo compacte (option A de Bastien) à la place des légendes VENT, FOUDRE et RADAR : une barre fine en bas
+  de la carte, un bloc par calque allumé (nom, heure verte / rouge, échelle fine ; ▶ du radar ; nombre d'éclairs), détail
+  sur appui ; messages d'échec en français : « Serveur météo injoignable » (délai dépassé, pas de réponse) ou « Pas de
+  donnée » (le serveur répond sans donnée valable) ; nouvel essai 30 s / 60 s / 2 min ; DIAG : heure et raison du dernier
+  échec de chaque calque. Enquête du 04/12 (VPS sain le 03/12, IPv6 annoncée mais absente). À MESURER sur iPad ; COMMIT
+  LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2529,6 +2535,114 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.18 — BARRE MÉTÉO COMPACTE (VENT, FOUDRE, RADAR) ; MESSAGES D'ÉCHEC CLAIRS (« SERVEUR MÉTÉO INJOIGNABLE »)
+Date : 04/12/2026
+Base fonctionnelle : v18.17 (commit 68dbf40, poussée le 01/12/2026). Seule la TEST change : pérenne, RUN, BFG, NAS et VPS
+inchangés. sia.js inchangé. Moteur de tuiles, séquenceur, RTBA, météo des pélics, FdS / GAAR, dessin du radar, de la foudre
+et des barbules, services VPS, prototype (hors numéros de version) : INCHANGÉS. Service worker : seul SW_VERSION change.
+
+0. CONTEXTE
+- v18.17 poussée le 01/12/2026 (68dbf40) ; GitHub Pages vérifié (sw.js sw-v18-17_vent-reseaux, index.html en appv=v18.17,
+  script.js avec vent-reseaux).
+- Service VPS npf-meteo-vent 1.0.1 INSTALLÉ le 01/12/2026 (« OK mise à jour VPS vent 1.0.1 ») : 8/8 OK en 21 s ; programme
+  1.0.0 et fichiers publiés sauvegardés dans /root avant ; essai réel OK ; 4 niveaux servis (réseau 15Z, CORS, mention) ;
+  vent-reseaux.json en ligne ; radar, foudre, carte et services bfg-* identiques avant / après ; minuterie relancée.
+- ENQUÊTE du 04/12/2026 (lecture seule sur le VPS ; constat de Bastien : jeudi 03/12 à 07:48Z en 4G, FOUDRE « pas de
+  donnée », RADAR « pas d'image », VENT « pas de donnée », RTBA du NAS normal ; vendredi 04/12 tout marche) :
+  . PROUVÉ : VPS joignable et sain (aucun redémarrage depuis le 27/11, paquets reçus sans trou de 05:00Z à 08:45Z, disque
+    36 %, mémoire libre) ; Caddy sans erreur ni redémarrage, certificat valable jusqu'au 06/01/2027 ; à 07:48Z les 3
+    fichiers étaient à jour (radar 07:45Z publié à 07:47Z, foudre 07:40Z, vent réseau 03Z avec l'heure en cours) ;
+    mises à jour automatiques d'Ubuntu à 05:07Z (un passage du vent coupé, refait 1 min 20 plus tard ; Caddy non touché) ;
+    aucun incident OVH public le 03/12 en France.
+  . Caddy ne garde AUCUN journal des visites : impossible de prouver si l'iPad est arrivé jusqu'au VPS.
+  . TROUVÉ : le DNS d'OVH annonce une adresse IPv6 (2001:41d0:42b:937::1) mais le VPS n'en a AUCUNE (DHCPv6 sans réponse,
+    pas de route IPv6), déjà au démarrage précédent. Un iPad en 4G essaie souvent l'IPv6 d'abord, puis se rabat sur
+    l'IPv4 : cause possible si ce rabattement a raté ou traîné (À MESURER ; non prouvé).
+  . Causes classées : 1) chemin iPad 4G -> VPS (IPv6 annoncée mais absente) ; 2) coupure 4G brève à l'allumage (le calque
+    restait sur « pas de donnée » jusqu'à l'essai suivant, 2 à 10 min) ; 3) VPS / OVH : exclu par les journaux.
+  . Propositions : A (cette version) messages clairs + nouvel essai rapide + DIAG ; B adresse IPv6 fixe sur le VPS
+    (NON IMPLÉMENTÉ, À DÉCIDER, OK de Bastien nécessaire) ; C journal léger des visites des fichiers météo sur le VPS
+    (NON IMPLÉMENTÉ, À DÉCIDER).
+- Demande de Bastien (04/12) : les légendes VENT, FOUDRE et RADAR prennent environ un tiers de l'écran -> UNE barre
+  compacte (option A de sa maquette) ; messages d'échec clairs (suite de l'enquête).
+
+A. BARRE MÉTÉO COMPACTE (nouveau src/420_barre_meteo.js ; src/390, 400, 410 : la légende devient un bloc ; style.css)
+- Une seule barre fine en bas de la carte, centrée, un bloc par calque ALLUMÉ (rien si aucun) : Vent, Foudre, Radar. Chaque
+  bloc sur une ligne : le nom (« Vent 10 m » avec le niveau choisi, « Foudre », « Radar »), l'heure (vert à jour, rouge trop
+  vieille : mêmes règles qu'avant — radar et foudre 15 min ; vent : heure de validité colorée selon l'âge du réseau AROME,
+  7 h), le nombre d'éclairs (Foudre), le bouton ▶ de l'animation (Radar) ; dessous une échelle de couleurs fine (5 px) ou
+  le message (« Serveur météo injoignable », « Pas de donnée », « Aucun éclair en 30 min », « Chargement… »).
+- Appui sur un bloc : petite carte de détail au-dessus de la barre (valeurs de l'échelle avec unités : kt, min, mm/h ;
+  heure de validité et réseau AROME, niveau AROME réel ; heure de l'image / de la dernière donnée, nombre d'éclairs ;
+  message détaillé ; source : Météo-France AROME, EUMETSAT MTG (Lightning Imager), Météo-France (radar, lame d'eau)). Second
+  appui ou appui sur la carte : refermée. Un seul détail ouvert à la fois. Le ▶ du radar n'ouvre pas le détail.
+- Placement CALCULÉ : juste au-dessus de la rangée du bas (échelle NM, DIAG, bouton d'enregistrement, poignée, « Survolée »)
+  et entre les boutons des colonnes qui sont à sa hauteur (en portrait, sous les colonnes : presque toute la largeur) ;
+  blocs de 240 px au plus, rétrécis si la place manque. Recalculé à l'allumage d'un calque, au changement d'orientation ou
+  de taille, et toutes les 10 s (barre visible, carte immobile). Le fond de la barre laisse passer le doigt.
+- Aucun calcul pendant les gestes : mise à jour et placement de la barre reportés à la fin du geste (compteurs : 0 pendant
+  les 8 gestes de l'essai de fluidité).
+- Surface couverte, 3 calques allumés, iPad 9e génération : 9,6 % de l'écran avant (3 légendes empilées, ~380 x 245 px),
+  3,6 % après (3 blocs de 240 x 44 px sur une ligne) ; 1,2 % avec 1 calque, 2,4 % avec 2.
+
+B. MESSAGES D'ÉCHEC (RADAR, FOUDRE, VENT) — suite de l'enquête du 04/12
+- Appel au VPS sans réponse (pas de réponse du serveur, ou délai dépassé : 20 s radar / foudre, 25 s vent) : « Serveur
+  météo injoignable » sur le bouton du panneau ET dans le bloc de la barre (rouge), données encore valables gardées
+  (l'heure reste affichée) ; le détail précise l'heure et « dernière image gardée » / « dernières données gardées » /
+  « dernière grille gardée ».
+- Le serveur répond sans donnée valable (404, fichier non reconnu, données trop vieilles, heure absente) : « Pas de donnée »
+  (bouton radar : « pas de donnée » au lieu de « pas d'image ») ; « Aucun éclair en 30 min » seulement quand le serveur
+  répond sans éclair.
+- Plus aucun message en anglais : « Load failed » (Safari) / « Failed to fetch » remplacés ; « HTTP 404 » devient
+  « réponse HTTP 404 ».
+- Après un échec : nouvel essai automatique 30 s plus tard, puis 60 s, puis 2 min ; ensuite le rythme normal du calque
+  (radar 5 min, foudre 2 min, vent 10 min) : jamais de boucle. Pas d'essai hors ligne, en arrière-plan ou pendant un
+  geste (remis au même délai). Calque éteint : essai annulé.
+- DIAG : lignes « RADAR (v18.18) », « FOUDRE (v18.18) », « VENT (v18.18) » : en plus, « SERVEUR MÉTÉO INJOIGNABLE » si
+  c'est le cas, « dernier échec HH:MM:SS (heure iPad) : <raison> », échecs de suite, heure du nouvel essai prévu, nombre
+  de nouveaux essais faits.
+- Note : le service worker laisse toujours passer le VPS en direct (inchangé).
+
+C. ESSAIS (faux serveurs uniquement ; aucun appel au vrai VPS, au vrai NAS, à Météo-France ni à EUMETSAT ; iPad 9e
+   génération : 1080 x 810 en paysage, 810 x 1080 en portrait)
+- Barre (barre118) : WebKit et Chrome, paysage et portrait : 4 x 25/25, 0 erreur JS :
+  . 0 calque : pas de barre ; 1, 2, 3 calques : blocs Vent, Foudre, Radar sur une ligne, sans chevauchement ; barre de
+    44 px de haut, blocs de 240 px ;
+  . la barre ne recouvre RIEN (échelle NM, DIAG, enregistrement, « Survolée », version, poignée, boutons des colonnes) avec
+    1, 2 et 3 calques ; le détail non plus ;
+  . détail : ouverture / fermeture par second appui, un seul ouvert, fermeture par appui sur la carte ; contenus (kt, âges
+    en min, mm/h, heures, réseau AROME, sources) ; ▶ / ❚❚ du radar dans son bloc ;
+  . heures rouges (radar et foudre de 20 min, réseau vent de plus de 7 h) puis vertes ;
+  . réponse 404 : « Pas de donnée » (pas « injoignable ») ; aucun éclair : « Aucun éclair en 30 min » ;
+  . coupure : « Serveur météo injoignable » sur les 3 blocs et les 3 boutons, heures gardées, DIAG avec heure et raison ;
+    aucun texte en anglais ; nouvel essai 30 s après (toujours coupé), puis serveur revenu : les 3 calques se remettent
+    tout seuls en 45 à 55 s sans action ; 3 demandes par calque en 91 s de panne et de retour (pas de boucle) ;
+  . serveur muet : « Serveur météo injoignable (délai dépassé) » au bout de 20 s ; tout éteint : barre masquée, aucun
+    essai en attente.
+- Calques (pilotes radar / foudre / vent repris, lecture de la barre au lieu des légendes) : RADAR 17/17 (animation
+  comprise), FOUDRE 18/18, VENT 26/26 (4 niveaux), WebKit et Chrome, 0 erreur JS. Vérifications changées à dessein :
+  message de coupure (« Serveur météo injoignable … dernière image / dernières données gardées »), « réponse HTTP 404 »,
+  blocs côte à côte au lieu des légendes empilées, lignes DIAG v18.18.
+- Fluidité CPU x6 (Chrome, VENT FL50 + RADAR + FOUDRE allumés, 8 gestes, 2 passages) : v18.17 4 / 4 saccades, médiane
+  145 / 145 images/s ; v18.18 3 / 2 saccades, médiane 143 / 145 ; barre : 0 mise à jour et 0 placement pendant les gestes ;
+  dessin des barbules 0 à 30 ms (cible < 100 ms) ; tas JS 40-41 Mo dans les deux versions.
+
+D. NON-RÉGRESSION RAPIDE (Chrome et WebKit) : AUCUN KO
+- Lancement sans erreur JS, carte + échelle NM, feu + pélic + BINGO, fenêtre terrain, retour du suivi GPS : nr118 13/13 ;
+  carte / popups / bouton Moyens Nationaux / écrans NPF-Q400 : 0 erreur.
+- FdS / GAAR (BFG connecté silencieux, sinon mot de passe + recherche Gmail) : 32/32 (WebKit) et 34/34 (Chrome).
+- Global Link : 16/16, 8/8, 13/13 dans les deux navigateurs ; cercle Moyens Nationaux 14/14.
+- MÉTÉO + Rafraîchir 16/16, règle TAF 21/21 ; RADAR 17/17 (animation comprise) ; FOUDRE 18/18 ; VENT 26/26 (4 niveaux) ;
+  RTBA 0 erreur.
+- Prototype + service worker réel 12/12 ; mise à jour v18.17 -> v18.18 et hors ligne OK ; caches de la pérenne non effacés ;
+  aucun « NPF » isolé.
+- Contrôles : script.js reconstruit IDENTIQUE (src/ORDER.txt : + 420_barre_meteo.js), syntaxe JS OK, manifest JSON OK,
+  sia.js identique.
+
+STATUT : À MESURER sur iPad (barre en paysage et en portrait, détail, prochain « Serveur météo injoignable » en 4G avec la
+ligne DIAG) ; IPv6 du VPS (B) et journal des visites (C) : NON IMPLÉMENTÉS, À DÉCIDER ; COMMIT LOCAL, NON POUSSÉE.
+
 
 VERSION TEST v18.17 — VENT : CHAQUE NIVEAU SUIT SON PROPRE RÉSEAU AROME (DÉCISION A) ; SERVICE VPS npf-meteo-vent 1.0.1
 Date : 01/12/2026

@@ -1,4 +1,4 @@
-/* NPF_STYLE_BUILD_VERSION: v18.17 */
+/* NPF_STYLE_BUILD_VERSION: v18.18 */
 /* v14.83 — nettoyage des références techniques et limitation des cartouches routiers. */
 /* v14.81 — recherche phonétique nationale élargie aux fragments sur deux lettres. */
 /* v14.80 — Brive conservé uniquement sous LFSL. */
@@ -19992,4 +19992,194 @@ body.npf-meteo-modal-open {
 }
 .npf-vent-message:empty {
     display: none;
+}
+
+/* ==========================================================================
+   v18.18 — BARRE MÉTÉO COMPACTE (src/420) : remplace les légendes VENT, FOUDRE et RADAR. Une seule barre fine au-dessus de
+   la rangée du bas, un bloc par calque allumé (nom, heure, échelle fine), détail sur appui. Position et largeur calculées
+   par src/420 (entre les boutons des colonnes) ; les blocs se rétrécissent si la place manque.
+   ========================================================================== */
+.npf-meteo-barre {
+    position: fixed;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 80px);
+    z-index: 1000;
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    gap: 6px;
+    box-sizing: border-box;
+    pointer-events: none;
+}
+.npf-meteo-barre[hidden],
+.npf-meteo-bloc[hidden],
+.npf-meteo-detail[hidden] {
+    display: none !important;
+}
+.npf-meteo-bloc {
+    flex: 0 1 240px;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 4px 8px 5px;
+    border: 1px solid rgba(15, 23, 42, .25);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, .92);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, .16);
+    font: 700 12px/1.15 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    color: #1f2937;
+    pointer-events: auto;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.npf-meteo-bloc-ouvert {
+    border-color: #1565c0;
+    box-shadow: 0 0 0 2px rgba(21, 101, 192, .35), 0 3px 10px rgba(0, 0, 0, .16);
+}
+.npf-meteo-bloc-injoignable {
+    border-color: #dc2626;
+}
+.npf-meteo-bloc-ligne {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 24px;
+    white-space: nowrap;
+}
+.npf-meteo-bloc-nom {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    font-weight: 900;
+    color: #0b2f6b;
+}
+.npf-meteo-bloc-heure {
+    flex: 0 0 auto;
+    margin-left: auto;
+    font-size: 14px;
+    font-weight: 950;
+    font-variant-numeric: tabular-nums;
+    color: #dc2626;
+}
+.npf-meteo-bloc-heure.npf-meteo-ok { color: #28a745; }
+.npf-meteo-bloc-heure.npf-meteo-vieux { color: #dc2626; }
+.npf-meteo-bloc-heure.npf-meteo-anime { color: #6b7280; }
+.npf-meteo-bloc-compte {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11px;
+    color: #40556c;
+}
+.npf-meteo-bloc .npf-radar-lecture {
+    flex: 0 0 auto;
+    width: 34px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid #1565c0;
+    border-radius: 6px;
+    background: #1565c0;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 900;
+    line-height: 22px;
+    touch-action: manipulation;
+}
+.npf-meteo-bloc .npf-radar-lecture:disabled {
+    background: #cbd5e1;
+    border-color: #94a3b8;
+    color: #475569;
+}
+.npf-meteo-bloc-echelle {
+    display: flex;
+    height: 5px;
+    margin-top: 4px;
+    border-radius: 3px;
+    overflow: hidden;
+}
+.npf-meteo-bloc-echelle i {
+    flex: 1 1 0;
+}
+.npf-meteo-bloc-avec-message .npf-meteo-bloc-echelle {
+    display: none;
+}
+.npf-meteo-bloc-message {
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: #40556c;
+}
+.npf-meteo-bloc-message:empty {
+    display: none;
+}
+.npf-meteo-message-erreur,
+.npf-meteo-bloc-message.npf-meteo-message-erreur {
+    color: #dc2626;
+}
+.npf-meteo-detail {
+    position: fixed;
+    z-index: 1001;
+    width: 340px;
+    box-sizing: border-box;
+    padding: 8px 10px 8px;
+    border: 1px solid rgba(15, 23, 42, .25);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, .96);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .22);
+    font: 700 12px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    color: #1f2937;
+}
+.npf-meteo-detail-titre {
+    font-size: 14px;
+    font-weight: 900;
+    color: #0b2f6b;
+}
+.npf-meteo-detail-echelle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 8px;
+    margin: 5px 0 4px;
+    font-size: 11px;
+}
+.npf-meteo-detail-case {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-variant-numeric: tabular-nums;
+}
+.npf-meteo-detail-case i {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    border: 1px solid rgba(15, 23, 42, .35);
+}
+.npf-meteo-detail-unite {
+    color: #40556c;
+}
+.npf-meteo-detail-ligne {
+    margin-top: 2px;
+}
+.npf-meteo-detail-ligne.npf-meteo-ok { color: #1e7e34; }
+.npf-meteo-detail-ligne.npf-meteo-vieux { color: #dc2626; }
+.npf-meteo-detail-message {
+    margin-top: 3px;
+    color: #b45309;
+}
+.npf-meteo-detail-message.npf-meteo-message-erreur {
+    color: #dc2626;
+}
+.npf-meteo-detail-source {
+    margin-top: 4px;
+    font-size: 11px;
+    color: #40556c;
 }

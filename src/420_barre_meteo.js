@@ -1,0 +1,397 @@
+/*
+ * v18.18 — BARRE MÉTÉO COMPACTE (option A de Bastien, 04/12/2026) : remplace les trois légendes VENT, FOUDRE et RADAR (qui
+ * prenaient environ un tiers de l'écran une fois empilées).
+ *  - UNE seule barre fine en bas de la carte, centrée, avec un bloc par calque ALLUMÉ (rien si aucun calque n'est allumé),
+ *    dans l'ordre Vent, Foudre, Radar. Chaque bloc : le nom (« Vent 10 m » avec le niveau choisi, « Foudre », « Radar »),
+ *    l'heure (vert à jour, rouge trop vieille : mêmes règles qu'avant), le nombre d'éclairs pour la foudre, le bouton ▶ de
+ *    l'animation pour le radar, et dessous une petite échelle de couleurs fine (ou le message : « Serveur météo
+ *    injoignable », « Pas de donnée », « Aucun éclair en 30 min »…).
+ *  - Un appui sur un bloc ouvre au-dessus de la barre une petite carte de détail (valeurs de l'échelle avec unités, heures,
+ *    réseau AROME, source) ; un second appui, ou un appui sur la carte, la referme ; un seul détail ouvert à la fois.
+ *  - Placement CALCULÉ (pas pendant les gestes) : la barre se pose juste au-dessus de la rangée du bas (échelle NM, DIAG,
+ *    bouton d'enregistrement, poignée, bandeau « Survolée »), entre les boutons des colonnes qui sont à sa hauteur ; si la
+ *    place manque, les blocs se rétrécissent (jamais de chevauchement). Recalculé à l'allumage d'un calque, au changement
+ *    d'orientation ou de taille, et toutes les 10 s (barre visible, carte immobile).
+ *  - Échecs des appels au VPS (suite de l'enquête du 04/12) : délai dépassé ou pas de réponse = « Serveur météo
+ *    injoignable » (bouton et bloc) ; le serveur répond sans donnée valable = « Pas de donnée » ; plus aucun message en
+ *    anglais (Safari : « Load failed ») ; nouvel essai automatique 30 s, puis 60 s, puis 2 min après des échecs de suite
+ *    (ensuite le rythme normal du calque : jamais de boucle) ; heure et raison du dernier échec dans le DIAG.
+ */
+const NPF_METEO_ESSAIS_S = [30, 60, 120];      // nouvel essai après 1, 2, 3 échecs de suite (puis rythme normal du calque)
+const NPF_METEO_MARGE_PX = 8;                  // écart minimal avec les boutons voisins
+const NPF_METEO_BARRE_MAX_PX = 760;
+
+const npfMeteoBarre = {
+    installed: false,
+    ouvert: '',            // calque dont le détail est ouvert ('vent' | 'foudre' | 'radar' | '')
+    place: null,           // dernier placement calculé { bas, gauche, droite }
+    placements: 0,
+    majs: 0,
+    moving: false,         // carte en mouvement : mise à jour reportée à la fin du geste
+    majEnAttente: false,
+    placeEnAttente: false,
+    majsReportees: 0
+};
+
+/* ---------- Échecs : classement et texte en français ---------- */
+/* Délai dépassé ou pas de réponse du serveur (Safari : TypeError « Load failed ») = serveur injoignable. Le serveur a répondu
+ * (HTTP 404, fichier non reconnu…) = pas injoignable : « Pas de donnée », raison en français. */
+function npfMeteoClasserEchec(error) {
+    if (error && error.name === 'AbortError') return { injoignable: true, raison: 'délai dépassé' };
+    if (error && error.name === 'TypeError') return { injoignable: true, raison: 'pas de réponse du serveur' };
+    const m = error && error.message ? String(error.message) : '';
+    if (/^HTTP \d+$/.test(m)) return { injoignable: false, raison: 'réponse ' + m };
+    return { injoignable: false, raison: m || 'erreur inconnue' };
+}
+
+/* Note l'échec dans l'état du calque (o = npfRadar, npfFoudre ou npfVent) et renvoie le texte court (lastError). */
+function npfMeteoNoterEchec(o, error) {
+    const c = npfMeteoClasserEchec(error);
+    o.injoignable = c.injoignable;
+    o.dernierEchecA = new Date();
+    o.dernierEchecRaison = (c.injoignable ? 'Serveur météo injoignable (' + c.raison + ')' : c.raison);
+    o.echecsSuite = (o.echecsSuite || 0) + 1;
+    return o.dernierEchecRaison;
+}
+
+function npfMeteoNoterSucces(o) {
+    o.injoignable = false;
+    o.echecsSuite = 0;
+    if (o.essaiTimer) { clearTimeout(o.essaiTimer); o.essaiTimer = null; }
+    o.essaiPrevuA = null;
+}
+
+/* Après un échec : nouvel essai 30 s, 60 s puis 2 min plus tard (calque allumé, en ligne, premier plan, carte immobile ;
+ * sinon remis au même délai). Au-delà de 3 échecs de suite : seulement le rythme normal du calque. */
+function npfMeteoPlanifierEssai(o, relancer) {
+    if (o.essaiTimer) { clearTimeout(o.essaiTimer); o.essaiTimer = null; }
+    o.essaiPrevuA = null;
+    const n = o.echecsSuite || 0;
+    if (!o.visible || n < 1 || n > NPF_METEO_ESSAIS_S.length) return;
+    const delai = NPF_METEO_ESSAIS_S[n - 1] * 1000;
+    const tirer = () => {
+        o.essaiTimer = null;
+        if (!o.visible) { o.essaiPrevuA = null; return; }
+        if (document.hidden || o.moving || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+            o.essaiTimer = setTimeout(tirer, delai); o.essaiPrevuA = new Date(Date.now() + delai); return;
+        }
+        o.essaiPrevuA = null;
+        o.essais = (o.essais || 0) + 1;
+        relancer();
+    };
+    o.essaiTimer = setTimeout(tirer, delai);
+    o.essaiPrevuA = new Date(Date.now() + delai);
+}
+
+function npfMeteoAnnulerEssai(o) {
+    if (o.essaiTimer) { clearTimeout(o.essaiTimer); o.essaiTimer = null; }
+    o.essaiPrevuA = null;
+    o.echecsSuite = 0;
+    o.injoignable = false;
+}
+
+function npfMeteoHhMmSs(date) {
+    if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '—';
+    return date.toTimeString().slice(0, 8);
+}
+
+/* Fin de ligne DIAG commune : dernier échec (heure de l'iPad et raison), échecs de suite, nouvel essai prévu. */
+function npfMeteoDiagEchec(o) {
+    return ' | dernier échec ' + (o.dernierEchecA ? npfMeteoHhMmSs(o.dernierEchecA) + ' (heure iPad) : ' + o.dernierEchecRaison : 'aucun')
+        + (o.echecsSuite ? ' | échecs de suite ' + o.echecsSuite : '')
+        + (o.essaiPrevuA ? ' | nouvel essai à ' + npfMeteoHhMmSs(o.essaiPrevuA) : '')
+        + (o.essais ? ' | nouveaux essais faits ' + o.essais : '');
+}
+
+function npfMeteoEchapper(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+}
+
+/* ---------- Barre et carte de détail ---------- */
+function npfMeteoBarreEnsure() {
+    let barre = document.getElementById('npf-meteo-barre');
+    if (barre) return barre;
+    barre = document.createElement('div');
+    barre.id = 'npf-meteo-barre';
+    barre.className = 'npf-meteo-barre';
+    barre.hidden = true;
+    barre.innerHTML = ['vent', 'foudre', 'radar'].map(c => `
+        <div class="npf-meteo-bloc" id="npf-meteo-bloc-${c}" data-calque="${c}" role="button" tabindex="0" aria-expanded="false" hidden>
+            <div class="npf-meteo-bloc-ligne">
+                <span class="npf-meteo-bloc-nom"></span>
+                <span class="npf-meteo-bloc-heure" id="npf-${c}-heure">--:--Z</span>
+                ${c === 'foudre' ? '<span class="npf-meteo-bloc-compte" id="npf-foudre-nombre"></span>' : ''}
+                ${c === 'radar' ? '<button type="button" id="npf-radar-lecture" class="npf-radar-lecture" aria-label="Lecture de l\'animation">▶</button>' : ''}
+            </div>
+            <div class="npf-meteo-bloc-echelle"></div>
+            <div class="npf-meteo-bloc-message" id="npf-${c}-message"></div>
+        </div>`).join('');
+    document.body.appendChild(barre);
+    const detail = document.createElement('div');
+    detail.id = 'npf-meteo-detail';
+    detail.className = 'npf-meteo-detail';
+    detail.hidden = true;
+    document.body.appendChild(detail);
+    return barre;
+}
+
+/* État de chaque calque, fourni par son propre fichier (src/390, 400, 410). */
+function npfMeteoEtats() {
+    const e = {};
+    try { if (typeof npfVentBlocEtat === 'function') e.vent = npfVentBlocEtat(); } catch (_) {}
+    try { if (typeof npfFoudreBlocEtat === 'function') e.foudre = npfFoudreBlocEtat(); } catch (_) {}
+    try { if (typeof npfRadarBlocEtat === 'function') e.radar = npfRadarBlocEtat(); } catch (_) {}
+    return e;
+}
+
+function npfMeteoTexte(el, t) { if (el && el.textContent !== t) el.textContent = t; }
+
+function npfMeteoEchelleHtml(echelle) {
+    return (echelle || []).map(c => `<i style="background:${String(c.couleur).replace(/[^#0-9a-fA-F]/g, '')}"></i>`).join('');
+}
+
+/* Mise à jour de la barre (texte et classes seulement ; appelée par les calques, jamais à chaque image d'un geste). */
+function npfMeteoBarreMaj() {
+    if (npfMeteoBarre.moving) { if (!npfMeteoBarre.majEnAttente) npfMeteoBarre.majsReportees += 1; npfMeteoBarre.majEnAttente = true; return; }
+    npfMeteoBarre.majEnAttente = false;
+    const barre = npfMeteoBarreEnsure();
+    npfMeteoBarre.majs += 1;
+    const etats = npfMeteoEtats();
+    let visibles = 0;
+    ['vent', 'foudre', 'radar'].forEach(c => {
+        const bloc = barre.querySelector(`#npf-meteo-bloc-${c}`);
+        const e = etats[c];
+        const montrer = !!(e && e.visible);
+        if (bloc.hidden === montrer) bloc.hidden = !montrer;
+        if (!montrer) { if (npfMeteoBarre.ouvert === c) npfMeteoFermerDetail(); return; }
+        visibles += 1;
+        npfMeteoTexte(bloc.querySelector('.npf-meteo-bloc-nom'), e.nom);
+        const h = bloc.querySelector('.npf-meteo-bloc-heure');
+        npfMeteoTexte(h, e.heure);
+        h.classList.toggle('npf-meteo-ok', e.etatHeure === 'ok');
+        h.classList.toggle('npf-meteo-vieux', e.etatHeure === 'vieux');
+        h.classList.toggle('npf-meteo-anime', e.etatHeure === 'anime');
+        if (c === 'foudre') npfMeteoTexte(bloc.querySelector('#npf-foudre-nombre'), e.compte || '');
+        if (c === 'radar') {
+            const lecture = bloc.querySelector('#npf-radar-lecture');
+            npfMeteoTexte(lecture, e.lecture ? '❚❚' : '▶');
+            lecture.disabled = !e.lecturePossible;
+            lecture.setAttribute('aria-label', e.lecture ? "Pause de l'animation" : "Lecture de l'animation");
+        }
+        const echelle = bloc.querySelector('.npf-meteo-bloc-echelle');
+        const cle = (e.echelle || []).map(x => x.couleur).join('|');
+        if (echelle.dataset.cle !== cle) { echelle.dataset.cle = cle; echelle.innerHTML = npfMeteoEchelleHtml(e.echelle); }
+        const message = bloc.querySelector('.npf-meteo-bloc-message');
+        npfMeteoTexte(message, e.message || '');
+        message.classList.toggle('npf-meteo-message-erreur', e.messageClasse === 'erreur');
+        bloc.classList.toggle('npf-meteo-bloc-avec-message', !!e.message);
+        bloc.classList.toggle('npf-meteo-bloc-injoignable', !!e.injoignable);
+        bloc.setAttribute('aria-label', `${e.nom} ${e.heure}${e.message ? ', ' + e.message : ''} : appui pour le détail`);
+    });
+    const avant = !barre.hidden;
+    barre.hidden = visibles === 0;
+    barre.dataset.blocs = String(visibles);
+    if (!barre.hidden && (!avant || barre.dataset.nb !== String(visibles))) { barre.dataset.nb = String(visibles); npfMeteoBarrePlacer(); }
+    if (npfMeteoBarre.ouvert && etats[npfMeteoBarre.ouvert]) npfMeteoDetailRemplir(etats[npfMeteoBarre.ouvert]);
+}
+
+/* ---------- Placement : au-dessus de la rangée du bas, entre les boutons des colonnes à sa hauteur ---------- */
+function npfMeteoObstacles() {
+    const liste = [];
+    const ajouter = el => {
+        if (!el || el.hidden) return;
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return;
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) return;
+        liste.push({ l: r.left, t: r.top, r: r.right, b: r.bottom, id: el.id || el.className });
+    };
+    ['left-map-action-buttons', 'main-action-buttons'].forEach(id => {
+        const c = document.getElementById(id);
+        if (c) Array.from(c.children).forEach(ajouter);
+    });
+    ['npf-nautical-scale-fixed', 'npf-startup-diag-button', 'yul-trace-button', 'sia-profile-swipe-handle', 'nearest-commune-display',
+        'app-version-display', 'bingo-map-display', 'commune-info-display', 'traffic-status-display', 'simulation-motion-button']
+        .forEach(id => ajouter(document.getElementById(id)));
+    try { map.getContainer().querySelectorAll('.leaflet-control').forEach(ajouter); } catch (_) {}
+    return liste;
+}
+
+/* Bande libre horizontale [g, d] pour un rectangle de hauteur h dont le bas est à y (coordonnées de l'écran). */
+function npfMeteoBande(obstacles, y, h, W) {
+    let g = 12, d = W - 12;
+    const milieu = W / 2;
+    obstacles.forEach(o => {
+        if (o.b <= y - h || o.t >= y) return;               // pas à la même hauteur
+        if ((o.l + o.r) / 2 < milieu) g = Math.max(g, o.r + NPF_METEO_MARGE_PX);
+        else d = Math.min(d, o.l - NPF_METEO_MARGE_PX);
+    });
+    return { g, d };
+}
+
+function npfMeteoBarrePlacer() {
+    const barre = document.getElementById('npf-meteo-barre');
+    if (!barre || barre.hidden) return;
+    if (npfMeteoBarre.moving) { npfMeteoBarre.placeEnAttente = true; return; }
+    npfMeteoBarre.placeEnAttente = false;
+    const W = window.innerWidth, H = window.innerHeight;
+    const obstacles = npfMeteoObstacles();
+    /* Rangée du bas : ce qui est dans la moitié centrale de la largeur et dans le bas de l'écran. */
+    let bas = H - 12;
+    obstacles.forEach(o => {
+        if (o.t > H * 0.55 && o.r > W * 0.25 && o.l < W * 0.75) bas = Math.min(bas, o.t - 6);
+    });
+    const h = Math.max(barre.offsetHeight, 40);
+    const bande = npfMeteoBande(obstacles, bas, h, W);
+    const largeur = Math.max(0, Math.min(NPF_METEO_BARRE_MAX_PX, bande.d - bande.g));
+    const gauche = Math.round(bande.g + (bande.d - bande.g - largeur) / 2);
+    barre.style.bottom = Math.round(H - bas) + 'px';
+    barre.style.left = gauche + 'px';
+    barre.style.width = Math.round(largeur) + 'px';
+    npfMeteoBarre.place = { bas: Math.round(bas), gauche, droite: gauche + Math.round(largeur), hauteur: h };
+    npfMeteoBarre.placements += 1;
+    if (npfMeteoBarre.ouvert) npfMeteoDetailPlacer();
+}
+
+/* ---------- Carte de détail ---------- */
+function npfMeteoDetailRemplir(e) {
+    const detail = document.getElementById('npf-meteo-detail');
+    if (!detail || !e) return;
+    const d = e.detail || {};
+    const echelle = (d.echelle || e.echelle || []).map(c => `<span class="npf-meteo-detail-case"><i style="background:${String(c.couleur).replace(/[^#0-9a-fA-F]/g, '')}"></i>${npfMeteoEchapper(c.libelle)}</span>`).join('');
+    const html = `
+        <div class="npf-meteo-detail-titre">${npfMeteoEchapper(d.titre || e.nom)}</div>
+        <div class="npf-meteo-detail-echelle">${echelle}<span class="npf-meteo-detail-unite">${npfMeteoEchapper(d.unite || '')}</span></div>
+        ${(d.lignes || []).map(l => `<div class="npf-meteo-detail-ligne${l.classe ? ' npf-meteo-' + l.classe : ''}">${npfMeteoEchapper(l.texte)}</div>`).join('')}
+        ${d.message ? `<div class="npf-meteo-detail-message${e.injoignable ? ' npf-meteo-message-erreur' : ''}">${npfMeteoEchapper(d.message)}</div>` : ''}
+        <div class="npf-meteo-detail-source">Source : ${npfMeteoEchapper(d.source || '')}</div>`;
+    if (detail.dataset.html !== html) { detail.dataset.html = html; detail.innerHTML = html; }
+}
+
+function npfMeteoDetailPlacer() {
+    const detail = document.getElementById('npf-meteo-detail');
+    const bloc = npfMeteoBarre.ouvert ? document.getElementById('npf-meteo-bloc-' + npfMeteoBarre.ouvert) : null;
+    const barre = document.getElementById('npf-meteo-barre');
+    if (!detail || detail.hidden || !bloc || !barre) return;
+    const W = window.innerWidth, H = window.innerHeight;
+    const rb = barre.getBoundingClientRect(), rk = bloc.getBoundingClientRect();
+    const y = rb.top - 6;
+    const h = detail.offsetHeight;
+    const bande = npfMeteoBande(npfMeteoObstacles(), y, h, W);
+    const l = Math.min(detail.offsetWidth, bande.d - bande.g);
+    let x = rk.left + rk.width / 2 - l / 2;
+    x = Math.max(bande.g, Math.min(x, bande.d - l));
+    detail.style.left = Math.round(x) + 'px';
+    detail.style.bottom = Math.round(H - y) + 'px';
+    detail.style.maxWidth = Math.round(bande.d - bande.g) + 'px';
+}
+
+function npfMeteoOuvrirDetail(calque) {
+    const e = npfMeteoEtats()[calque];
+    if (!e || !e.visible) return;
+    npfMeteoBarre.ouvert = calque;
+    document.querySelectorAll('#npf-meteo-barre .npf-meteo-bloc').forEach(b => {
+        const o = b.dataset.calque === calque;
+        b.classList.toggle('npf-meteo-bloc-ouvert', o);
+        b.setAttribute('aria-expanded', o ? 'true' : 'false');
+    });
+    const detail = document.getElementById('npf-meteo-detail');
+    detail.dataset.calque = calque;
+    npfMeteoDetailRemplir(e);
+    detail.hidden = false;
+    npfMeteoDetailPlacer();
+}
+
+function npfMeteoFermerDetail() {
+    npfMeteoBarre.ouvert = '';
+    const detail = document.getElementById('npf-meteo-detail');
+    if (detail) { detail.hidden = true; detail.dataset.calque = ''; }
+    document.querySelectorAll('#npf-meteo-barre .npf-meteo-bloc').forEach(b => {
+        b.classList.remove('npf-meteo-bloc-ouvert');
+        b.setAttribute('aria-expanded', 'false');
+    });
+}
+
+/* ---------- Installation ---------- */
+function installNpfMeteoBarre() {
+    if (npfMeteoBarre.installed) return true;
+    if (typeof map === 'undefined' || !map || !map.on) return false;
+    npfMeteoBarre.installed = true;
+    npfMeteoBarreEnsure();
+    document.addEventListener('click', event => {
+        const cible = event.target && event.target.closest ? event.target : null;
+        if (!cible) return;
+        if (cible.closest('#npf-radar-lecture')) {
+            event.preventDefault(); event.stopPropagation();
+            if (typeof npfRadarTogglePlay === 'function') npfRadarTogglePlay();
+            return;
+        }
+        const bloc = cible.closest('#npf-meteo-barre .npf-meteo-bloc');
+        if (bloc) {
+            event.preventDefault();
+            if (npfMeteoBarre.ouvert === bloc.dataset.calque) npfMeteoFermerDetail();
+            else npfMeteoOuvrirDetail(bloc.dataset.calque);
+        }
+    });
+    document.addEventListener('keydown', event => {
+        const bloc = event.target && event.target.closest ? event.target.closest('#npf-meteo-barre .npf-meteo-bloc') : null;
+        if (!bloc || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault();
+        if (npfMeteoBarre.ouvert === bloc.dataset.calque) npfMeteoFermerDetail(); else npfMeteoOuvrirDetail(bloc.dataset.calque);
+    });
+    map.on('click', () => { if (npfMeteoBarre.ouvert) npfMeteoFermerDetail(); });
+    map.on('movestart zoomstart', () => { npfMeteoBarre.moving = true; });
+    map.on('moveend zoomend', () => {
+        npfMeteoBarre.moving = false;
+        setTimeout(() => {
+            if (npfMeteoBarre.moving) return;
+            if (npfMeteoBarre.majEnAttente) npfMeteoBarreMaj();
+            if (npfMeteoBarre.placeEnAttente) npfMeteoBarrePlacer();
+        }, 150);
+    });
+    const replacer = () => setTimeout(() => npfMeteoBarrePlacer(), 350);
+    window.addEventListener('resize', replacer);
+    window.addEventListener('orientationchange', replacer);
+    /* Rangée du bas qui change (bandeau « Survolée », BINGO…) : placement revu toutes les 10 s, jamais pendant un geste. */
+    setInterval(() => {
+        const barre = document.getElementById('npf-meteo-barre');
+        if (!barre || barre.hidden || npfMeteoBarre.moving || document.hidden) return;
+        npfMeteoBarrePlacer();
+    }, 10000);
+    npfMeteoBarreMaj();
+    return true;
+}
+
+(function startNpfMeteoBarreWhenMapReady() {
+    let attempts = 0;
+    const attempt = () => {
+        attempts += 1;
+        let ok = false;
+        try { ok = installNpfMeteoBarre(); } catch (_) { ok = false; }
+        if (!ok && attempts < 240) setTimeout(attempt, 500);
+    };
+    setTimeout(attempt, 1000);
+})();
+
+function getNpfMeteoBarreEtat() {
+    const barre = document.getElementById('npf-meteo-barre');
+    const detail = document.getElementById('npf-meteo-detail');
+    const rect = el => { if (!el || el.hidden) return null; const b = el.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; };
+    const blocs = {};
+    if (barre) barre.querySelectorAll('.npf-meteo-bloc').forEach(b => {
+        if (b.hidden) return;
+        const h = b.querySelector('.npf-meteo-bloc-heure');
+        const lecture = b.querySelector('#npf-radar-lecture');
+        blocs[b.dataset.calque] = {
+            nom: b.querySelector('.npf-meteo-bloc-nom').textContent, heure: h.textContent, couleurHeure: getComputedStyle(h).color,
+            compte: (b.querySelector('#npf-foudre-nombre') || {}).textContent || '', message: b.querySelector('.npf-meteo-bloc-message').textContent,
+            cases: b.querySelectorAll('.npf-meteo-bloc-echelle i').length, lecture: lecture ? lecture.textContent : null, rect: rect(b)
+        };
+    });
+    return {
+        visible: !!barre && !barre.hidden, blocs, rect: rect(barre), place: npfMeteoBarre.place, placements: npfMeteoBarre.placements,
+        majs: npfMeteoBarre.majs, majsReportees: npfMeteoBarre.majsReportees,
+        ouvert: npfMeteoBarre.ouvert, detail: detail && !detail.hidden ? { calque: detail.dataset.calque, texte: detail.textContent.replace(/\s+/g, ' ').trim(), rect: rect(detail),
+            cases: detail.querySelectorAll('.npf-meteo-detail-case').length } : null
+    };
+}

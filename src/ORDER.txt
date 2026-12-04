@@ -48,3 +48,4 @@
 390_radar_meteo.js
 400_foudre_eumetsat.js
 410_vent_arome.js
+420_barre_meteo.js

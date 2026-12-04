@@ -12,6 +12,11 @@
  *  - aucun calcul pendant les gestes : les points (cercles d'un moteur canvas Leaflet dédié) ne sont créés ni recolorés pendant
  *    un geste (reporté à la fin) ; actualisation toutes les 2 min quand le calque est allumé (en ligne, premier plan).
  * Le service worker laisse déjà passer le VPS en direct (isNpfMapServerRequest) : rien n'est copié dans ses caches.
+ *
+ * v18.18 — la légende devient le bloc « Foudre » de la barre météo compacte (src/420) : nom, heure de la dernière donnée
+ * (vert / rouge, mêmes règles), nombre d'éclairs, échelle fine des âges ; détail (âges en min, heure, source) sur appui.
+ * Échec de l'appel au VPS : « Serveur météo injoignable » ou « Pas de donnée », en français ; « Aucun éclair en 30 min »
+ * seulement quand le serveur répond sans éclair ; nouvel essai 30 s / 60 s / 2 min ; dernier échec dans le DIAG.
  */
 const NPF_FOUDRE_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-foudre/foudre.json';
 const NPF_FOUDRE_REFRESH_MS = 2 * 60 * 1000;
@@ -45,7 +50,14 @@ const npfFoudre = {
     moving: false,
     pendingApply: false,
     applyMs: 0,
-    affiches: 0
+    affiches: 0,
+    injoignable: false,     // v18.18 : dernier appel sans réponse (délai dépassé, pas de réponse du serveur)
+    dernierEchecA: null,
+    dernierEchecRaison: '',
+    echecsSuite: 0,
+    essaiTimer: null,
+    essaiPrevuA: null,
+    essais: 0
 };
 
 function npfFoudreHhMmZ(date) {
@@ -136,55 +148,36 @@ function npfFoudreSetData(data) {
     npfFoudre.derniere = d && !Number.isNaN(d.getTime()) ? d : null;
 }
 
-/* ---------- Légende (âge, EUMETSAT, heure) ---------- */
-function npfFoudreEnsureLegend() {
-    let el = document.getElementById('npf-foudre-legende');
-    if (el) return el;
-    el = document.createElement('div');
-    el.id = 'npf-foudre-legende';
-    el.className = 'npf-foudre-legende';
-    el.hidden = true;
-    el.innerHTML = `
-        <div class="npf-foudre-legende-haut">
-            <span class="npf-foudre-legende-titre">Foudre 30 min</span>
-            <span id="npf-foudre-heure" class="npf-foudre-heure">--:--Z</span>
-        </div>
-        <div class="npf-foudre-echelle">${NPF_FOUDRE_CLASSES.map(c => `<span class="npf-foudre-case"><i style="background:${c.couleur}"></i>${c.libelle}</span>`).join('')}<span class="npf-foudre-min">min</span></div>
-        <div class="npf-foudre-legende-bas"><span id="npf-foudre-nombre">—</span><span>EUMETSAT (MTG)</span></div>
-        <div id="npf-foudre-message" class="npf-foudre-message"></div>`;
-    document.body.appendChild(el);
-    return el;
+/* ---------- Bloc « Foudre » de la barre météo (src/420) ---------- */
+function npfFoudreUpdateLegend() {
+    if (typeof npfMeteoBarreMaj === 'function') npfMeteoBarreMaj();
 }
 
-function npfFoudreUpdateLegend() {
-    const el = npfFoudreEnsureLegend();
-    el.hidden = !npfFoudre.visible;
-    if (!npfFoudre.visible) return;
-    /* Radar allumé : la légende foudre se place juste au-dessus de la sienne. */
-    const radar = document.getElementById('npf-radar-legende');
-    const hautRadar = radar && !radar.hidden ? radar.offsetHeight + 8 : 0;
-    el.style.bottom = `calc(env(safe-area-inset-bottom, 0px) + ${80 + hautRadar}px)`;
-    const heure = el.querySelector('#npf-foudre-heure');
-    const message = el.querySelector('#npf-foudre-message');
-    const nombre = el.querySelector('#npf-foudre-nombre');
+function npfFoudreBlocEtat() {
     const d = npfFoudre.derniere;
-    if (d) {
-        const age = npfFoudreAgeMin(d);
-        heure.textContent = npfFoudreHhMmZ(d);
-        heure.classList.toggle('npf-foudre-heure-ok', age <= NPF_FOUDRE_FRESH_MIN);
-        heure.classList.toggle('npf-foudre-heure-vieille', age > NPF_FOUDRE_FRESH_MIN);
-    } else {
-        heure.textContent = '--:--Z';
-        heure.classList.remove('npf-foudre-heure-ok');
-        heure.classList.add('npf-foudre-heure-vieille');
-    }
-    nombre.textContent = `${npfFoudre.affiches} éclair${npfFoudre.affiches > 1 ? 's' : ''}`;
-    let texte = '';
-    if (!npfFoudre.data) texte = npfFoudre.inFlight ? 'Chargement…' : `Foudre indisponible${npfFoudre.lastError ? ' (' + npfFoudre.lastError + ')' : ''}`;
-    else if (d && npfFoudreAgeMin(d) > NPF_FOUDRE_MAX_AGE_MIN) texte = `Pas de donnée de moins de ${NPF_FOUDRE_MAX_AGE_MIN} min : rien affiché`;
-    else if (npfFoudre.lastResult === 'ERREUR') texte = `Dernières données gardées (${npfFoudre.lastError})`;
-    else if (!npfFoudre.affiches) texte = 'Aucun éclair en 30 min';
-    if (message.textContent !== texte) message.textContent = texte;
+    const age = d ? npfFoudreAgeMin(d) : Infinity;
+    const utilisable = !!d && age <= NPF_FOUDRE_MAX_AGE_MIN;
+    const n = npfFoudre.affiches;
+    let message = '', messageClasse = '';
+    if (npfFoudre.injoignable) { message = 'Serveur météo injoignable'; messageClasse = 'erreur'; }
+    else if (!npfFoudre.data) { message = npfFoudre.inFlight ? 'Chargement…' : 'Pas de donnée'; messageClasse = npfFoudre.inFlight ? '' : 'erreur'; }
+    else if (!utilisable) { message = 'Pas de donnée'; messageClasse = 'erreur'; }
+    else if (!n) message = 'Aucun éclair en 30 min';
+    let detailMessage = '';
+    if (npfFoudre.injoignable) detailMessage = `Serveur météo injoignable à ${npfMeteoHhMmSs(npfFoudre.dernierEchecA)} : ${utilisable ? 'dernières données gardées' : 'rien affiché'}`;
+    else if (npfFoudre.data && !utilisable) detailMessage = `Pas de donnée de moins de ${NPF_FOUDRE_MAX_AGE_MIN} min : rien affiché`;
+    else if (npfFoudre.lastResult === 'ERREUR') detailMessage = `${npfFoudre.data ? 'Dernières données gardées' : 'Foudre indisponible'} (${npfFoudre.lastError})`;
+    else if (npfFoudre.data && !n) detailMessage = 'Aucun éclair en 30 min';
+    const lignes = [
+        { texte: d ? `Dernière donnée ${npfFoudreHhMmZ(d)} (il y a ${Math.round(age)} min) · ${n} éclair${n > 1 ? 's' : ''} affiché${n > 1 ? 's' : ''}` : 'Aucune donnée reçue', classe: d ? (age <= NPF_FOUDRE_FRESH_MIN ? 'ok' : 'vieux') : '' },
+        { texte: `Éclairs des 30 dernières minutes, couleur selon l'âge ; heure en vert jusqu'à ${NPF_FOUDRE_FRESH_MIN} min, en rouge au-delà` }
+    ];
+    return {
+        visible: npfFoudre.visible, nom: 'Foudre', heure: d ? npfFoudreHhMmZ(d) : '--:--Z', etatHeure: d && age <= NPF_FOUDRE_FRESH_MIN ? 'ok' : 'vieux',
+        compte: utilisable ? `${n} éclair${n > 1 ? 's' : ''}` : '',
+        echelle: NPF_FOUDRE_CLASSES.map(c => ({ couleur: c.couleur, libelle: c.libelle })), message, messageClasse, injoignable: npfFoudre.injoignable,
+        detail: { titre: 'Foudre (30 min)', unite: 'min', lignes, message: detailMessage, source: 'EUMETSAT MTG (Lightning Imager)' }
+    };
 }
 
 /* ---------- Bouton du panneau « Calques aéronautiques » ---------- */
@@ -198,26 +191,33 @@ function npfFoudreUpdateButton() {
     const d = npfFoudre.derniere;
     const utilisable = !!d && npfFoudreAgeMin(d) <= NPF_FOUDRE_MAX_AGE_MIN;
     const t1 = `FOUDRE ${npfFoudre.visible ? 'ON' : 'OFF'}`;
-    const t2 = utilisable ? `données ${npfFoudreHhMmZ(d)}` : (npfFoudre.visible ? (npfFoudre.inFlight ? 'chargement…' : 'pas de donnée') : 'EUMETSAT');
+    const t2 = !npfFoudre.visible ? 'EUMETSAT'
+        : (npfFoudre.injoignable ? 'Serveur météo injoignable'
+            : (utilisable ? `données ${npfFoudreHhMmZ(d)}` : (npfFoudre.inFlight ? 'chargement…' : 'pas de donnée')));
     if (titre && titre.textContent !== t1) titre.textContent = t1;
     if (heure && heure.textContent !== t2) heure.textContent = t2;
-    button.classList.toggle('foudre-sans-donnee', npfFoudre.visible && !utilisable);
+    button.classList.toggle('foudre-sans-donnee', npfFoudre.visible && (!utilisable || npfFoudre.injoignable));
 }
 
 function npfFoudreToggle() {
     npfFoudre.visible = !npfFoudre.visible;
+    if (!npfFoudre.visible) npfMeteoAnnulerEssai(npfFoudre);
     npfFoudreApply();
     if (npfFoudre.visible) npfFoudreRefresh('allumage');
 }
 
 /* ---------- Téléchargement de foudre.json ---------- */
-function npfFoudreRefresh(reason) {
+function npfFoudreRefresh(reason, force) {
     if (npfFoudre.inFlight) return npfFoudre.inFlight;
     const now = Date.now();
-    if (now - npfFoudre.lastRequestAt < NPF_FOUDRE_MIN_INTERVAL_MS) return Promise.resolve(false);
+    if (!force && now - npfFoudre.lastRequestAt < NPF_FOUDRE_MIN_INTERVAL_MS) return Promise.resolve(false);
     if (typeof navigator !== 'undefined' && navigator.onLine === false) { npfFoudreApply(); return Promise.resolve(false); }
     npfFoudre.lastRequestAt = now;
-    npfFoudre.inFlight = npfFoudreRequest(reason).finally(() => { npfFoudre.inFlight = null; npfFoudreApply(); });
+    npfFoudre.inFlight = npfFoudreRequest(reason).then(ok => {
+        /* v18.18 : après un échec, nouvel essai 30 s / 60 s / 2 min (src/420). */
+        if (ok) npfMeteoNoterSucces(npfFoudre); else npfMeteoPlanifierEssai(npfFoudre, () => npfFoudreRefresh('nouvel essai après échec', true));
+        return ok;
+    }).finally(() => { npfFoudre.inFlight = null; npfFoudreApply(); });
     npfFoudreUpdateButton();
     return npfFoudre.inFlight;
 }
@@ -237,12 +237,12 @@ async function npfFoudreRequest() {
         npfFoudre.downloads += 1;
         npfFoudre.lastResult = 'OK';
         npfFoudre.lastError = '';
+        npfFoudre.injoignable = false;
         return true;
     } catch (error) {
         npfFoudre.failures += 1;
         npfFoudre.lastResult = 'ERREUR';
-        npfFoudre.lastError = error && error.name === 'AbortError' ? 'délai dépassé'
-            : (error && error.name === 'TypeError' ? 'réseau indisponible' : (error && error.message || String(error)));
+        npfFoudre.lastError = npfMeteoNoterEchec(npfFoudre, error);   // v18.18 : en français, injoignable ou non
         return false;
     } finally {
         if (timer) clearTimeout(timer);
@@ -293,11 +293,12 @@ function installNpfFoudre() {
 
 function getNpfFoudreDiagLine() {
     const d = npfFoudre.derniere;
-    return 'FOUDRE (v18.14) : ' + (npfFoudre.visible ? 'ON' : 'OFF')
+    return 'FOUDRE (v18.18) : ' + (npfFoudre.visible ? 'ON' : 'OFF')
         + ' | dernière donnée ' + (d ? npfFoudreHhMmZ(d) + ' (' + Math.round(npfFoudreAgeMin(d)) + ' min)' : '—')
         + ' | éclairs affichés ' + npfFoudre.affiches + ' / reçus ' + (npfFoudre.data ? npfFoudre.data.nombre : 0)
         + ' | mise à jour ' + npfFoudre.applyMs + ' ms'
-        + ' | téléchargements ' + npfFoudre.downloads + ' | échecs ' + npfFoudre.failures + (npfFoudre.lastError ? ' (dernier : ' + npfFoudre.lastError + ')' : '');
+        + ' | téléchargements ' + npfFoudre.downloads + ' | échecs ' + npfFoudre.failures
+        + (npfFoudre.injoignable ? ' | SERVEUR MÉTÉO INJOIGNABLE' : '') + npfMeteoDiagEchec(npfFoudre);
 }
 
 function getNpfFoudreEtat() {
@@ -307,6 +308,9 @@ function getNpfFoudreEtat() {
         visible: npfFoudre.visible, affiches: npfFoudre.affiches, recus: npfFoudre.data ? npfFoudre.data.nombre : 0, parClasse,
         marqueurs: npfFoudre.group ? npfFoudre.group.getLayers().length : 0, surCarte: !!(npfFoudre.group && map.hasLayer(npfFoudre.group)),
         derniere: npfFoudre.derniere ? npfFoudre.derniere.toISOString() : null, applyMs: npfFoudre.applyMs,
-        downloads: npfFoudre.downloads, failures: npfFoudre.failures, lastError: npfFoudre.lastError, diag: getNpfFoudreDiagLine()
+        downloads: npfFoudre.downloads, failures: npfFoudre.failures, lastError: npfFoudre.lastError,
+        injoignable: npfFoudre.injoignable, echecsSuite: npfFoudre.echecsSuite, essaiPrevu: !!npfFoudre.essaiTimer, essais: npfFoudre.essais,
+        dernierEchec: npfFoudre.dernierEchecA ? npfFoudre.dernierEchecA.toISOString() : null, dernierEchecRaison: npfFoudre.dernierEchecRaison,
+        diag: getNpfFoudreDiagLine()
     };
 }

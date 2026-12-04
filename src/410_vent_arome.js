@@ -23,6 +23,11 @@
  * fichier porte donc son propre réseau : la légende affiche celui du niveau affiché (vert à jour, rouge trop vieux). Le VPS
  * publie aussi vent-reseaux.json (quelques centaines d'octets : réseau de chacun des 4 niveaux), lu avec le niveau affiché
  * (calque allumé seulement) et gardé dans l'iPad : la ligne DIAG « VENT » donne le réseau des 4 niveaux.
+ *
+ * v18.18 — la légende devient le bloc « Vent <niveau> » de la barre météo compacte (src/420) : nom avec le niveau choisi,
+ * heure de validité (vert / rouge selon l'âge du réseau AROME, mêmes règles), échelle fine des forces ; détail (nœuds, heure
+ * de validité, réseau AROME, niveau AROME réel, source) sur appui. Échec de l'appel au VPS : « Serveur météo injoignable »
+ * ou « Pas de donnée », en français ; nouvel essai 30 s / 60 s / 2 min ; dernier échec dans le DIAG.
  */
 const NPF_VENT_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-';
 const NPF_VENT_NIVEAUX = [
@@ -81,7 +86,14 @@ const npfVent = {
     etatTexte: '',
     reseaux: null,          // v18.17 : vent-reseaux.json (réseau de chacun des 4 niveaux)
     reseauxRecusA: null,
-    reseauxErreur: ''
+    reseauxErreur: '',
+    injoignable: false,     // v18.18 : dernier appel sans réponse (délai dépassé, pas de réponse du serveur)
+    dernierEchecA: null,
+    dernierEchecRaison: '',
+    echecsSuite: 0,
+    essaiTimer: null,
+    essaiPrevuA: null,
+    essais: 0
 };
 
 function npfVentHhZ(date, minutes) {
@@ -282,58 +294,38 @@ function npfVentDessiner() {
     npfVentMajLegende(etat); npfVentMajBouton(etat);
 }
 
-/* ---------- Légende (force, heure de validité, réseau, Météo-France AROME) ---------- */
-function npfVentEnsureLegende() {
-    let el = document.getElementById('npf-vent-legende');
-    if (el) return el;
-    el = document.createElement('div');
-    el.id = 'npf-vent-legende';
-    el.className = 'npf-vent-legende';
-    el.hidden = true;
-    el.innerHTML = `
-        <div class="npf-vent-legende-haut">
-            <span id="npf-vent-titre" class="npf-vent-legende-titre">Vent</span>
-            <span class="npf-vent-heures">valable <b id="npf-vent-valide">--Z</b> · réseau <b id="npf-vent-reseau" class="npf-vent-reseau">--Z</b></span>
-        </div>
-        <div class="npf-vent-echelle">${NPF_VENT_CLASSES.map(c => `<span class="npf-vent-case"><i style="background:${c.couleur}"></i>${c.libelle}</span>`).join('')}<span class="npf-vent-kt">kt</span></div>
-        <div class="npf-vent-legende-bas"><span id="npf-vent-niveau-arome">—</span><span>Météo-France AROME</span></div>
-        <div id="npf-vent-message" class="npf-vent-message"></div>`;
-    document.body.appendChild(el);
-    return el;
+/* ---------- Bloc « Vent <niveau> » de la barre météo (src/420) ---------- */
+function npfVentMajLegende() {
+    if (typeof npfMeteoBarreMaj === 'function') npfMeteoBarreMaj();
 }
 
-function npfVentMajLegende(etat = npfVentEtatNiveau()) {
-    const el = npfVentEnsureLegende();
-    el.hidden = !npfVent.visible;
-    if (!npfVent.visible) return;
-    /* Radar et foudre allumés : la légende du vent se place au-dessus des leurs. */
-    let bas = 80;
-    ['npf-radar-legende', 'npf-foudre-legende'].forEach(id => { const l = document.getElementById(id); if (l && !l.hidden) bas += l.offsetHeight + 8; });
-    el.style.bottom = `calc(env(safe-area-inset-bottom, 0px) + ${bas}px)`;
+function npfVentBlocEtat(etat = npfVentEtatNiveau()) {
     const info = npfVentNiveauInfo(npfVent.niveau);
-    el.querySelector('#npf-vent-titre').textContent = `Vent ${info.bouton}`;
-    const valide = el.querySelector('#npf-vent-valide');
-    const reseau = el.querySelector('#npf-vent-reseau');
-    valide.textContent = etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : '--Z';
-    if (etat.reseau) {
-        reseau.textContent = npfVentHhZ(etat.reseau) + (etat.reseau.getUTCDate() !== new Date().getUTCDate() ? ` (${String(etat.reseau.getUTCDate()).padStart(2, '0')})` : '');
-        reseau.classList.toggle('npf-vent-reseau-ok', etat.ageReseauH <= NPF_VENT_RESEAU_FRAIS_H);
-        reseau.classList.toggle('npf-vent-reseau-vieux', etat.ageReseauH > NPF_VENT_RESEAU_FRAIS_H);
-    } else {
-        reseau.textContent = '--Z';
-        reseau.classList.remove('npf-vent-reseau-ok');
-        reseau.classList.add('npf-vent-reseau-vieux');
-    }
-    el.querySelector('#npf-vent-niveau-arome').textContent = etat.doc ? etat.doc.niveauArome : info.titre;
+    const aJour = !!etat.reseau && etat.ageReseauH <= NPF_VENT_RESEAU_FRAIS_H;
+    let message = '', messageClasse = '';
+    if (npfVent.injoignable) { message = 'Serveur météo injoignable'; messageClasse = 'erreur'; }
+    else if (!etat.heure) { message = !etat.doc && npfVent.inFlight ? 'Chargement…' : 'Pas de donnée'; messageClasse = !etat.doc && npfVent.inFlight ? '' : 'erreur'; }
     let texte = '';
     if (!etat.doc) texte = npfVent.inFlight ? 'Chargement…' : `Vent indisponible${npfVent.lastError ? ' (' + npfVent.lastError + ')' : ''} : rien affiché`;
     else if (etat.raison === 'vieux') texte = `Réseau AROME trop ancien (${Math.round(etat.ageReseauH)} h) : rien affiché`;
     else if (etat.raison === 'heure') texte = 'Pas de prévision AROME pour l\'heure en cours : rien affiché';
+    else if (npfVent.injoignable) texte = `Serveur météo injoignable à ${npfMeteoHhMmSs(npfVent.dernierEchecA)} : dernière grille gardée${npfVent.deMemoire[npfVent.niveau] ? ' dans l\'iPad' : ''}`;
     else if (npfVent.deMemoire[npfVent.niveau]) texte = 'Hors ligne : dernière grille gardée dans l\'iPad';
     else if (npfVent.lastResult === 'ERREUR') texte = `Dernière grille gardée (${npfVent.lastError})`;
+    if (npfVent.injoignable && !etat.heure) texte = `Serveur météo injoignable à ${npfMeteoHhMmSs(npfVent.dernierEchecA)} : ${texte || 'rien affiché'}`;
     npfVent.etatTexte = texte;
-    const message = el.querySelector('#npf-vent-message');
-    if (message.textContent !== texte) message.textContent = texte;
+    const reseauTxt = etat.reseau ? npfVentHhZ(etat.reseau) + (etat.reseau.getUTCDate() !== new Date().getUTCDate() ? ` (le ${String(etat.reseau.getUTCDate()).padStart(2, '0')})` : '') : '--Z';
+    const lignes = [
+        { texte: `Valable ${etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : '--Z'} · réseau AROME ${reseauTxt}${etat.reseau ? ' (' + Math.round(etat.ageReseauH) + ' h)' : ''}`, classe: etat.reseau ? (aJour ? 'ok' : 'vieux') : '' },
+        { texte: `${etat.doc ? etat.doc.niveauArome : info.titre}` },
+        { texte: `Réseau en vert jusqu'à ${NPF_VENT_RESEAU_FRAIS_H} h, en rouge au-delà ; rien au-delà de ${NPF_VENT_RESEAU_MAX_H} h` }
+    ];
+    return {
+        visible: npfVent.visible, nom: `Vent ${info.bouton}`, heure: etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : '--Z',
+        etatHeure: aJour ? 'ok' : 'vieux', reseau: reseauTxt,
+        echelle: NPF_VENT_CLASSES.map(c => ({ couleur: c.couleur, libelle: c.libelle })), message, messageClasse, injoignable: npfVent.injoignable,
+        detail: { titre: `Vent ${info.bouton}`, unite: 'kt', lignes, message: texte, source: 'Météo-France AROME' }
+    };
 }
 
 /* ---------- Bouton VENT + sélecteur de niveau (panneau « Calques aéronautiques ») ---------- */
@@ -345,10 +337,12 @@ function npfVentMajBouton(etat = npfVentEtatNiveau()) {
         const titre = button.querySelector('.sia-filter-vent-titre');
         const sous = button.querySelector('.sia-filter-vent-heure');
         const t1 = `VENT ${npfVent.visible ? 'ON' : 'OFF'}`;
-        const t2 = npfVent.visible ? (etat.heure ? `valable ${npfVentHhZ(new Date(etat.heure.valide))}` : (npfVent.inFlight ? 'chargement…' : 'pas de donnée')) : 'AROME';
+        const t2 = !npfVent.visible ? 'AROME'
+            : (npfVent.injoignable ? 'Serveur météo injoignable'
+                : (etat.heure ? `valable ${npfVentHhZ(new Date(etat.heure.valide))}` : (npfVent.inFlight ? 'chargement…' : 'pas de donnée')));
         if (titre && titre.textContent !== t1) titre.textContent = t1;
         if (sous && sous.textContent !== t2) sous.textContent = t2;
-        button.classList.toggle('vent-sans-donnee', npfVent.visible && !etat.heure);
+        button.classList.toggle('vent-sans-donnee', npfVent.visible && (!etat.heure || npfVent.injoignable));
     }
     document.querySelectorAll('#sia-filter-vent-niveaux .sia-vent-niveau').forEach(b => {
         const actif = b.dataset.niveau === npfVent.niveau;
@@ -365,7 +359,7 @@ function npfVentClasseNiveau(id) {
 function npfVentToggle() {
     npfVent.visible = !npfVent.visible;
     if (npfVent.visible) { npfVentChargerMemoire(npfVent.niveau).finally(() => npfVentDessiner()); npfVentRefresh('allumage'); }
-    else npfVentDessiner();
+    else { npfMeteoAnnulerEssai(npfVent); npfVentDessiner(); }
     npfVentMajBouton();
 }
 
@@ -424,15 +418,19 @@ async function npfVentChargerMemoire(niveau) {
 }
 
 /* ---------- Téléchargement du niveau choisi ---------- */
-function npfVentRefresh(reason) {
+function npfVentRefresh(reason, force) {
     if (npfVent.inFlight) return npfVent.inFlight;
     const now = Date.now();
-    if (now - npfVent.lastRequestAt < NPF_VENT_MIN_INTERVAL_MS) return Promise.resolve(false);
+    if (!force && now - npfVent.lastRequestAt < NPF_VENT_MIN_INTERVAL_MS) return Promise.resolve(false);
     if (typeof navigator !== 'undefined' && navigator.onLine === false) { npfVentDessiner(); return Promise.resolve(false); }
     npfVent.lastRequestAt = now;
     const niveau = npfVent.niveau;
     npfVent.inFlight = Promise.all([npfVentRequest(niveau, reason), npfVentRequestReseaux()])
-        .then(r => r[0]).finally(() => { npfVent.inFlight = null; npfVentDessiner(); });
+        .then(r => {
+            /* v18.18 : après un échec, nouvel essai 30 s / 60 s / 2 min (src/420). */
+            if (r[0]) npfMeteoNoterSucces(npfVent); else npfMeteoPlanifierEssai(npfVent, () => npfVentRefresh('nouvel essai après échec', true));
+            return r[0];
+        }).finally(() => { npfVent.inFlight = null; npfVentDessiner(); });
     npfVentMajBouton();
     return npfVent.inFlight;
 }
@@ -457,12 +455,12 @@ async function npfVentRequest(niveau) {
         npfVent.downloads += 1;
         npfVent.lastResult = 'OK';
         npfVent.lastError = '';
+        npfVent.injoignable = false;
         return true;
     } catch (error) {
         npfVent.failures += 1;
         npfVent.lastResult = 'ERREUR';
-        npfVent.lastError = error && error.name === 'AbortError' ? 'délai dépassé'
-            : (error && error.name === 'TypeError' ? 'réseau indisponible' : (error && error.message || String(error)));
+        npfVent.lastError = npfMeteoNoterEchec(npfVent, error);   // v18.18 : en français, injoignable ou non
         await npfVentChargerMemoire(niveau);
         return false;
     } finally {
@@ -545,8 +543,8 @@ async function npfVentRequestReseaux() {
         try { localStorage.setItem(NPF_VENT_RESEAUX_KEY, JSON.stringify({ recuA: npfVent.reseauxRecusA.toISOString(), doc })); } catch (_) {}
         return true;
     } catch (error) {
-        npfVent.reseauxErreur = error && error.name === 'AbortError' ? 'délai dépassé'
-            : (error && error.name === 'TypeError' ? 'réseau indisponible' : (error && error.message || String(error)));
+        const c = npfMeteoClasserEchec(error);   // v18.18 : en français
+        npfVent.reseauxErreur = c.injoignable ? 'Serveur météo injoignable (' + c.raison + ')' : c.raison;
         return false;
     } finally {
         if (timer) clearTimeout(timer);
@@ -573,7 +571,7 @@ function getNpfVentDiagLine() {
     const reseaux = npfVentReseauxNiveaux().map(r => r.niveau + ' ' + (r.reseau
         ? npfVentHhZ(new Date(r.reseau)) + ' (' + Math.round(r.ageH) + ' h, ' + (r.aJour ? 'à jour' : 'VIEUX') + (r.source === 'iPad' ? ', iPad' : '') + ')'
         : '—')).join(' · ');
-    return 'VENT (v18.17) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
+    return 'VENT (v18.18) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
         + (doc ? ' (' + doc.niveauArome + ')' : '')
         + ' | réseau ' + (etat.reseau ? npfVentHhZ(etat.reseau) + ' (' + Math.round(etat.ageReseauH) + ' h)' : '—')
         + ' | heure affichée ' + (etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : 'aucune' + (etat.raison ? ' (' + etat.raison + ')' : ''))
@@ -583,7 +581,8 @@ function getNpfVentDiagLine() {
         + (npfVent.lastError ? ' (dernier : ' + npfVent.lastError + ')' : '')
         + ' | réseaux des 4 niveaux : ' + reseaux
         + (npfVent.reseauxRecusA ? ' (relevés à ' + npfVent.reseauxRecusA.toTimeString().slice(0, 5) + ')' : ' (pas encore relevés)')
-        + (npfVent.reseauxErreur ? ' (dernier relevé : ' + npfVent.reseauxErreur + ')' : '');
+        + (npfVent.reseauxErreur ? ' (dernier relevé : ' + npfVent.reseauxErreur + ')' : '')
+        + (npfVent.injoignable ? ' | SERVEUR MÉTÉO INJOIGNABLE' : '') + npfMeteoDiagEchec(npfVent);
 }
 
 function getNpfVentEtat() {
@@ -597,6 +596,8 @@ function getNpfVentEtat() {
         downloads: npfVent.downloads, failures: npfVent.failures, notModified: npfVent.notModified, lastError: npfVent.lastError,
         reseauxNiveaux: npfVentReseauxNiveaux(), reseauxRecusA: npfVent.reseauxRecusA ? npfVent.reseauxRecusA.toISOString() : null,
         reseauxErreur: npfVent.reseauxErreur,
+        injoignable: npfVent.injoignable, echecsSuite: npfVent.echecsSuite, essaiPrevu: !!npfVent.essaiTimer, essais: npfVent.essais,
+        dernierEchec: npfVent.dernierEchecA ? npfVent.dernierEchecA.toISOString() : null, dernierEchecRaison: npfVent.dernierEchecRaison,
         diag: getNpfVentDiagLine()
     };
 }

@@ -11,6 +11,11 @@
  *    le doigt le traverse) ; bouton ON / OFF dans le panneau « Calques aéronautiques » ; ÉTEINT au lancement ;
  *  - actualisation toutes les 5 min quand le calque est allumé (en ligne, premier plan), jamais pendant un geste.
  * Le service worker laisse déjà passer le VPS en direct (isNpfMapServerRequest) : rien n'est copié dans ses caches.
+ *
+ * v18.18 — la légende devient le bloc « Radar » de la barre météo compacte (src/420) : nom, heure de l'image (vert / rouge,
+ * mêmes règles), bouton ▶ de l'animation, échelle fine ; détail (mm/h, heure, source) sur appui. Échec de l'appel au VPS :
+ * « Serveur météo injoignable » (délai dépassé ou pas de réponse) ou « Pas de donnée » (le serveur répond sans donnée
+ * valable), en français ; nouvel essai 30 s / 60 s / 2 min ; heure et raison du dernier échec dans le DIAG.
  */
 const NPF_RADAR_BASE_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-radar/';
 const NPF_RADAR_REFRESH_MS = 5 * 60 * 1000;
@@ -41,7 +46,14 @@ const npfRadar = {
     downloads: 0,
     moving: false,
     pendingApply: false,
-    decodeMs: 0
+    decodeMs: 0,
+    injoignable: false,     // v18.18 : dernier appel sans réponse (délai dépassé, pas de réponse du serveur)
+    dernierEchecA: null,
+    dernierEchecRaison: '',
+    echecsSuite: 0,
+    essaiTimer: null,
+    essaiPrevuA: null,
+    essais: 0
 };
 
 function npfRadarHhMmZ(date) {
@@ -162,61 +174,41 @@ function npfRadarTogglePlay() {
     }
 }
 
-/* ---------- Légende (mm/h, Météo-France, heure) ---------- */
-function npfRadarEnsureLegend() {
-    let el = document.getElementById('npf-radar-legende');
-    if (el) return el;
-    el = document.createElement('div');
-    el.id = 'npf-radar-legende';
-    el.className = 'npf-radar-legende';
-    el.hidden = true;
-    el.innerHTML = `
-        <div class="npf-radar-legende-haut">
-            <span class="npf-radar-legende-titre">Radar pluie</span>
-            <span id="npf-radar-heure" class="npf-radar-heure">--:--Z</span>
-            <button type="button" id="npf-radar-lecture" class="npf-radar-lecture" aria-label="Lecture de l'animation">▶</button>
-        </div>
-        <div id="npf-radar-echelle" class="npf-radar-echelle"></div>
-        <div class="npf-radar-legende-bas"><span id="npf-radar-unite">mm/h</span><span>Météo-France</span></div>
-        <div id="npf-radar-message" class="npf-radar-message"></div>`;
-    document.body.appendChild(el);
-    el.querySelector('#npf-radar-lecture').addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); npfRadarTogglePlay(); });
-    return el;
+/* ---------- Bloc « Radar » de la barre météo (src/420) ---------- */
+function npfRadarUpdateLegend() {
+    if (typeof npfMeteoBarreMaj === 'function') npfMeteoBarreMaj();
 }
 
-function npfRadarUpdateLegend() {
-    const el = npfRadarEnsureLegend();
-    el.hidden = !npfRadar.visible;
-    if (!npfRadar.visible) return;
-    const echelle = el.querySelector('#npf-radar-echelle');
+function npfRadarBlocEtat() {
+    const frame = npfRadar.showing >= 0 ? npfRadar.frames[npfRadar.showing] : null;
+    const derniere = npfRadar.frames[npfRadar.frames.length - 1];
     const leg = npfRadar.index && Array.isArray(npfRadar.index.legende) ? npfRadar.index.legende : [];
-    const cle = leg.map(l => l.mmh + l.couleur).join('|');
-    if (echelle.dataset.cle !== cle) {
-        echelle.dataset.cle = cle;
-        echelle.innerHTML = leg.map(l => `<span class="npf-radar-case" style="background:${String(l.couleur).replace(/[^#0-9a-fA-F]/g, '')}"><b>${Number(l.mmh)}</b></span>`).join('');
+    const echelle = leg.map(l => ({ couleur: l.couleur, libelle: String(Number(l.mmh)) }));
+    let etatHeure = 'vieux';
+    if (frame) {
+        const age = npfRadarAgeMin(derniere.heure);
+        etatHeure = npfRadar.playing && npfRadar.showing !== npfRadar.frames.length - 1 ? 'anime' : (age <= NPF_RADAR_FRESH_MIN ? 'ok' : 'vieux');
     }
-    const heure = el.querySelector('#npf-radar-heure');
-    const message = el.querySelector('#npf-radar-message');
-    const lecture = el.querySelector('#npf-radar-lecture');
-    const frame = npfRadar.frames[npfRadar.showing];
-    if (frame && npfRadar.showing >= 0) {
-        const age = npfRadarAgeMin(npfRadar.frames[npfRadar.frames.length - 1].heure);
-        heure.textContent = npfRadarHhMmZ(frame.heure);
-        heure.classList.toggle('npf-radar-heure-ok', age <= NPF_RADAR_FRESH_MIN);
-        heure.classList.toggle('npf-radar-heure-vieille', age > NPF_RADAR_FRESH_MIN);
-        heure.classList.toggle('npf-radar-heure-animee', npfRadar.playing && npfRadar.showing !== npfRadar.frames.length - 1);
-        message.textContent = npfRadar.lastResult === 'ERREUR' ? `Dernière image gardée (${npfRadar.lastError})` : '';
-    } else {
-        heure.textContent = '--:--Z';
-        heure.classList.remove('npf-radar-heure-ok', 'npf-radar-heure-animee');
-        heure.classList.add('npf-radar-heure-vieille');
-        message.textContent = npfRadar.frames.length
-            ? `Pas d'image de moins de ${NPF_RADAR_MAX_AGE_MIN} min : rien affiché`
-            : (npfRadar.inFlight ? 'Chargement…' : `Radar indisponible${npfRadar.lastError ? ' (' + npfRadar.lastError + ')' : ''}`);
+    let message = '', messageClasse = '';
+    if (npfRadar.injoignable) { message = 'Serveur météo injoignable'; messageClasse = 'erreur'; }
+    else if (!frame) {
+        message = npfRadar.frames.length ? 'Pas de donnée' : (npfRadar.inFlight ? 'Chargement…' : 'Pas de donnée');
+        messageClasse = npfRadar.inFlight && !npfRadar.frames.length ? '' : 'erreur';
     }
-    lecture.textContent = npfRadar.playing ? '❚❚' : '▶';
-    lecture.disabled = npfRadar.frames.length < 2 || npfRadarLatestUsable() < 0;
-    lecture.setAttribute('aria-label', npfRadar.playing ? "Pause de l'animation" : "Lecture de l'animation");
+    let detailMessage = '';
+    if (npfRadar.injoignable) detailMessage = `Serveur météo injoignable à ${npfMeteoHhMmSs(npfRadar.dernierEchecA)} : ${frame ? 'dernière image gardée' : 'aucune image'}`;
+    else if (!frame && npfRadar.frames.length) detailMessage = `Pas d'image de moins de ${NPF_RADAR_MAX_AGE_MIN} min : rien affiché`;
+    else if (npfRadar.lastResult === 'ERREUR') detailMessage = `${frame ? 'Dernière image gardée' : 'Radar indisponible'} (${npfRadar.lastError})`;
+    const lignes = [];
+    if (frame) lignes.push({ texte: `Image ${npfRadarHhMmZ(frame.heure)}${npfRadar.playing ? ' (animation, 1 h)' : ''} · dernière ${npfRadarHhMmZ(derniere.heure)} (il y a ${Math.round(npfRadarAgeMin(derniere.heure))} min)`, classe: etatHeure === 'vieux' ? 'vieux' : 'ok' });
+    else lignes.push({ texte: 'Aucune image affichée' });
+    lignes.push({ texte: `Heure en vert jusqu'à ${NPF_RADAR_FRESH_MIN} min, en rouge au-delà ; rien au-delà de ${NPF_RADAR_MAX_AGE_MIN} min` });
+    return {
+        visible: npfRadar.visible, nom: 'Radar', heure: frame ? npfRadarHhMmZ(frame.heure) : '--:--Z', etatHeure,
+        lecture: npfRadar.playing, lecturePossible: npfRadar.frames.length >= 2 && npfRadarLatestUsable() >= 0,
+        echelle, message, messageClasse, injoignable: npfRadar.injoignable,
+        detail: { titre: 'Radar pluie', unite: 'mm/h', lignes, message: detailMessage, source: 'Météo-France (radar, lame d\'eau)' }
+    };
 }
 
 /* ---------- Bouton du panneau « Calques aéronautiques » ---------- */
@@ -229,10 +221,12 @@ function npfRadarUpdateButton() {
     const heure = button.querySelector('.sia-filter-radar-heure');
     const latest = npfRadarLatestUsable();
     const t1 = `RADAR ${npfRadar.visible ? 'ON' : 'OFF'}`;
-    const t2 = latest >= 0 ? `image ${npfRadarHhMmZ(npfRadar.frames[latest].heure)}` : (npfRadar.visible ? (npfRadar.inFlight ? 'chargement…' : 'pas d\'image') : 'Météo-France');
+    const t2 = !npfRadar.visible ? 'Météo-France'
+        : (npfRadar.injoignable ? 'Serveur météo injoignable'
+            : (latest >= 0 ? `image ${npfRadarHhMmZ(npfRadar.frames[latest].heure)}` : (npfRadar.inFlight ? 'chargement…' : 'pas de donnée')));
     if (titre && titre.textContent !== t1) titre.textContent = t1;
     if (heure && heure.textContent !== t2) heure.textContent = t2;
-    button.classList.toggle('radar-sans-image', npfRadar.visible && latest < 0);
+    button.classList.toggle('radar-sans-image', npfRadar.visible && (latest < 0 || npfRadar.injoignable));
 }
 
 function npfRadarToggle() {
@@ -244,19 +238,24 @@ function npfRadarToggle() {
         npfRadarStop();
         npfRadarRemoveOverlay();
         npfRadar.decoded.clear();
+        npfMeteoAnnulerEssai(npfRadar);
         npfRadarApply();
     }
 }
 
 /* ---------- Téléchargement de index.json ---------- */
-function npfRadarRefresh(reason) {
+function npfRadarRefresh(reason, force) {
     if (npfRadar.inFlight) return npfRadar.inFlight;
     const now = Date.now();
-    if (now - npfRadar.lastRequestAt < NPF_RADAR_MIN_INTERVAL_MS) return Promise.resolve(false);
+    if (!force && now - npfRadar.lastRequestAt < NPF_RADAR_MIN_INTERVAL_MS) return Promise.resolve(false);
     if (typeof navigator !== 'undefined' && navigator.onLine === false) { npfRadarApply(); return Promise.resolve(false); }
     npfRadar.lastRequestAt = now;
     npfRadar.lastAttemptAt = new Date(now);
-    npfRadar.inFlight = npfRadarRequest(reason).finally(() => { npfRadar.inFlight = null; npfRadarApply(); });
+    npfRadar.inFlight = npfRadarRequest(reason).then(ok => {
+        /* v18.18 : après un échec, nouvel essai 30 s / 60 s / 2 min (src/420). */
+        if (ok) npfMeteoNoterSucces(npfRadar); else npfMeteoPlanifierEssai(npfRadar, () => npfRadarRefresh('nouvel essai après échec', true));
+        return ok;
+    }).finally(() => { npfRadar.inFlight = null; npfRadarApply(); });
     npfRadarUpdateButton();
     return npfRadar.inFlight;
 }
@@ -283,11 +282,12 @@ async function npfRadarRequest() {
         npfRadar.downloads += 1;
         npfRadar.lastResult = 'OK';
         npfRadar.lastError = '';
+        npfRadar.injoignable = false;
         return true;
     } catch (error) {
         npfRadar.failures += 1;
         npfRadar.lastResult = 'ERREUR';
-        npfRadar.lastError = error && error.name === 'AbortError' ? 'délai dépassé' : (error && error.message || String(error));
+        npfRadar.lastError = npfMeteoNoterEchec(npfRadar, error);   // v18.18 : en français, injoignable ou non
         return false;
     } finally {
         if (timer) clearTimeout(timer);
@@ -341,11 +341,12 @@ function installNpfRadar() {
 
 function getNpfRadarDiagLine() {
     const latest = npfRadar.frames[npfRadar.frames.length - 1];
-    return 'RADAR (v18.12) : ' + (npfRadar.visible ? 'ON' : 'OFF')
+    return 'RADAR (v18.18) : ' + (npfRadar.visible ? 'ON' : 'OFF')
         + ' | dernière image ' + (latest ? npfRadarHhMmZ(latest.heure) + ' (' + Math.round(npfRadarAgeMin(latest.heure)) + ' min)' : '—')
         + ' | images ' + npfRadar.frames.length + (npfRadarLatestUsable() < 0 && npfRadar.frames.length ? ' (trop vieilles : rien affiché)' : '')
         + ' | animation ' + (npfRadar.playing ? 'en lecture' : 'arrêtée') + ', préparée en ' + npfRadar.decodeMs + ' ms (' + npfRadar.decoded.size + ' en mémoire)'
-        + ' | téléchargements ' + npfRadar.downloads + ' | échecs ' + npfRadar.failures + (npfRadar.lastError ? ' (dernier : ' + npfRadar.lastError + ')' : '');
+        + ' | téléchargements ' + npfRadar.downloads + ' | échecs ' + npfRadar.failures
+        + (npfRadar.injoignable ? ' | SERVEUR MÉTÉO INJOIGNABLE' : '') + npfMeteoDiagEchec(npfRadar);
 }
 
 function getNpfRadarEtat() {
@@ -354,6 +355,8 @@ function getNpfRadarEtat() {
         heureAffichee: npfRadar.frames[npfRadar.showing] ? npfRadar.frames[npfRadar.showing].heure.toISOString() : null,
         utilisable: npfRadarLatestUsable(), lecture: npfRadar.playing, decodees: npfRadar.decoded.size, decodeMs: npfRadar.decodeMs,
         downloads: npfRadar.downloads, failures: npfRadar.failures, lastError: npfRadar.lastError, overlay: !!npfRadar.overlay,
+        injoignable: npfRadar.injoignable, echecsSuite: npfRadar.echecsSuite, essaiPrevu: !!npfRadar.essaiTimer, essais: npfRadar.essais,
+        dernierEchec: npfRadar.dernierEchecA ? npfRadar.dernierEchecA.toISOString() : null, dernierEchecRaison: npfRadar.dernierEchecRaison,
         diag: getNpfRadarDiagLine()
     };
 }
