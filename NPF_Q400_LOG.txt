@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
-Mise à jour : 04/12/2026
-Version de travail actuelle : TEST v18.19
+Mise à jour : 06/12/2026
+Version de travail actuelle : TEST v18.20
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -638,8 +638,15 @@ NON IMPLÉMENTÉ / OUVERT :
   (nébulosités SP2 ; plafond CALCULÉ à partir de la fraction nuageuse HP2 : AROME ne publie pas de plafond) et masque
   nuageux du satellite MTG (EUMETSAT) ; grilles compressées, une petite image sous le radar, aucun calcul pendant les
   gestes ; bloc « Nuages » dans la barre ; hors ligne sans heure périmée ; DIAG « NUAGES ». Service VPS npf-meteo-nuages
-  1.0.0 PRÉPARÉ, NON INSTALLÉ. ⚠ API v1 d'EUMETSAT arrêtée fin janvier 2027 (foudre + satellite) : À DÉCIDER. À MESURER
-  sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
+  1.0.0 INSTALLÉ le 04/12/2026. API v1 d'EUMETSAT arrêtée fin janvier 2027 : foudre 1.1.0 + nuages 1.1.0 (compte dédié,
+  OAuth2) INSTALLÉS le 06/12/2026. IPv6 du VPS INSTALLÉE le 04/12/2026. À MESURER sur iPad ; POUSSÉE le 04/12/2026 (0d78ce4) ;
+- v18.20 : animation du vent (particules façon Windy, couleurs des barbules, ▶ / ❚❚ dans le bloc Vent, éteinte au lancement)
+  et curseur d'heure Maintenant -> +24 h (Z et heure locale, seule l'heure choisie téléchargée), pour l'usage AU SOL : GPS
+  > 50 kt pendant 5 s -> arrêt, barbules de l'heure en cours, sans reprise automatique ; pause pendant les gestes, arrêt
+  en arrière-plan ; hors ligne : heures déjà téléchargées encore à venir seulement ; DIAG « VENT » : animation, heure, i/s,
+  coupure GPS. NUAGES : « Plafond estimé » (calculé à partir du modèle AROME, pas une observation), « Plafond en cours de
+  calcul, réessaie dans quelques minutes ». Services VPS npf-meteo-vent 1.1.0 et npf-meteo-nuages 1.1.1 PRÉPARÉS, NON
+  INSTALLÉS. À MESURER sur iPad (i/s de l'animation) ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2541,6 +2548,139 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.20 — ANIMATION DU VENT (PARTICULES) + PRÉVISION JUSQU'À +24 H, POUR L'USAGE AU SOL ; NUAGES « PLAFOND ESTIMÉ »
+Date : 06/12/2026
+Base fonctionnelle : v18.19 (commit 0d78ce4, poussée le 04/12/2026). Seule la TEST change : pérenne, RUN, BFG et NAS
+inchangés ; VPS : services npf-meteo-vent 1.1.0 et npf-meteo-nuages 1.1.1 PRÉPARÉS, NON INSTALLÉS (OK de Bastien attendu).
+sia.js inchangé. Moteur de tuiles, séquenceur, RTBA, météo des pélics, radar, foudre, FdS / GAAR, barbules et chemin de
+l'heure en cours du vent (décalage 0 = chemin v18.19), prototype (hors numéros de version) : INCHANGÉS. Service worker :
+seul SW_VERSION change (sw-v18-20_vent-animation).
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt, demandé par Bastien le 04/12)
+- v18.19 poussée le 04/12/2026 (0d78ce4) ; GitHub Pages vérifié (sw.js sw-v18-19_nuages, index.html en appv=v18.19,
+  script.js avec le calque NUAGES).
+- Service VPS npf-meteo-nuages 1.0.0 INSTALLÉ le 04/12/2026 (« OK installation VPS nuages ») : 8/8 OK en 266 s ; 5 fichiers
+  servis (AROME réseau 12Z, satellite 15:30Z) ; CONTRÔLE DE SENS du satellite validé sur un VRAI masque MTG (accord avec
+  AROME : normal 0,55, est-ouest 0,19, nord-sud 0,21) ; 1er passage : plafond 4 h sur 8 (budget épuisé à la lecture des
+  en-têtes HP2 ; message « niveaux non trouvés » trompeur : À REVOIR -> traité en v18.20 / nuages 1.1.1, voir C), complété
+  au passage suivant ; minuterie toutes les 5 min. Titre « calque vent » corrigé dans la fenêtre d'installation (sans effet
+  sur l'installé).
+- IPv6 du VPS INSTALLÉE le 04/12/2026 (« OK IPv6 », passerelle 2001:41d0:42b::1 lue par Bastien dans l'espace client OVH) :
+  11/11 OK en 64 s (netplan try à retour automatique, validé après contrôles) ; vérifié ensuite : adresse
+  2001:41d0:42b:937::1/128, route par défaut, Internet et HTTPS en IPv6, Caddy en IPv6 avec certificat valable, IPv4
+  intacte, services inchangés ; fichier /etc/netplan/51-cloud-init-ipv6.yaml (50-cloud-init.yaml non touché) ; sauvegarde
+  /root/npf-ipv6-avant-20261204-164534/.
+- VÉRIFICATION 4G du 04/12/2026 à 17:33 (heure de Paris) : l'iPad en 4G est arrivé sur le VPS EN IPv6 (bloc 2a01:cb1e:…,
+  Orange) : radar, foudre, vent servis (HTTP 200, 0 à 33 ms). Le journal des visites présente l'iPad comme « Macintosh »
+  (Safari iPadOS). Défaut de l'enquête du 03/12 (IPv6 annoncée mais absente) : CORRIGÉ.
+- MIGRATION EUMETSAT (ancienne interface fermée fin janvier 2027) : foudre 1.1.0 et nuages 1.1.0 PRÉPARÉS le 04/12/2026
+  (mettre-a-jour-eumetsat-v2.ps1 ; retours revenir-npf-meteo-foudre-1.0.1.ps1 / revenir-npf-meteo-nuages-1.0.0.ps1 ;
+  notice INSTALLATION-eumetsat-v2-foudre-nuages-1.1.0.txt). La nouvelle interface (2.0.0, OAuth2) n'accepte plus la clé
+  Consumer Key / Secret ; décision de Bastien : compte EUMETSAT DÉDIÉ au VPS (sans double authentification), identifiant
+  + mot de passe saisis masqués, transmis par systemd ; pause de 30 min après un refus du compte. Essais sur fausse
+  interface v2 : 14/14 ; bac à sable des installateurs OK. STATUT : INSTALLÉ le 06/12/2026 (« OK installation EUMETSAT
+  v2 ») : 1er essai arrêté à l'étape 6 (mot de passe refusé : majuscule oubliée ; aucun service changé), 2e essai 14/14 OK
+  en 64 s ; essai du compte : connexion 1,7 s, téléchargement 2.0.0 (291 Ko) ; premiers passages réels : foudre (jeton v2
+  par connexion du compte, tranche 16:10–16:20Z lue en 3,4 s) et nuages (masque 16:10Z publié par la 1.1.0, contrôle de
+  sens OK : normal 0,62, est-ouest 0,36, nord-sud -0,08) ; sauvegardes /root/npf-meteo-foudre-1.0.1-avant-1.1.0-20261206-171726
+  et /root/npf-meteo-nuages-1.0.0-avant-1.1.0-20261206-171730. L'app (v18.19) n'avait rien à changer. Question « API v1
+  EUMETSAT fin janvier 2027 » (À DÉCIDER en v18.19) : TRAITÉE.
+- Demande de Bastien (06/12) : animation du vent façon Windy pour l'usage AU SOL, avec la PRÉVISION ; « Plafond estimé ».
+
+A. VPS : SERVICE npf-meteo-vent 1.1.0 (~/vps-a-copier, PRÉPARÉ, NON INSTALLÉ) — archive d9f50d96…
+- Fichiers 1.0.1 INCHANGÉS (vent-<niveau>.json de h-1 à +6 h, vent-reseaux.json) : la v18.19 marche à l'identique.
+- NOUVEAU par niveau : vent-<niveau>-heures.json (liste : heure, réseau, échéance, force max, fichier, taille ; ~4,5 Ko ;
+  réécrite seulement si elle change) et un fichier PAR HEURE vent-<niveau>-h-<AAAAMMJJHH>-r<AAAAMMJJHH>.json (~33 Ko,
+  immuable : heure et réseau dans le nom). De h-1 à +24 h : 26 fichiers = ~850 Ko par niveau (~3,4 Mo les 4). L'iPad ne
+  télécharge QUE la liste et l'heure affichée.
+- Chaque niveau garde son réseau (règle 1.0.1) ; heure pas encore calculée dans le nouveau réseau : fichier du réseau
+  précédent (jamais de trou) ; heures passées effacées ; fichier plus listé gardé 3 h. Ordre : fichiers 1.0.1 d'abord, puis
+  +7 à +24 h heure par heure (4 niveaux ensemble) ; budget 480 s / coupure 600 s inchangés ; source muette : arrêt, reprise
+  au passage suivant. ~150 Mo lus chez Météo-France au 1er passage d'un réseau (requêtes Range), puis les heures nouvelles.
+- Fenêtre unique mettre-a-jour-vent-1.1.0-nuages-1.1.1.ps1 (12 étapes, arrêt à la première erreur, sauvegarde de la 1.0.1
+  dans /root, essai réel jusqu'à 10 min, contrôle depuis le PC des 4 listes et d'un fichier d'heure par niveau, CORS) ;
+  retour séparé revenir-npf-meteo-vent-1.0.1.ps1 (efface les fichiers de prévision ; la v18.20 revient alors à +6 h) ;
+  notice INSTALLATION-vent-1.1.0-nuages-1.1.1.txt. Radar, foudre, nuages, carte, IPv6, journal des visites, BFG : non touchés.
+
+B. APP : ANIMATION ET PRÉVISION DU VENT (nouveau src/440_vent_animation.js ; src/410, 420 ; style.css)
+- Bouton ▶ / ❚❚ dans le bloc Vent de la barre météo ; animation ÉTEINTE au lancement. Particules fines dans le sens du
+  vent, MÊMES couleurs que les barbules, sur LE canvas du vent (un seul canvas) : elles REMPLACENT les barbules ; ❚❚ :
+  barbules de retour.
+- Curseur d'heure dans le détail du bloc Vent : Maintenant -> +24 h, en Z et en heure locale (« +3 h · 20Z (21:00 heure
+  locale) ») ; marche avec ou sans animation ; heure de prévision en VIOLET dans le bloc (« 20Z +3 h ») pour ne jamais la
+  confondre avec l'heure en cours. Téléchargement de la SEULE heure choisie, au lâcher du curseur (ou 800 ms sans
+  mouvement) ; heures déjà dans vent-<niveau>.json (jusqu'à +6 h) : rien à télécharger.
+- Garde GPS (usage au sol) : vitesse GPS > 50 kt maintenue 5 s (position de moins de 15 s) -> animation coupée, retour aux
+  barbules de l'heure en cours, curseur remis à « Maintenant », message court 10 s ; commandes de nouveau possibles sous
+  40 kt ; JAMAIS de reprise automatique.
+- Pause pendant les gestes (aucun calcul ni dessin), champ recalculé une fois après le geste ; ARRÊT quand l'app passe en
+  arrière-plan (visibilitychange / pagehide) et quand le calque est éteint (curseur remis à Maintenant).
+- Particules : une pour 450 px² (2500 au plus : iPad 9), réduites tout seul de 25 % sous 40 i/s (300 au moins), remontées
+  de 10 % au-dessus de 56 i/s ; canvas à 1 pixel par point et de la taille de l'écran ; vitesse réglée sur le temps écoulé.
+- Hors ligne : heures déjà téléchargées gardées dans l'iPad (IndexedDB NpfVentHeuresDB, base SÉPARÉE : NpfVentDB de la
+  v18.19 non modifiée), affichées seulement si elles sont encore à venir et le réseau de moins de 12 h ; jamais une heure
+  passée présentée comme heure en cours. Serveur injoignable : « Serveur météo injoignable », nouvel essai 30 s / 60 s /
+  2 min. Service VPS encore en 1.0.1 (liste absente) : curseur limité aux heures de vent-<niveau>.json (+6 h).
+- DIAG « VENT (v18.20) » : heure affichée (heure en cours ou prévision +n h), animation (oui/non, particules, i/s mesurées),
+  coupure GPS, prévision (heures en mémoire / dans l'iPad, téléchargements).
+
+C. NUAGES : « PLAFOND ESTIMÉ » (src/430 ; VPS npf-meteo-nuages 1.1.1, PRÉPARÉ, NON INSTALLÉ — archive f52a0506…)
+- « Plafond » devient « Plafond estimé » (bouton, bloc, titre du détail) ; ligne de détail en orange : « Plafond estimé :
+  calculé à partir du modèle AROME, pas une observation ».
+- Plafond pas encore publié (fichier sans l'heure en cours, ou absent) : bloc « En cours de calcul » et « Plafond en cours de
+  calcul, réessaie dans quelques minutes » au lieu de « Pas de donnée ».
+- Service 1.1.1 : même message au journal du VPS quand la lecture des en-têtes HP2 n'est pas finie (au lieu de « niveaux
+  non trouvés ») ; niveaux vraiment absents après lecture complète : message distinct. Rien d'autre ne change (compte
+  EUMETSAT v2, satellite, AROME, fichiers publiés). Retour séparé : revenir-npf-meteo-nuages-1.1.0.ps1.
+
+D. ESSAIS (faux serveurs pour l'app ; aucun appel au vrai VPS, au vrai NAS, à Météo-France ni à EUMETSAT)
+- Animation + prévision (anim120, iPad 9e génération 1080 x 810 et 810 x 1080) : Chrome et WebKit, paysage et portrait :
+  4 x 30/30, 0 erreur JS : éteinte au lancement ; ▶ : particules sur LE canvas du vent (un seul), palette des barbules
+  (3 couleurs au moins vues), qui bougent ; ❚❚ : barbules de retour ; pause pendant un glissement (aucune image), champ
+  recalculé UNE fois après ; curseur sans animation (+3 h : 0 téléchargement, heure du fichier 1.0.1 ; +20 h : liste + 1
+  fichier d'heure, rien pendant le glissement) ; curseur + animation (champ de l'heure choisie) ; GPS simulé : 60 kt
+  pendant 5 s -> animation coupée, barbules de l'heure en cours, curseur à Maintenant, message, commandes bloquées puis
+  libres sous 40 kt, aucune reprise ; 60 kt pendant 3 s : rien ; position GPS vieille de 20 s : ignorée ; arrière-plan
+  (visibilitychange) : arrêt ; hors ligne : heures téléchargées relues dans l'iPad (+7, +20), heure jamais téléchargée :
+  rien ; serveur injoignable (+9) puis revenu : « Serveur météo injoignable », nouvel essai, heure affichée ensuite ; VPS
+  encore en 1.0.1 (liste 404) : curseur limité à +6 h, +11 h refusé ; DIAG « VENT (v18.20) » ; « Plafond estimé » et
+  « En cours de calcul » ; calque éteint : animation arrêtée, curseur remis.
+  Seuil d'essai corrigé (D1 WebKit) : la reprise après le geste exigeait 10 images en 1,6 s alors que WebKit sans écran
+  tourne à 5-6 i/s ; aucune image n'était dessinée pendant le geste (25 -> 25) ; seuil ramené à 3 images : 30/30.
+- NUAGES (nuages120) : 4 x 20/20, 0 erreur JS (libellés « Plafond estimé »).
+- Mémoire (Chrome) : +0,3 à +0,7 Mo de tas JS après 20 s d'animation (34,5 -> 34,9 Mo ; 36,3 -> 37,0 Mo).
+- Fluidité CPU x6 (Chrome, 8 gestes) : animation ALLUMÉE (en pause pendant les gestes) : médiane 143-145 i/s, saccades
+  2 / 7 / 15 / 34 ; animation ÉTEINTE (v18.20) : 143-145, saccades 4 / 7 / 16 / 13 ; v18.19 : 143-145, saccades 5 / 5 / 15 /
+  11 / 11 / 8. Pendant une période où le PC était perturbé (~19:20-19:45, v18.20 animation éteinte comprise : médiane
+  ~63, 82 à 106 saccades) : passages écartés, refaits en alternant v18.19 / v18.20. Aucune différence mesurable.
+- Animation sous CPU x6 (Chrome sans écran, composition logicielle) : 23 à 29 i/s, le nombre de particules réduit tout seul
+  (1944 voulues -> 462), 1,0 à 1,4 ms de JS par image, champ préparé en 13 à 16 ms après chaque geste. WebKit sans
+  écran : 5 à 6 i/s (environnement). Les i/s ABSOLUES de ces navigateurs sans écran ne représentent pas l'iPad (la page
+  de base y tourne à 144 i/s mais tout dessin plein écran y est coûteux) : À MESURER sur iPad (ligne DIAG « VENT »).
+- Service vent 1.1.0 (fausse source AROME sur le PC) : 15/15 ; nuages 1.1.1 : message ciblé OK + batterie EUMETSAT v2 14/14 ;
+  installateurs en bac à sable (systemctl simulé) : mises à jour, refus d'une 2e mise à jour, essais, retours 1.0.1 / 1.1.0,
+  empreinte modifiée refusée.
+
+E. NON-RÉGRESSION (Chrome et WebKit)
+- Lancement sans erreur JS, carte + échelle NM, feu + pélic + BINGO, fenêtre terrain, retour du suivi GPS : nr120 13/13 ;
+  carte / popups / bouton Moyens Nationaux / écrans NPF-Q400 / Global Link appui : 0 erreur.
+- FdS / GAAR : 32/32 (WebKit) et 34/34 (Chrome ; 1er passage 33/34 : F2 fluidité pendant l'import, 9 saccades pour 4
+  permises, médiane identique ; relancé : 34/34). Global Link : 13/13, 8/8, 16/16 (deux navigateurs) ; cercle 14/14.
+- MÉTÉO + Rafraîchir 16/16, règle TAF 21/21 ; RADAR 17/17 (animation comprise) ; FOUDRE 18/18 ; VENT 26/26 (4 niveaux) ;
+  NUAGES 4 x 20/20 (5 choix) ; RTBA 0 erreur ; barre de légendes 4 x 25/25 (filtre d'essai de la ligne DIAG élargi à
+  « VENT (v18.20) » : 1er passage WebKit 24/25 pour cette seule raison).
+  Note : 1 passage RTBA WebKit a relevé 1 message « NPF-Q400-VAC/manifest.json … access control checks » (déjà vu en
+  v17.84-v17.87 et v18.19) ; relancé : 0 erreur.
+- Prototype + service worker réel 14/14 (nouveau : liste et fichiers d'heure du vent passent en direct, jamais en cache) ;
+  mise à jour v18.19 -> v18.20 et hors ligne OK ; caches de la pérenne non effacés ; aucun « NPF » isolé.
+- Contrôles : script.js reconstruit IDENTIQUE (src/ORDER.txt : + 440_vent_animation.js), syntaxe JS OK, manifest JSON OK,
+  sia.js identique ; script.js essayé = script.js livré.
+
+STATUT : À MESURER sur iPad (fluidité et i/s de l'animation dans le DIAG, lisibilité des particules, curseur, garde GPS
+en roulage) ; services VPS npf-meteo-vent 1.1.0 et npf-meteo-nuages 1.1.1 PRÉPARÉS, NON INSTALLÉS (OK de Bastien
+attendu ; conseillé AVANT de pousser) ; COMMIT LOCAL, NON POUSSÉE.
+
 
 VERSION TEST v18.19 — CALQUE NUAGES (AROME MÉTÉO-FRANCE + SATELLITE MTG EUMETSAT) : BAS | MOYENS | HAUTS | PLAFOND | SATELLITE
 Date : 04/12/2026

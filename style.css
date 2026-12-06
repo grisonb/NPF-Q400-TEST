@@ -1,4 +1,4 @@
-/* NPF_STYLE_BUILD_VERSION: v18.19 */
+/* NPF_STYLE_BUILD_VERSION: v18.20 */
 /* v14.83 — nettoyage des références techniques et limitation des cartouches routiers. */
 /* v14.81 — recherche phonétique nationale élargie aux fragments sur deux lettres. */
 /* v14.80 — Brive conservé uniquement sous LFSL. */
@@ -20252,3 +20252,44 @@ body.npf-meteo-modal-open {
 .leaflet-pane.leaflet-npfNuages-pane img {
     pointer-events: none !important;
 }
+
+/* ==========================================================================
+   v18.20 — VENT : prévision (curseur d'heure dans le détail du bloc Vent) et animation (bouton ▶ / ❚❚ du bloc Vent,
+   mêmes styles que celui du radar) ; nuages : ligne « Plafond estimé » en ambre.
+   ========================================================================== */
+.npf-meteo-bloc-heure.npf-meteo-prevision { color: #7c3aed; }
+.npf-meteo-detail-ligne.npf-meteo-avertissement { color: #b45309; }
+.npf-meteo-detail-controle {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(15, 23, 42, .12);
+}
+.npf-meteo-curseur-libelle {
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    color: #4c1d95;
+}
+.npf-meteo-detail .npf-meteo-curseur {
+    display: block;
+    width: 100%;
+    min-width: 220px;
+    height: 34px;
+    margin: 2px 0 0;
+    accent-color: #7c3aed;
+    touch-action: pan-x;
+}
+.npf-meteo-curseur-bornes {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #40556c;
+}
+.npf-meteo-curseur-etat {
+    min-height: 0;
+    font-size: 12px;
+    color: #b45309;
+}
+.npf-meteo-curseur-etat:empty { display: none; }
+.npf-meteo-detail-controle.npf-meteo-curseur-bloque .npf-meteo-curseur-libelle { color: #6b7280; }
+.npf-meteo-detail-controle.npf-meteo-curseur-bloque .npf-meteo-curseur-etat { color: #dc2626; }
+.npf-meteo-bloc .npf-vent-anim { margin-left: 4px; }

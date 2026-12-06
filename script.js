@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.19';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.20';
 
 
 /*
@@ -3332,7 +3332,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.19 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.20 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -72077,6 +72077,19 @@ function getNpfFoudreEtat() {
  * heure de validité (vert / rouge selon l'âge du réseau AROME, mêmes règles), échelle fine des forces ; détail (nœuds, heure
  * de validité, réseau AROME, niveau AROME réel, source) sur appui. Échec de l'appel au VPS : « Serveur météo injoignable »
  * ou « Pas de donnée », en français ; nouvel essai 30 s / 60 s / 2 min ; dernier échec dans le DIAG.
+ *
+ * v18.20 — PRÉVISION et ANIMATION pour l'usage AU SOL (demande de Bastien, 06/12/2026) :
+ *  - le VPS (npf-meteo-vent 1.1.0) publie, en plus des fichiers 1.0.1 (inchangés), la prévision de l'heure en cours à +24 h :
+ *    vent-<niveau>-heures.json (liste, quelques Ko) et UN petit fichier par heure et par niveau (~33 Ko, grilles zlib) ;
+ *  - curseur d'heure (maintenant -> +24 h, heure par heure, heure Z + heure locale) dans le détail du bloc Vent : seule
+ *    l'heure choisie est téléchargée (après le geste sur le curseur), gardée dans l'iPad (base NpfVentHeuresDB, séparée de
+ *    NpfVentDB : rien n'est changé pour les versions précédentes) ; « maintenant » = exactement le chemin v18.19 ;
+ *    VPS encore en 1.0.1 (liste absente) : heures du fichier 1.0.1 seulement (jusqu'à +6 h) ;
+ *  - hors ligne : seulement les heures déjà téléchargées et encore valables (réseau de 12 h au plus) ; l'heure affichée est
+ *    toujours recalculée depuis maintenant : jamais une heure passée présentée comme actuelle ;
+ *  - animation (particules, src/440) : ▶/❚❚ dans le bloc Vent, ÉTEINTE au lancement ;
+ *  - AU SOL SEULEMENT : vitesse GPS > 50 kt maintenue 5 s -> animation coupée, retour aux barbules de l'heure en cours,
+ *    curseur remis à « maintenant », message court ; commandes bloquées tant que > 40 kt, jamais de reprise automatique.
  */
 const NPF_VENT_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-';
 const NPF_VENT_NIVEAUX = [
@@ -72096,6 +72109,17 @@ const NPF_VENT_DB = 'NpfVentDB';
 const NPF_VENT_NIVEAU_KEY = 'npfVentNiveauV1';
 const NPF_VENT_RESEAUX_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-reseaux.json';   // v18.17
 const NPF_VENT_RESEAUX_KEY = 'npfVentReseauxV1';
+/* v18.20 : prévision heure par heure (service VPS npf-meteo-vent 1.1.0) et garde GPS. */
+const NPF_VENT_BASE_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/';
+const NPF_VENT_PREVISION_MAX_H = 24;
+const NPF_VENT_LISTE_AGE_MS = 5 * 60 * 1000;      // liste des heures relue au plus toutes les 5 min
+const NPF_VENT_HEURES_DB = 'NpfVentHeuresDB';     // base séparée : NpfVentDB (v18.16 à v18.19) n'est pas modifiée
+const NPF_VENT_GRILLES_MAX = 30;                  // heures gardées en mémoire (~40 Ko chacune)
+const NPF_VENT_GPS_COUPURE_KT = 50;               // au-delà, maintenu NPF_VENT_GPS_COUPURE_MS : animation et prévision coupées
+const NPF_VENT_GPS_COUPURE_MS = 5000;
+const NPF_VENT_GPS_DEBLOCAGE_KT = 40;             // commandes de nouveau possibles sous 40 kt (jamais de reprise automatique)
+const NPF_VENT_GPS_FRAIS_MS = 15000;              // position GPS plus vieille : ignorée
+const NPF_VENT_GPS_MESSAGE_MS = 10000;
 /* Palette douce (façon Windy), en nœuds. */
 const NPF_VENT_CLASSES = [
     { max: 5, couleur: '#8fb8e8', libelle: '0' },
@@ -72142,7 +72166,25 @@ const npfVent = {
     echecsSuite: 0,
     essaiTimer: null,
     essaiPrevuA: null,
-    essais: 0
+    essais: 0,
+    /* v18.20 */
+    decalageH: 0,           // heure affichée = heure en cours + decalageH (0 à 24) ; 0 = chemin v18.19
+    prev: {},               // niveau -> vent-<niveau>-heures.json (liste des heures publiées)
+    prevRecuA: {},          // niveau -> ms de réception de la liste
+    prevAbsent: {},         // niveau -> true : le VPS ne publie pas encore la prévision (1.0.1, HTTP 404)
+    grilles: new Map(),     // 'niveau|valide' -> { cle, niveau, valide, doc, heure, recuA, deMemoire }
+    grilleEnCours: '',
+    grilleErreur: '',
+    prevChargements: 0,
+    prevOctets: 0,
+    curseurTimer: null,
+    gpsRapide: false,       // > 50 kt maintenu : commandes bloquées (jusqu'à < 40 kt)
+    gpsDepuis: 0,
+    gpsKt: null,
+    gpsCoupureA: null,
+    gpsCoupureKt: null,
+    gpsCoupures: 0,
+    gpsMessageJusqua: 0
 };
 
 function npfVentHhZ(date, minutes) {
@@ -72167,6 +72209,7 @@ function npfVentHeureEnCours(nowMs = Date.now()) {
 
 /* État du fichier du niveau choisi : { doc, heure (entrée de l'heure en cours) | null, reseau, ageReseauH, raison }. */
 function npfVentEtatNiveau(nowMs = Date.now()) {
+    if (npfVent.decalageH > 0) return npfVentEtatPrevision(nowMs);   // v18.20 : heure de prévision choisie au curseur
     const doc = npfVent.docs[npfVent.niveau];
     if (!doc) return { doc: null, heure: null, raison: 'absent' };
     const reseau = new Date(doc.reseau);
@@ -72179,6 +72222,7 @@ function npfVentEtatNiveau(nowMs = Date.now()) {
 }
 
 function npfVentDecoder(doc, heure) {
+    if (heure.octets) return heure.octets;           // v18.20 : heure de prévision, déjà décompressée
     const cle = doc.niveau + '|' + doc.reseau + '|' + heure.valide;
     if (npfVent.decode && npfVent.decode.cle === cle) return npfVent.decode;
     const b64 = s => { const t = atob(s); const a = new Uint8Array(t.length); for (let i = 0; i < t.length; i += 1) a[i] = t.charCodeAt(i); return a; };
@@ -72271,6 +72315,12 @@ function npfVentDessiner() {
     const couche = npfVentEnsureCouche();
     const canvas = couche && couche._canvas;
     if (!canvas) return;
+    if (typeof npfVentAnimActive === 'function' && npfVentAnimActive()) {   // v18.20 : particules à la place des barbules (src/440)
+        npfVent.barbules = 0;
+        npfVentAnimPreparer(etat, canvas);
+        npfVentMajLegende(etat); npfVentMajBouton(etat);
+        return;
+    }
     const t0 = performance.now();
     const doc = etat.doc;
     const g = doc.grille;
@@ -72351,30 +72401,316 @@ function npfVentMajLegende() {
 function npfVentBlocEtat(etat = npfVentEtatNiveau()) {
     const info = npfVentNiveauInfo(npfVent.niveau);
     const aJour = !!etat.reseau && etat.ageReseauH <= NPF_VENT_RESEAU_FRAIS_H;
+    const prevision = !!etat.prevision;
     let message = '', messageClasse = '';
     if (npfVent.injoignable) { message = 'Serveur météo injoignable'; messageClasse = 'erreur'; }
+    else if (prevision && !etat.heure) {   // v18.20
+        const charge = etat.raison === 'chargement';
+        message = charge ? 'Chargement…' : 'Heure non disponible'; messageClasse = charge ? '' : 'erreur';
+    }
     else if (!etat.heure) { message = !etat.doc && npfVent.inFlight ? 'Chargement…' : 'Pas de donnée'; messageClasse = !etat.doc && npfVent.inFlight ? '' : 'erreur'; }
+    const gpsMessage = Date.now() < npfVent.gpsMessageJusqua;
+    if (gpsMessage) { message = 'Vol : animation coupée'; messageClasse = 'erreur'; }
     let texte = '';
-    if (!etat.doc) texte = npfVent.inFlight ? 'Chargement…' : `Vent indisponible${npfVent.lastError ? ' (' + npfVent.lastError + ')' : ''} : rien affiché`;
+    if (prevision) texte = npfVentTextePrevision(etat);
+    else if (!etat.doc) texte = npfVent.inFlight ? 'Chargement…' : `Vent indisponible${npfVent.lastError ? ' (' + npfVent.lastError + ')' : ''} : rien affiché`;
     else if (etat.raison === 'vieux') texte = `Réseau AROME trop ancien (${Math.round(etat.ageReseauH)} h) : rien affiché`;
     else if (etat.raison === 'heure') texte = 'Pas de prévision AROME pour l\'heure en cours : rien affiché';
     else if (npfVent.injoignable) texte = `Serveur météo injoignable à ${npfMeteoHhMmSs(npfVent.dernierEchecA)} : dernière grille gardée${npfVent.deMemoire[npfVent.niveau] ? ' dans l\'iPad' : ''}`;
     else if (npfVent.deMemoire[npfVent.niveau]) texte = 'Hors ligne : dernière grille gardée dans l\'iPad';
     else if (npfVent.lastResult === 'ERREUR') texte = `Dernière grille gardée (${npfVent.lastError})`;
     if (npfVent.injoignable && !etat.heure) texte = `Serveur météo injoignable à ${npfMeteoHhMmSs(npfVent.dernierEchecA)} : ${texte || 'rien affiché'}`;
+    if (gpsMessage || (npfVent.gpsRapide && npfVent.gpsCoupureA)) texte = `Vitesse GPS > ${NPF_VENT_GPS_COUPURE_KT} kt à ${npfMeteoHhMmSs(npfVent.gpsCoupureA)} : animation coupée, vent de l'heure en cours (pas de reprise automatique en vol)`;
     npfVent.etatTexte = texte;
     const reseauTxt = etat.reseau ? npfVentHhZ(etat.reseau) + (etat.reseau.getUTCDate() !== new Date().getUTCDate() ? ` (le ${String(etat.reseau.getUTCDate()).padStart(2, '0')})` : '') : '--Z';
     const lignes = [
-        { texte: `Valable ${etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : '--Z'} · réseau AROME ${reseauTxt}${etat.reseau ? ' (' + Math.round(etat.ageReseauH) + ' h)' : ''}`, classe: etat.reseau ? (aJour ? 'ok' : 'vieux') : '' },
+        { texte: `Valable ${etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) + (prevision ? ` (prévision +${npfVent.decalageH} h)` : '') : '--Z'} · réseau AROME ${reseauTxt}${etat.reseau ? ' (' + Math.round(etat.ageReseauH) + ' h)' : ''}`, classe: etat.reseau ? (aJour ? 'ok' : 'vieux') : '' },
         { texte: `${etat.doc ? etat.doc.niveauArome : info.titre}` },
         { texte: `Réseau en vert jusqu'à ${NPF_VENT_RESEAU_FRAIS_H} h, en rouge au-delà ; rien au-delà de ${NPF_VENT_RESEAU_MAX_H} h` }
     ];
+    const anime = typeof npfVentAnimActive === 'function' && npfVentAnimActive();
+    if (anime) lignes.push({ texte: 'Animation : particules dans le sens du vent (mêmes couleurs que les barbules) ; au sol seulement' });
+    const heureBloc = etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : (prevision ? npfVentHhZ(new Date(etat.cible)) : '--Z');
     return {
-        visible: npfVent.visible, nom: `Vent ${info.bouton}`, heure: etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : '--Z',
-        etatHeure: aJour ? 'ok' : 'vieux', reseau: reseauTxt,
+        visible: npfVent.visible, nom: `Vent ${info.bouton}`, heure: prevision ? `${heureBloc} +${npfVent.decalageH} h` : heureBloc,
+        etatHeure: prevision && etat.heure ? 'prevision' : (aJour ? 'ok' : 'vieux'), reseau: reseauTxt,
         echelle: NPF_VENT_CLASSES.map(c => ({ couleur: c.couleur, libelle: c.libelle })), message, messageClasse, injoignable: npfVent.injoignable,
-        detail: { titre: `Vent ${info.bouton}`, unite: 'kt', lignes, message: texte, source: 'Météo-France AROME' }
+        lecture: anime, lecturePossible: npfVent.visible && !npfVent.gpsRapide && (anime || !!etat.heure),   // v18.20 : ▶ / ❚❚
+        detail: { titre: `Vent ${info.bouton}`, unite: 'kt', lignes, message: texte, source: 'Météo-France AROME', curseur: npfVentCurseurEtat(etat) }
     };
+}
+
+/* ---------- v18.20 : prévision (curseur d'heure, maintenant -> +24 h) ---------- */
+function npfVentIsoHeure(ms) {
+    return new Date(ms).toISOString().slice(0, 13) + ':00:00Z';
+}
+
+/* Heure locale de l'iPad (hh:mm). */
+function npfVentHeureLocale(ms) {
+    const d = new Date(ms);
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+/* État d'une heure de prévision : grille téléchargée (liste 1.1.0), sinon heure du fichier 1.0.1 (jusqu'à +6 h). L'heure
+ * visée est TOUJOURS recalculée depuis maintenant (jamais une heure passée présentée comme actuelle). */
+function npfVentEtatPrevision(nowMs = Date.now()) {
+    const cible = npfVentHeureEnCours(nowMs) + npfVent.decalageH * 3600000;
+    const valide = npfVentIsoHeure(cible);
+    const cle = npfVent.niveau + '|' + valide;
+    const base = { prevision: true, cible, valide, cle };
+    let doc = null, heure = null, source = '';
+    const g = npfVent.grilles.get(cle);
+    if (g) { doc = g.doc; heure = g.heure; source = g.deMemoire ? 'iPad' : 'VPS'; }
+    else {
+        const leg = npfVent.docs[npfVent.niveau];
+        const h = leg && (leg.heures || []).find(x => Date.parse(x.valide) === cible);
+        if (h) { doc = leg; heure = h; source = '1.0.1'; }
+    }
+    if (!heure) return Object.assign(base, { doc: null, heure: null, raison: npfVent.grilleEnCours === cle ? 'chargement' : 'prevision' });
+    const reseau = new Date(heure.reseau || doc.reseau);
+    const ageReseauH = (nowMs - reseau.getTime()) / 3600000;
+    if (!Number.isFinite(ageReseauH) || ageReseauH > NPF_VENT_RESEAU_MAX_H) return Object.assign(base, { doc, heure: null, reseau, ageReseauH, raison: 'vieux', source });
+    return Object.assign(base, { doc, heure, reseau, ageReseauH, raison: '', source });
+}
+
+function npfVentTextePrevision(etat) {
+    const horsLigne = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (etat.heure) return etat.source === 'iPad' ? 'Prévision gardée dans l\'iPad' : '';
+    if (etat.raison === 'chargement') return 'Chargement de l\'heure choisie…';
+    if (etat.raison === 'vieux') return `Réseau AROME trop ancien (${Math.round(etat.ageReseauH)} h) : rien affiché`;
+    if (horsLigne) return 'Hors ligne : cette heure n\'a pas été téléchargée, rien affiché';
+    if (npfVent.prevAbsent[npfVent.niveau]) return 'Le serveur ne publie pas encore la prévision au-delà de +6 h : rien affiché';
+    return `Heure non disponible${npfVent.grilleErreur ? ' (' + npfVent.grilleErreur + ')' : ''} : rien affiché`;
+}
+
+function npfVentCurseurEtat(etat) {
+    const cible = etat.prevision ? etat.cible : npfVentHeureEnCours();
+    const n = npfVent.decalageH;
+    const libelle = (n === 0 ? 'Maintenant' : `+${n} h`) + ` · ${npfVentHhZ(new Date(cible))} (${npfVentHeureLocale(cible)} heure locale)`;
+    let etatTexte = '';
+    if (npfVent.gpsRapide) etatTexte = `Bloqué en vol (vitesse GPS > ${NPF_VENT_GPS_COUPURE_KT} kt)`;
+    else if (etat.prevision && etat.raison === 'chargement') etatTexte = 'Chargement…';
+    else if (etat.prevision && !etat.heure) etatTexte = 'Heure non disponible';
+    return { id: 'npf-vent-curseur', valeur: n, max: NPF_VENT_PREVISION_MAX_H, libelle, etat: etatTexte, bloque: npfVent.gpsRapide,
+        aria: 'Heure du vent affichée, de maintenant à +24 h' };
+}
+
+/* Curseur bougé : l'affichage suit tout de suite si l'heure est déjà là ; le téléchargement attend que le doigt lâche le
+ * curseur (événement « change »), ou 0,8 s sans mouvement. */
+function npfVentChoisirDecalage(n, lache) {
+    if (npfVent.gpsRapide) return;
+    n = Math.max(0, Math.min(NPF_VENT_PREVISION_MAX_H, Math.round(Number(n) || 0)));
+    if (n === npfVent.decalageH && !lache) return;
+    npfVent.decalageH = n;
+    npfVent.grilleErreur = '';
+    if (npfVent.curseurTimer) clearTimeout(npfVent.curseurTimer);
+    const etat = npfVentEtatNiveau();
+    npfVentMajLegende(etat);
+    npfVent.curseurTimer = setTimeout(() => {
+        npfVent.curseurTimer = null;
+        npfVentDessiner();
+        if (npfVent.decalageH > 0) npfVentChargerPrevision('curseur');
+    }, etat.heure ? 60 : (lache ? 0 : 800));
+}
+
+function npfVentOctetsZ(b64) {
+    const t = atob(b64);
+    const a = new Uint8Array(t.length);
+    for (let i = 0; i < t.length; i += 1) a[i] = t.charCodeAt(i);
+    if (typeof DecompressionStream !== 'function') return Promise.reject(new Error('décompression indisponible sur cet appareil'));
+    return new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer().then(b => new Uint8Array(b));
+}
+
+/* Télécharge (ou relit dans l'iPad) l'heure choisie, et seulement elle. */
+async function npfVentChargerPrevision(raison) {
+    if (npfVent.decalageH <= 0 || !npfVent.visible) return false;
+    const niveau = npfVent.niveau;
+    const valide = npfVentIsoHeure(npfVentHeureEnCours() + npfVent.decalageH * 3600000);
+    const cle = niveau + '|' + valide;
+    if (npfVent.grilleEnCours === cle) return false;
+    /* Heure déjà dans le fichier 1.0.1 du niveau (jusqu'à +6 h, même réseau, relu toutes les 10 min) : rien à télécharger. */
+    const leg = npfVent.docs[niveau];
+    if (leg && !npfVent.grilles.has(cle) && (leg.heures || []).some(h => h.valide === valide)) return true;
+    npfVent.grilleEnCours = cle;
+    npfVentMajLegende();
+    try {
+        if (!npfVent.grilles.has(cle)) await npfVentLireHeureMemoire(cle);
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return npfVent.grilles.has(cle);
+        let liste = npfVent.prev[niveau];
+        const age = npfVent.prevRecuA[niveau] ? Date.now() - npfVent.prevRecuA[niveau] : Infinity;
+        if (!liste || age > NPF_VENT_LISTE_AGE_MS || !liste.heures.some(h => h.valide === valide)) liste = await npfVentRequestListe(niveau);
+        if (!liste) return npfVent.grilles.has(cle);
+        const entree = liste.heures.find(h => h.valide === valide);
+        if (!entree) { npfVent.grilleErreur = 'pas encore publiée par le serveur'; return npfVent.grilles.has(cle); }
+        const g = npfVent.grilles.get(cle);
+        if (g && g.heure.reseau === entree.reseau) return true;
+        await npfVentRequestHeure(niveau, entree, liste);
+        npfMeteoNoterSucces(npfVent);
+        return true;
+    } catch (error) {
+        npfVent.failures += 1;
+        npfVent.lastResult = 'ERREUR';
+        npfVent.lastError = npfMeteoNoterEchec(npfVent, error);
+        npfVent.grilleErreur = npfVent.lastError;
+        /* Nouvel essai 30 s / 60 s / 2 min (src/420) : la grille du niveau puis l'heure choisie sont redemandées. */
+        npfMeteoPlanifierEssai(npfVent, () => npfVentRefresh('nouvel essai après échec', true));
+        return npfVent.grilles.has(cle);
+    } finally {
+        if (npfVent.grilleEnCours === cle) npfVent.grilleEnCours = '';
+        npfVentDessiner();
+    }
+}
+
+function npfVentFetch(url, cache) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), NPF_VENT_TIMEOUT_MS) : null;
+    return fetch(url, { method: 'GET', cache, credentials: 'omit', signal: controller ? controller.signal : undefined })
+        .finally(() => { if (timer) clearTimeout(timer); });
+}
+
+/* Liste des heures publiées (quelques Ko). HTTP 404 : VPS encore en 1.0.1 (pas une panne). */
+async function npfVentRequestListe(niveau) {
+    const response = await npfVentFetch(`${NPF_VENT_BASE_URL}vent-${encodeURIComponent(niveau)}-heures.json`, 'no-cache');
+    if (response.status === 404) { npfVent.prevAbsent[niveau] = true; npfVent.grilleErreur = ''; return null; }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    let doc;
+    try { doc = await response.json(); } catch (_) { throw new Error('réponse non JSON'); }
+    if (!doc || doc.version !== 1 || doc.type !== 'vent-heures' || doc.niveau !== niveau || !Array.isArray(doc.heures)) throw new Error('liste des heures non reconnue');
+    npfVent.prev[niveau] = doc;
+    npfVent.prevRecuA[niveau] = Date.now();
+    npfVent.prevAbsent[niveau] = false;
+    return doc;
+}
+
+/* Une heure d'un niveau (~33 Ko) : nom de fichier figé (heure + réseau), jamais réécrit par le VPS. */
+async function npfVentRequestHeure(niveau, entree, liste) {
+    if (!/^vent-[A-Za-z0-9]+-h-\d{10}-r\d{10}\.json$/.test(String(entree.fichier || ''))) throw new Error('nom de fichier non reconnu');
+    const response = await npfVentFetch(NPF_VENT_BASE_URL + entree.fichier, 'default');
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    let a;
+    try { a = await response.json(); } catch (_) { throw new Error('réponse non JSON'); }
+    if (!a || a.type !== 'vent-heure' || a.niveau !== niveau || a.valide !== entree.valide || !a.grille) throw new Error('fichier d\'heure non reconnu');
+    const n = a.grille.nj * a.grille.ni;
+    const [d, f] = await Promise.all([npfVentOctetsZ(a.d), npfVentOctetsZ(a.f)]);
+    if (d.length !== n || f.length !== n) throw new Error('grille incomplète');
+    const g = npfVentGrille(niveau, a, liste.niveauArome, d, f, false);
+    npfVentGarderGrille(g);
+    npfVentEnregistrerHeure(g);
+    npfVent.prevChargements += 1;
+    npfVent.prevOctets += Number(entree.octets) || 0;
+    npfVent.injoignable = false;
+    npfVent.lastResult = 'OK';
+    npfVent.lastError = '';
+    return g;
+}
+
+function npfVentGrille(niveau, a, niveauArome, d, f, deMemoire) {
+    const doc = { niveau, reseau: a.reseau, grille: a.grille, niveauArome: niveauArome || '', heures: [] };
+    const heure = { valide: a.valide, reseau: a.reseau, echeance: a.echeance, forceMaxKt: a.forceMaxKt,
+        octets: { cle: niveau + '|' + a.reseau + '|' + a.valide, d, f } };
+    return { cle: niveau + '|' + a.valide, niveau, valide: a.valide, doc, heure, recuA: Date.now(), deMemoire };
+}
+
+/* Mémoire : heures passées retirées, 30 heures au plus. */
+function npfVentGarderGrille(g) {
+    const limite = npfVentHeureEnCours() - 3600000;
+    npfVent.grilles.forEach((x, k) => { if (Date.parse(x.valide) < limite) npfVent.grilles.delete(k); });
+    npfVent.grilles.set(g.cle, g);
+    while (npfVent.grilles.size > NPF_VENT_GRILLES_MAX) {
+        let vieux = null;
+        npfVent.grilles.forEach((x, k) => { if (!vieux || x.recuA < npfVent.grilles.get(vieux).recuA) vieux = k; });
+        npfVent.grilles.delete(vieux);
+    }
+}
+
+function npfVentHeuresDb() {
+    return new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB absent')); return; }
+        const req = indexedDB.open(NPF_VENT_HEURES_DB, 1);
+        req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('heures')) req.result.createObjectStore('heures', { keyPath: 'cle' }); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+/* Copie dans l'iPad (hors ligne) ; les heures passées sont effacées au passage. */
+async function npfVentEnregistrerHeure(g) {
+    try {
+        const db = await npfVentHeuresDb();
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction('heures', 'readwrite');
+            const st = tx.objectStore('heures');
+            st.put({ cle: g.cle, niveau: g.niveau, valide: g.valide, reseau: g.heure.reseau, recuA: new Date().toISOString(),
+                grille: g.doc.grille, niveauArome: g.doc.niveauArome, echeance: g.heure.echeance, forceMaxKt: g.heure.forceMaxKt,
+                d: g.heure.octets.d, f: g.heure.octets.f });
+            const limite = npfVentHeureEnCours() - 2 * 3600000;
+            st.openCursor().onsuccess = ev => {
+                const c = ev.target.result;
+                if (!c) return;
+                if (Date.parse(c.value.valide) < limite) c.delete();
+                c.continue();
+            };
+            tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+    } catch (_) {}
+}
+
+async function npfVentLireHeureMemoire(cle) {
+    try {
+        const db = await npfVentHeuresDb();
+        const rec = await new Promise((resolve, reject) => {
+            const req = db.transaction('heures', 'readonly').objectStore('heures').get(cle);
+            req.onsuccess = () => resolve(req.result || null); req.onerror = () => reject(req.error);
+        });
+        db.close();
+        if (rec && rec.grille && rec.d && rec.f && !npfVent.grilles.has(cle)) {
+            npfVentGarderGrille(npfVentGrille(rec.niveau, { valide: rec.valide, reseau: rec.reseau, echeance: rec.echeance, forceMaxKt: rec.forceMaxKt, grille: rec.grille },
+                rec.niveauArome, new Uint8Array(rec.d), new Uint8Array(rec.f), true));
+            return true;
+        }
+    } catch (_) {}
+    return false;
+}
+
+/* ---------- v18.20 : garde GPS (AU SOL SEULEMENT) ---------- */
+function npfVentGpsKt() {
+    let p = null;
+    try { p = typeof lastPosition !== 'undefined' ? lastPosition : null; } catch (_) { p = null; }
+    if (!p || !Number.isFinite(Number(p.timestamp)) || Date.now() - Number(p.timestamp) > NPF_VENT_GPS_FRAIS_MS) return null;
+    if (Number.isFinite(Number(p.speedKt)) && p.speedKt !== null) return Number(p.speedKt);
+    if (Number.isFinite(Number(p.speedMps)) && p.speedMps !== null) return Number(p.speedMps) * 1.9438444924406;
+    return null;
+}
+
+/* Toutes les secondes : > 50 kt maintenu 5 s -> animation coupée, curseur remis à maintenant, barbules de l'heure en cours. */
+function npfVentSurveillerGps() {
+    const kt = npfVentGpsKt();
+    npfVent.gpsKt = kt;
+    const now = Date.now();
+    if (kt !== null && kt > NPF_VENT_GPS_COUPURE_KT) {
+        if (!npfVent.gpsDepuis) npfVent.gpsDepuis = now;
+        if (!npfVent.gpsRapide && now - npfVent.gpsDepuis >= NPF_VENT_GPS_COUPURE_MS) {
+            npfVent.gpsRapide = true;
+            const anime = typeof npfVentAnimActive === 'function' && npfVentAnimActive();
+            const coupe = anime || npfVent.decalageH !== 0;
+            if (coupe) {
+                npfVent.gpsCoupures += 1;
+                npfVent.gpsCoupureA = new Date();
+                npfVent.gpsCoupureKt = Math.round(kt);
+                npfVent.gpsMessageJusqua = now + NPF_VENT_GPS_MESSAGE_MS;
+                setTimeout(() => npfVentMajLegende(), NPF_VENT_GPS_MESSAGE_MS + 100);
+            }
+            npfVent.decalageH = 0;
+            if (npfVent.curseurTimer) { clearTimeout(npfVent.curseurTimer); npfVent.curseurTimer = null; }
+            if (anime) npfVentAnimArreter('vitesse GPS > ' + NPF_VENT_GPS_COUPURE_KT + ' kt');
+            else if (coupe) npfVentDessiner();
+            npfVentMajLegende();
+        }
+        return;
+    }
+    npfVent.gpsDepuis = 0;
+    if (npfVent.gpsRapide && (kt === null || kt < NPF_VENT_GPS_DEBLOCAGE_KT)) { npfVent.gpsRapide = false; npfVentMajLegende(); }
 }
 
 /* ---------- Bouton VENT + sélecteur de niveau (panneau « Calques aéronautiques ») ---------- */
@@ -72408,7 +72744,12 @@ function npfVentClasseNiveau(id) {
 function npfVentToggle() {
     npfVent.visible = !npfVent.visible;
     if (npfVent.visible) { npfVentChargerMemoire(npfVent.niveau).finally(() => npfVentDessiner()); npfVentRefresh('allumage'); }
-    else { npfMeteoAnnulerEssai(npfVent); npfVentDessiner(); }
+    else {
+        npfMeteoAnnulerEssai(npfVent);
+        npfVent.decalageH = 0;   // v18.20 : rallumé sur l'heure en cours, animation éteinte
+        if (typeof npfVentAnimArreter === 'function') npfVentAnimArreter('calque éteint');
+        npfVentDessiner();
+    }
     npfVentMajBouton();
 }
 
@@ -72419,7 +72760,7 @@ function npfVentChoisirNiveau(id) {
     /* Choisir un niveau allume le calque. */
     npfVent.visible = true;
     npfVent.lastRequestAt = 0;
-    npfVentChargerMemoire(id).finally(() => npfVentDessiner());
+    npfVentChargerMemoire(id).finally(() => { npfVentDessiner(); if (npfVent.decalageH > 0) npfVentChargerPrevision('niveau ' + id); });
     npfVentRefresh('niveau ' + id);
     npfVentMajBouton();
 }
@@ -72479,7 +72820,10 @@ function npfVentRefresh(reason, force) {
             /* v18.18 : après un échec, nouvel essai 30 s / 60 s / 2 min (src/420). */
             if (r[0]) npfMeteoNoterSucces(npfVent); else npfMeteoPlanifierEssai(npfVent, () => npfVentRefresh('nouvel essai après échec', true));
             return r[0];
-        }).finally(() => { npfVent.inFlight = null; npfVentDessiner(); });
+        }).finally(() => {
+            npfVent.inFlight = null; npfVentDessiner();
+            if (npfVent.decalageH > 0) npfVentChargerPrevision(reason);   // v18.20 : heure de prévision affichée revue aussi
+        });
     npfVentMajBouton();
     return npfVent.inFlight;
 }
@@ -72545,6 +72889,16 @@ function installNpfVent() {
         setTimeout(() => { if (!npfVent.moving && npfVent.visible) npfVentDessiner(); }, 120);
     });
     map.on('resize', () => { if (npfVent.visible && !npfVent.moving) npfVentDessiner(); });
+    /* v18.20 : curseur d'heure (détail du bloc Vent, src/420) et garde GPS (au sol seulement). */
+    document.addEventListener('input', event => {
+        const c = event.target;
+        if (c && c.id === 'npf-vent-curseur') npfVentChoisirDecalage(c.value);
+    });
+    document.addEventListener('change', event => {
+        const c = event.target;
+        if (c && c.id === 'npf-vent-curseur') npfVentChoisirDecalage(c.value, true);   // doigt levé : téléchargement
+    });
+    setInterval(() => { try { npfVentSurveillerGps(); } catch (_) {} }, 1000);
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) return;
         if (npfVent.visible) { npfVentDessiner(); npfVentRefresh('retour au premier plan'); }
@@ -72558,7 +72912,7 @@ function installNpfVent() {
     let derniereHeure = npfVentHeureEnCours();
     setInterval(() => {
         const h = npfVentHeureEnCours();
-        if (h !== derniereHeure) { derniereHeure = h; if (npfVent.visible) npfVentDessiner(); }
+        if (h !== derniereHeure) { derniereHeure = h; if (npfVent.visible) { npfVentDessiner(); if (npfVent.decalageH > 0) npfVentChargerPrevision('heure suivante'); } }
         else if (npfVent.visible) { npfVentMajLegende(); npfVentMajBouton(); }
     }, 60000);
     return true;
@@ -72620,10 +72974,19 @@ function getNpfVentDiagLine() {
     const reseaux = npfVentReseauxNiveaux().map(r => r.niveau + ' ' + (r.reseau
         ? npfVentHhZ(new Date(r.reseau)) + ' (' + Math.round(r.ageH) + ' h, ' + (r.aJour ? 'à jour' : 'VIEUX') + (r.source === 'iPad' ? ', iPad' : '') + ')'
         : '—')).join(' · ');
-    return 'VENT (v18.18) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
+    const A = typeof npfVentAnim !== 'undefined' ? npfVentAnim : null;
+    return 'VENT (v18.20) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
         + (doc ? ' (' + doc.niveauArome + ')' : '')
         + ' | réseau ' + (etat.reseau ? npfVentHhZ(etat.reseau) + ' (' + Math.round(etat.ageReseauH) + ' h)' : '—')
         + ' | heure affichée ' + (etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : 'aucune' + (etat.raison ? ' (' + etat.raison + ')' : ''))
+        + (npfVent.decalageH > 0 ? ' (prévision +' + npfVent.decalageH + ' h' + (etat.source ? ', ' + etat.source : '') + ')' : ' (heure en cours)')
+        + ' | animation ' + (A && A.actif ? 'oui (' + A.n + ' particules, ' + (A.fps ? Math.round(A.fps) + ' i/s' : 'i/s en mesure') + ', image ' + A.imageMs.toFixed(1) + ' ms'
+            + (A.reductions ? ', réduite ' + A.reductions + ' fois' : '') + ')' : 'non' + (A && A.arretRaison ? ' (arrêtée : ' + A.arretRaison + ')' : ''))
+        + ' | coupure GPS ' + (npfVent.gpsCoupureA ? npfMeteoHhMmSs(npfVent.gpsCoupureA) + ' (' + npfVent.gpsCoupureKt + ' kt, ' + npfVent.gpsCoupures + ' fois)' : 'aucune')
+        + (npfVent.gpsRapide ? ' (COMMANDES BLOQUÉES, vitesse > ' + NPF_VENT_GPS_COUPURE_KT + ' kt)' : '')
+        + ' | prévision : ' + (npfVent.prevAbsent[npfVent.niveau] ? 'non publiée par le VPS (1.0.1)' : (npfVent.prev[npfVent.niveau] ? npfVent.prev[npfVent.niveau].heures.length + ' h publiées' : 'liste non lue'))
+        + ', ' + npfVent.prevChargements + ' heure(s) téléchargée(s) (' + Math.round(npfVent.prevOctets / 1024) + ' Ko), ' + npfVent.grilles.size + ' en mémoire'
+        + (npfVent.grilleErreur ? ' (dernier : ' + npfVent.grilleErreur + ')' : '')
         + (npfVent.deMemoire[npfVent.niveau] ? ' | grille gardée dans l\'iPad' : '')
         + ' | barbules ' + npfVent.barbules + ' (1 sur ' + npfVent.pas + ') | dessin ' + npfVent.drawMs + ' ms'
         + ' | téléchargements ' + npfVent.downloads + ' (inchangés ' + npfVent.notModified + ') | échecs ' + npfVent.failures
@@ -72646,6 +73009,11 @@ function getNpfVentEtat() {
         reseauxNiveaux: npfVentReseauxNiveaux(), reseauxRecusA: npfVent.reseauxRecusA ? npfVent.reseauxRecusA.toISOString() : null,
         reseauxErreur: npfVent.reseauxErreur,
         injoignable: npfVent.injoignable, echecsSuite: npfVent.echecsSuite, essaiPrevu: !!npfVent.essaiTimer, essais: npfVent.essais,
+        decalageH: npfVent.decalageH, prevision: !!etat.prevision, source: etat.source || '', grilles: npfVent.grilles.size,
+        prevChargements: npfVent.prevChargements, prevOctets: npfVent.prevOctets, prevAbsent: !!npfVent.prevAbsent[npfVent.niveau],
+        grilleErreur: npfVent.grilleErreur, gpsRapide: npfVent.gpsRapide, gpsKt: npfVent.gpsKt, gpsCoupures: npfVent.gpsCoupures,
+        gpsCoupureA: npfVent.gpsCoupureA ? npfVent.gpsCoupureA.toISOString() : null,
+        anim: typeof getNpfVentAnimEtat === 'function' ? getNpfVentAnimEtat() : null,
         dernierEchec: npfVent.dernierEchecA ? npfVent.dernierEchecA.toISOString() : null, dernierEchecRaison: npfVent.dernierEchecRaison,
         diag: getNpfVentDiagLine()
     };
@@ -72668,6 +73036,10 @@ function getNpfVentEtat() {
  *    injoignable » (bouton et bloc) ; le serveur répond sans donnée valable = « Pas de donnée » ; plus aucun message en
  *    anglais (Safari : « Load failed ») ; nouvel essai automatique 30 s, puis 60 s, puis 2 min après des échecs de suite
  *    (ensuite le rythme normal du calque : jamais de boucle) ; heure et raison du dernier échec dans le DIAG.
+ *
+ * v18.20 — bloc Vent : bouton ▶ / ❚❚ de l'animation du vent (src/440), comme celui du radar ; heure de prévision en violet
+ * (« 15Z +3 h ») ; détail du Vent : CURSEUR d'heure (maintenant -> +24 h) dans une partie de la carte de détail qui n'est
+ * jamais reconstruite (le curseur reste sous le doigt pendant les mises à jour).
  */
 const NPF_METEO_ESSAIS_S = [30, 60, 120];      // nouvel essai après 1, 2, 3 échecs de suite (puis rythme normal du calque)
 const NPF_METEO_MARGE_PX = 8;                  // écart minimal avec les boutons voisins
@@ -72775,6 +73147,7 @@ function npfMeteoBarreEnsure() {
                 <span class="npf-meteo-bloc-heure" id="npf-${c}-heure">--:--Z</span>
                 ${c === 'foudre' ? '<span class="npf-meteo-bloc-compte" id="npf-foudre-nombre"></span>' : ''}
                 ${c === 'radar' ? '<button type="button" id="npf-radar-lecture" class="npf-radar-lecture" aria-label="Lecture de l\'animation">▶</button>' : ''}
+                ${c === 'vent' ? '<button type="button" id="npf-vent-anim" class="npf-radar-lecture npf-vent-anim" aria-label="Animation du vent">▶</button>' : ''}
             </div>
             <div class="npf-meteo-bloc-echelle"></div>
             <div class="npf-meteo-bloc-message" id="npf-${c}-message"></div>
@@ -72825,12 +73198,19 @@ function npfMeteoBarreMaj() {
         h.classList.toggle('npf-meteo-ok', e.etatHeure === 'ok');
         h.classList.toggle('npf-meteo-vieux', e.etatHeure === 'vieux');
         h.classList.toggle('npf-meteo-anime', e.etatHeure === 'anime');
+        h.classList.toggle('npf-meteo-prevision', e.etatHeure === 'prevision');   // v18.20
         if (c === 'foudre') npfMeteoTexte(bloc.querySelector('#npf-foudre-nombre'), e.compte || '');
         if (c === 'radar') {
             const lecture = bloc.querySelector('#npf-radar-lecture');
             npfMeteoTexte(lecture, e.lecture ? '❚❚' : '▶');
             lecture.disabled = !e.lecturePossible;
             lecture.setAttribute('aria-label', e.lecture ? "Pause de l'animation" : "Lecture de l'animation");
+        }
+        if (c === 'vent') {   // v18.20 : animation du vent
+            const anim = bloc.querySelector('#npf-vent-anim');
+            npfMeteoTexte(anim, e.lecture ? '❚❚' : '▶');
+            anim.disabled = !e.lecturePossible;
+            anim.setAttribute('aria-label', e.lecture ? 'Arrêter l\'animation du vent' : 'Animer le vent (au sol)');
         }
         const echelle = bloc.querySelector('.npf-meteo-bloc-echelle');
         const cle = (e.echelle || []).map(x => x.couleur).join('|');
@@ -72917,9 +73297,38 @@ function npfMeteoDetailRemplir(e) {
         <div class="npf-meteo-detail-titre">${npfMeteoEchapper(d.titre || e.nom)}</div>
         <div class="npf-meteo-detail-echelle">${echelle}<span class="npf-meteo-detail-unite">${npfMeteoEchapper(d.unite || '')}</span></div>
         ${(d.lignes || []).map(l => `<div class="npf-meteo-detail-ligne${l.classe ? ' npf-meteo-' + l.classe : ''}">${npfMeteoEchapper(l.texte)}</div>`).join('')}
-        ${d.message ? `<div class="npf-meteo-detail-message${e.injoignable ? ' npf-meteo-message-erreur' : ''}">${npfMeteoEchapper(d.message)}</div>` : ''}
-        <div class="npf-meteo-detail-source">Source : ${npfMeteoEchapper(d.source || '')}</div>`;
-    if (detail.dataset.html !== html) { detail.dataset.html = html; detail.innerHTML = html; }
+        ${d.message ? `<div class="npf-meteo-detail-message${e.injoignable ? ' npf-meteo-message-erreur' : ''}">${npfMeteoEchapper(d.message)}</div>` : ''}`;
+    const source = `<div class="npf-meteo-detail-source">Source : ${npfMeteoEchapper(d.source || '')}</div>`;
+    /* v18.20 : trois parties ; celle du milieu (curseur) n'est jamais reconstruite. */
+    let haut = detail.querySelector('.npf-meteo-detail-haut');
+    if (!haut) {
+        detail.innerHTML = '<div class="npf-meteo-detail-haut"></div><div class="npf-meteo-detail-controle" hidden></div><div class="npf-meteo-detail-bas"></div>';
+        haut = detail.querySelector('.npf-meteo-detail-haut');
+    }
+    if (haut.dataset.html !== html) { haut.dataset.html = html; haut.innerHTML = html; }
+    const bas = detail.querySelector('.npf-meteo-detail-bas');
+    if (bas.dataset.html !== source) { bas.dataset.html = source; bas.innerHTML = source; }
+    npfMeteoDetailControle(detail.querySelector('.npf-meteo-detail-controle'), d.curseur);
+}
+
+/* v18.20 : curseur d'heure (vent). Créé une fois ; valeur remise seulement si elle diffère (jamais sous le doigt). */
+function npfMeteoDetailControle(el, c) {
+    if (!el) return;
+    if (!c) { if (!el.hidden) { el.hidden = true; el.innerHTML = ''; } return; }
+    let input = el.querySelector('input');
+    if (!input || input.id !== c.id) {
+        el.innerHTML = `<div class="npf-meteo-curseur-libelle"></div>
+            <input type="range" class="npf-meteo-curseur" id="${npfMeteoEchapper(c.id)}" min="0" max="${Number(c.max) || 0}" step="1" value="${Number(c.valeur) || 0}" aria-label="${npfMeteoEchapper(c.aria || '')}">
+            <div class="npf-meteo-curseur-bornes"><span>Maintenant</span><span>+${Number(c.max) || 0} h</span></div>
+            <div class="npf-meteo-curseur-etat"></div>`;
+        input = el.querySelector('input');
+    }
+    if (el.hidden) el.hidden = false;
+    if (Number(input.value) !== Number(c.valeur)) input.value = String(c.valeur);
+    if (input.disabled !== !!c.bloque) input.disabled = !!c.bloque;
+    npfMeteoTexte(el.querySelector('.npf-meteo-curseur-libelle'), c.libelle || '');
+    npfMeteoTexte(el.querySelector('.npf-meteo-curseur-etat'), c.etat || '');
+    el.classList.toggle('npf-meteo-curseur-bloque', !!c.bloque);
 }
 
 function npfMeteoDetailPlacer() {
@@ -72980,6 +73389,11 @@ function installNpfMeteoBarre() {
             if (typeof npfRadarTogglePlay === 'function') npfRadarTogglePlay();
             return;
         }
+        if (cible.closest('#npf-vent-anim')) {   // v18.20
+            event.preventDefault(); event.stopPropagation();
+            if (typeof npfVentAnimToggle === 'function') npfVentAnimToggle();
+            return;
+        }
         const bloc = cible.closest('#npf-meteo-barre .npf-meteo-bloc');
         if (bloc) {
             event.preventDefault();
@@ -73035,7 +73449,7 @@ function getNpfMeteoBarreEtat() {
     if (barre) barre.querySelectorAll('.npf-meteo-bloc').forEach(b => {
         if (b.hidden) return;
         const h = b.querySelector('.npf-meteo-bloc-heure');
-        const lecture = b.querySelector('#npf-radar-lecture');
+        const lecture = b.querySelector('#npf-radar-lecture') || b.querySelector('#npf-vent-anim');
         blocs[b.dataset.calque] = {
             nom: b.querySelector('.npf-meteo-bloc-nom').textContent, heure: h.textContent, couleurHeure: getComputedStyle(h).color,
             compte: (b.querySelector('#npf-foudre-nombre') || {}).textContent || '', message: b.querySelector('.npf-meteo-bloc-message').textContent,
@@ -73046,7 +73460,8 @@ function getNpfMeteoBarreEtat() {
         visible: !!barre && !barre.hidden, blocs, rect: rect(barre), place: npfMeteoBarre.place, placements: npfMeteoBarre.placements,
         majs: npfMeteoBarre.majs, majsReportees: npfMeteoBarre.majsReportees,
         ouvert: npfMeteoBarre.ouvert, detail: detail && !detail.hidden ? { calque: detail.dataset.calque, texte: detail.textContent.replace(/\s+/g, ' ').trim(), rect: rect(detail),
-            cases: detail.querySelectorAll('.npf-meteo-detail-case').length } : null
+            cases: detail.querySelectorAll('.npf-meteo-detail-case').length,
+            curseur: (c => c ? { valeur: Number(c.value), max: Number(c.max), desactive: c.disabled, rect: rect(c) } : null)(detail.querySelector('.npf-meteo-detail-controle:not([hidden]) input')) } : null
     };
 }
 /*
@@ -73069,13 +73484,17 @@ function getNpfMeteoBarreEtat() {
  *  - Hors ligne : dernier fichier gardé dans l'iPad (IndexedDB NpfNuagesDB), affiché seulement s'il contient l'heure en
  *    cours (jamais une heure périmée) ; « Serveur météo injoignable » si le VPS ne répond pas ; ligne DIAG « NUAGES ».
  * Le service worker laisse déjà passer le VPS en direct (isNpfMapServerRequest) : rien n'est copié dans ses caches.
+ *
+ * v18.20 — « Plafond » devient « Plafond estimé » (bouton, bloc, détail), avec dans le détail « calculé à partir du modèle
+ * AROME, pas une observation » ; plafond pas encore calculé par le VPS (fichier ou heure absents, service nuages 1.1.1) :
+ * « Plafond en cours de calcul, réessaie dans quelques minutes » au lieu de « Pas de donnée ».
  */
 const NPF_NUAGES_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-nuages/';
 const NPF_NUAGES_CHOIX = [
     { id: 'bas', bouton: 'Bas', nom: 'Nuages bas', type: 'couverture', titre: 'Nuages bas (nébulosité basse AROME)' },
     { id: 'moyens', bouton: 'Moyens', nom: 'Nuages moyens', type: 'couverture', titre: 'Nuages moyens (nébulosité moyenne AROME)' },
     { id: 'hauts', bouton: 'Hauts', nom: 'Nuages hauts', type: 'couverture', titre: 'Nuages hauts (nébulosité haute AROME)' },
-    { id: 'plafond', bouton: 'Plafond', nom: 'Plafond', type: 'plafond', titre: 'Plafond calculé AROME (base de la couche ≥ 5/8)' },
+    { id: 'plafond', bouton: 'Plafond estimé', nom: 'Plafond estimé', type: 'plafond', titre: 'Plafond estimé AROME (base de la couche ≥ 5/8)' },
     { id: 'satellite', bouton: 'Satellite', nom: 'Satellite', type: 'satellite', titre: 'Nuages réels du satellite MTG (EUMETSAT)' }
 ];
 const NPF_NUAGES_REFRESH_AROME_MS = 10 * 60 * 1000;
@@ -73315,6 +73734,10 @@ function npfNuagesBlocEtat(etat = npfNuagesEtatChoix()) {
     let message = '', messageClasse = '';
     if (npfNuages.injoignable) { message = 'Serveur météo injoignable'; messageClasse = 'erreur'; }
     else if (!etat.heure) { message = !etat.doc && npfNuages.inFlight ? 'Chargement…' : 'Pas de donnée'; messageClasse = !etat.doc && npfNuages.inFlight ? '' : 'erreur'; }
+    /* v18.20 : plafond pas encore calculé (fichier absent ou sans l'heure en cours) : ce n'est pas une panne. */
+    const plafondEnCalcul = info.type === 'plafond' && !npfNuages.injoignable && !etat.heure
+        && (etat.doc ? etat.raison === 'heure' : !npfNuages.inFlight && /404/.test(npfNuages.lastError || ''));
+    if (plafondEnCalcul) { message = 'En cours de calcul'; messageClasse = ''; }
     let heure = sat ? '--:--Z' : '--Z';
     if (etat.heure) heure = sat ? npfNuagesHhZ(new Date(etat.heure.valide), true) : npfNuagesHhZ(new Date(etat.heure.valide));
     const echelle = info.type === 'couverture' ? NPF_NUAGES_ECHELLE_COUV
@@ -73329,7 +73752,10 @@ function npfNuagesBlocEtat(etat = npfNuagesEtatChoix()) {
         const r = etat.reseau;
         lignes.push({ texte: `Valable ${etat.heure ? heure : '--Z'} · réseau AROME ${r ? npfNuagesHhZ(r) + (r.getUTCDate() !== new Date().getUTCDate() ? ' (le ' + String(r.getUTCDate()).padStart(2, '0') + ')' : '') + ' (' + Math.round(etat.ageReseauH) + ' h)' : '--Z'}`, classe: r ? (etat.ageReseauH <= NPF_NUAGES_RESEAU_FRAIS_H ? 'ok' : 'vieux') : '' });
         lignes.push({ texte: etat.doc && etat.doc.parametre ? etat.doc.parametre : info.titre });
-        if (info.type === 'plafond') lignes.push({ texte: 'Couleur : hauteur de la base en ft au-dessus du sol (rouge = plafond bas) ; rien = pas de couche ≥ 5/8 sous 3000 m (~9800 ft)' });
+        if (info.type === 'plafond') {
+            lignes.push({ texte: 'Plafond estimé : calculé à partir du modèle AROME, pas une observation', classe: 'avertissement' });
+            lignes.push({ texte: 'Couleur : hauteur de la base en ft au-dessus du sol (rouge = plafond bas) ; rien = pas de couche ≥ 5/8 sous 3000 m (~9800 ft)' });
+        }
         else lignes.push({ texte: 'Voile plus opaque quand le ciel est plus couvert (%)' });
     }
     let texte = '';
@@ -73339,6 +73765,7 @@ function npfNuagesBlocEtat(etat = npfNuagesEtatChoix()) {
     else if (etat.raison === 'heure') texte = 'Pas de prévision AROME pour l\'heure en cours : rien affiché';
     else if (npfNuages.deMemoire[info.id]) texte = 'Hors ligne : dernière donnée gardée dans l\'iPad';
     else if (npfNuages.lastResult === 'ERREUR') texte = `Dernière donnée gardée (${npfNuages.lastError})`;
+    if (plafondEnCalcul) texte = 'Plafond en cours de calcul, réessaie dans quelques minutes';
     return {
         visible: npfNuages.visible, nom: info.nom, heure, etatHeure: etat.heure && etat.aJour ? 'ok' : 'vieux',
         echelle, message, messageClasse, injoignable: npfNuages.injoignable,
@@ -73559,5 +73986,273 @@ function getNpfNuagesEtat() {
         downloads: npfNuages.downloads, notModified: npfNuages.notModified, octets: npfNuages.octets, failures: npfNuages.failures,
         lastError: npfNuages.lastError, injoignable: npfNuages.injoignable, echecsSuite: npfNuages.echecsSuite, essaiPrevu: !!npfNuages.essaiTimer,
         essais: npfNuages.essais, dernierEchecRaison: npfNuages.dernierEchecRaison, diag: getNpfNuagesDiagLine()
+    };
+}
+/*
+ * v18.20 — ANIMATION DU VENT (particules façon Windy), pour l'usage AU SOL. Demande de Bastien (06/12/2026) :
+ *  - bouton ▶ / ❚❚ dans le bloc Vent de la barre météo (src/420) ; animation ÉTEINTE au lancement ;
+ *  - particules fines qui avancent dans le sens du vent, MÊMES couleurs que les barbules (palette NPF_VENT_CLASSES), sur LE
+ *    canvas du vent (src/410 : un seul canvas) ; pendant l'animation elles REMPLACENT les barbules ; ❚❚ : barbules de retour ;
+ *  - marche avec le curseur d'heure (heure en cours ou prévision) : le champ suit l'heure affichée ;
+ *  - pause pendant les gestes (aucun calcul ni dessin), reprise à la fin du geste ; ARRÊT quand l'app passe en arrière-plan,
+ *    quand le calque est éteint, et par la garde GPS (> 50 kt maintenu : src/410) : jamais de reprise automatique ;
+ *  - nombre de particules adapté à l'écran (une pour 450 px², 2500 au plus : iPad 9), RÉDUIT tout seul si les images par
+ *    seconde baissent (< 40 i/s : -25 %, 300 au moins), remonté si elles sont bonnes ; canvas à 1 pixel par point (pas de
+ *    Retina pour l'animation : 4 fois moins de pixels à estomper à chaque image) et de la taille de l'écran seulement (pas de
+ *    marge : l'animation est en pause pendant les gestes) ; vitesse des particules réglée sur le temps écoulé (même vitesse
+ *    à l'écran quel que soit le nombre d'images par seconde).
+ * Champ du vent préparé UNE fois par heure affichée et par position de la carte (après chaque geste) : grille de l'écran au
+ * pas de 6 px, interpolation bilinéaire des composantes du vent AROME (pas de 0,1°).
+ */
+const NPF_VENT_ANIM_CELLULE_PX = 6;
+const NPF_VENT_ANIM_PX_PAR_KT = 0.05;       // déplacement par image et par nœud (20 kt ≈ 1 px par image, ~60 px/s)
+const NPF_VENT_ANIM_PAS_MAX_PX = 3.5;
+const NPF_VENT_ANIM_DENSITE_PX2 = 450;      // une particule pour 450 px² d'écran
+const NPF_VENT_ANIM_MAX = 2500;
+const NPF_VENT_ANIM_MIN = 300;
+const NPF_VENT_ANIM_FPS_BAS = 40;
+const NPF_VENT_ANIM_FPS_HAUT = 56;
+const NPF_VENT_ANIM_MESURE_MS = 2000;
+const NPF_VENT_ANIM_ESTOMPE = 0.9;          // traînée : chaque image garde 90 % de la précédente
+const NPF_VENT_ANIM_VIE_MIN = 40;
+const NPF_VENT_ANIM_VIE_MAX = 110;
+
+const npfVentAnim = {
+    actif: false,
+    raf: 0,
+    canvas: null,
+    ctx: null,
+    zone: null,             // partie visible du canvas { x0, y0, x1, y1 }
+    champ: null,            // { cols, rows, vx, vy, cls }
+    champMs: 0,
+    n: 0,                   // particules animées
+    cible: 0,               // nombre voulu pour cet écran
+    x: null, y: null, px: null, py: null, age: null, vie: null, k: null,
+    tPrec: 0,
+    fps: 0,
+    fpsMin: 0,
+    fpsT0: 0,
+    frames: 0,
+    images: 0,
+    imageMs: 0,
+    reductions: 0,
+    augmentations: 0,
+    demarrages: 0,
+    preparations: 0,
+    arretRaison: '',
+    installed: false
+};
+
+function npfVentAnimActive() {
+    return npfVentAnim.actif;
+}
+
+function npfVentAnimAllouer() {
+    const A = npfVentAnim;
+    if (A.x) return;
+    A.x = new Float32Array(NPF_VENT_ANIM_MAX); A.y = new Float32Array(NPF_VENT_ANIM_MAX);
+    A.px = new Float32Array(NPF_VENT_ANIM_MAX); A.py = new Float32Array(NPF_VENT_ANIM_MAX);
+    A.age = new Uint16Array(NPF_VENT_ANIM_MAX); A.vie = new Uint16Array(NPF_VENT_ANIM_MAX);
+    A.k = new Uint8Array(NPF_VENT_ANIM_MAX);
+}
+
+function npfVentAnimNaitre(i, jeune) {
+    const A = npfVentAnim, z = A.zone;
+    A.x[i] = z.x0 + Math.random() * (z.x1 - z.x0);
+    A.y[i] = z.y0 + Math.random() * (z.y1 - z.y0);
+    A.vie[i] = NPF_VENT_ANIM_VIE_MIN + Math.floor(Math.random() * (NPF_VENT_ANIM_VIE_MAX - NPF_VENT_ANIM_VIE_MIN));
+    A.age[i] = jeune ? 0 : Math.floor(Math.random() * A.vie[i]);   // au départ : âges mélangés (pas de vague)
+    A.k[i] = 255;
+}
+
+/* Composantes du vent (nœuds, vers où il souffle) par point de la grille AROME : une fois par heure décodée. */
+function npfVentAnimComposantes(dec, n) {
+    if (dec.u && dec.u.length === n) return dec;
+    const u = new Float32Array(n), v = new Float32Array(n);
+    for (let k = 0; k < n; k += 1) {
+        const f = dec.f[k], d = dec.d[k];
+        if (f === 255 || d === 255) { u[k] = NaN; v[k] = NaN; continue; }
+        const a = d * 2 * Math.PI / 180;          // d'où vient le vent
+        u[k] = -f * Math.sin(a);                  // vers l'est
+        v[k] = -f * Math.cos(a);                  // vers le nord
+    }
+    dec.u = u; dec.v = v;
+    return dec;
+}
+
+/* Champ de l'écran (pas de 6 px) : Mercator, x ne dépend que de la longitude et y que de la latitude. */
+function npfVentAnimChamp(etat, taille, mx, my, W, H) {
+    const g = etat.doc.grille;
+    const dec = npfVentAnimComposantes(npfVentDecoder(etat.doc, etat.heure), g.nj * g.ni);
+    const C = NPF_VENT_ANIM_CELLULE_PX;
+    const cols = Math.ceil(W / C) + 1, rows = Math.ceil(H / C) + 1;
+    const fi = new Float32Array(cols), fj = new Float32Array(rows);
+    for (let c = 0; c < cols; c += 1) fi[c] = (map.containerPointToLatLng([c * C - mx, taille.y / 2]).lng - g.ouest) / g.pas;
+    for (let r = 0; r < rows; r += 1) fj[r] = (g.nord - map.containerPointToLatLng([taille.x / 2, r * C - my]).lat) / g.pas;
+    const vx = new Float32Array(cols * rows), vy = new Float32Array(cols * rows), cls = new Uint8Array(cols * rows).fill(255);
+    const K = NPF_VENT_ANIM_PX_PAR_KT, M = NPF_VENT_ANIM_PAS_MAX_PX;
+    for (let r = 0; r < rows; r += 1) {
+        const j = fj[r], j0 = Math.floor(j);
+        if (j0 < 0 || j0 >= g.nj - 1) continue;
+        const ty = j - j0;
+        for (let c = 0; c < cols; c += 1) {
+            const i = fi[c], i0 = Math.floor(i);
+            if (i0 < 0 || i0 >= g.ni - 1) continue;
+            const tx = i - i0;
+            const a = j0 * g.ni + i0, b = a + 1, e = a + g.ni, f = e + 1;
+            const u = (dec.u[a] * (1 - tx) + dec.u[b] * tx) * (1 - ty) + (dec.u[e] * (1 - tx) + dec.u[f] * tx) * ty;
+            const v = (dec.v[a] * (1 - tx) + dec.v[b] * tx) * (1 - ty) + (dec.v[e] * (1 - tx) + dec.v[f] * tx) * ty;
+            if (!Number.isFinite(u) || !Number.isFinite(v)) continue;
+            const kt = Math.hypot(u, v);
+            let sx = u * K, sy = -v * K;
+            const l = Math.hypot(sx, sy);
+            if (l > M) { sx *= M / l; sy *= M / l; }
+            const q = r * cols + c;
+            vx[q] = sx; vy[q] = sy; cls[q] = npfVentClasse(kt);
+        }
+    }
+    return { cols, rows, vx, vy, cls };
+}
+
+/* Appelé par npfVentDessiner (src/410) à la place des barbules : canvas remis en place, champ recalculé, boucle relancée. */
+function npfVentAnimPreparer(etat, canvas) {
+    const A = npfVentAnim;
+    if (A.raf) { cancelAnimationFrame(A.raf); A.raf = 0; }
+    const taille = map.getSize();
+    const mx = 0, my = 0;                    // pas de marge : canvas de la taille de l'écran (moins de pixels à estomper)
+    const W = taille.x, H = taille.y;
+    if (canvas.width !== W || canvas.height !== H) {
+        canvas.width = W; canvas.height = H;
+        canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    }
+    L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([-mx, -my]));
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, W, H);
+    A.canvas = canvas; A.ctx = ctx;
+    A.zone = { x0: mx, y0: my, x1: mx + taille.x, y1: my + taille.y };
+    A.champ = null;
+    if (!etat.heure || !etat.doc || !etat.doc.grille) return;       // pas de donnée pour cette heure : rien
+    const t0 = performance.now();
+    A.champ = npfVentAnimChamp(etat, taille, mx, my, W, H);
+    A.champMs = Math.round(performance.now() - t0);
+    A.preparations += 1;
+    npfVentAnimAllouer();
+    A.cible = Math.max(NPF_VENT_ANIM_MIN, Math.min(NPF_VENT_ANIM_MAX, Math.round(taille.x * taille.y / NPF_VENT_ANIM_DENSITE_PX2)));
+    if (!A.n) A.n = A.cible;
+    A.n = Math.min(A.n, A.cible);
+    for (let i = 0; i < NPF_VENT_ANIM_MAX; i += 1) npfVentAnimNaitre(i, false);
+    A.fpsT0 = 0; A.frames = 0; A.tPrec = 0;
+    if (!npfVent.moving && !document.hidden) A.raf = requestAnimationFrame(npfVentAnimImage);
+}
+
+function npfVentAnimImage(ts) {
+    const A = npfVentAnim;
+    A.raf = 0;
+    if (!A.actif || npfVent.moving || document.hidden || !A.champ || !A.ctx) return;
+    if (!npfVent.couche || npfVent.couche._canvas !== A.canvas) return;     // calque retiré entre-temps
+    const t0 = performance.now();
+    const ctx = A.ctx, z = A.zone, ch = A.champ, C = NPF_VENT_ANIM_CELLULE_PX;
+    /* Traînées : l'image précédente est estompée (seulement la partie visible). */
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = 'rgba(0, 0, 0, ' + ((A.images % 600 === 599) ? 0.4 : NPF_VENT_ANIM_ESTOMPE) + ')';
+    ctx.fillRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0);
+    ctx.globalCompositeOperation = 'source-over';
+    const n = A.n;
+    /* Pas réglé sur le temps écoulé (16,7 ms = 1) : même vitesse à l'écran à 60 ou à 30 images par seconde. */
+    const tNow = ts || performance.now();
+    const f = A.tPrec ? Math.max(0.5, Math.min(3, (tNow - A.tPrec) / 16.67)) : 1;
+    A.tPrec = tNow;
+    for (let i = 0; i < n; i += 1) {
+        const x = A.x[i], y = A.y[i];
+        if (A.age[i] >= A.vie[i] || x < z.x0 || x >= z.x1 || y < z.y0 || y >= z.y1) { npfVentAnimNaitre(i, true); continue; }
+        const q = ((y / C + 0.5) | 0) * ch.cols + ((x / C + 0.5) | 0);
+        const c = ch.cls[q];
+        A.age[i] += 1;
+        if (c === 255) { A.k[i] = 255; A.age[i] = A.vie[i]; continue; }   // hors de la grille AROME : renaît ailleurs
+        A.px[i] = x; A.py[i] = y;
+        A.x[i] = x + ch.vx[q] * f; A.y[i] = y + ch.vy[q] * f;
+        A.k[i] = c;
+    }
+    /* Un tracé par couleur (9 au plus) pour toutes les particules. */
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'butt';
+    for (let c = 0; c < NPF_VENT_CLASSES.length; c += 1) {
+        ctx.beginPath();
+        let vide = true;
+        for (let i = 0; i < n; i += 1) {
+            if (A.k[i] !== c) continue;
+            ctx.moveTo(A.px[i], A.py[i]); ctx.lineTo(A.x[i], A.y[i]);
+            vide = false;
+        }
+        if (vide) continue;
+        ctx.strokeStyle = NPF_VENT_CLASSES[c].couleur;
+        ctx.stroke();
+    }
+    const dt = performance.now() - t0;
+    A.imageMs = A.imageMs ? A.imageMs * 0.9 + dt * 0.1 : dt;
+    A.images += 1;
+    A.frames += 1;
+    const now = ts || performance.now();
+    if (!A.fpsT0) A.fpsT0 = now;
+    else if (now - A.fpsT0 >= NPF_VENT_ANIM_MESURE_MS) {
+        A.fps = A.frames * 1000 / (now - A.fpsT0);
+        A.fpsMin = A.fpsMin ? Math.min(A.fpsMin, A.fps) : A.fps;
+        A.frames = 0; A.fpsT0 = now;
+        if (A.fps < NPF_VENT_ANIM_FPS_BAS && A.n > NPF_VENT_ANIM_MIN) {
+            A.n = Math.max(NPF_VENT_ANIM_MIN, Math.round(A.n * 0.75)); A.reductions += 1;
+        } else if (A.fps > NPF_VENT_ANIM_FPS_HAUT && A.n < A.cible) {
+            A.n = Math.min(A.cible, Math.round(A.n * 1.1)); A.augmentations += 1;
+        }
+    }
+    A.raf = requestAnimationFrame(npfVentAnimImage);
+}
+
+function npfVentAnimDemarrer() {
+    if (!npfVent.visible || npfVent.gpsRapide) return false;
+    const A = npfVentAnim;
+    A.actif = true;
+    A.arretRaison = '';
+    A.demarrages += 1;
+    A.fps = 0; A.fpsMin = 0;
+    npfVentDessiner();
+    return true;
+}
+
+function npfVentAnimArreter(raison) {
+    const A = npfVentAnim;
+    if (!A.actif) return;
+    A.actif = false;
+    A.arretRaison = raison || '';
+    if (A.raf) { cancelAnimationFrame(A.raf); A.raf = 0; }
+    A.champ = null;
+    if (A.ctx && A.canvas) { try { A.ctx.clearRect(0, 0, A.canvas.width, A.canvas.height); } catch (_) {} }
+    A.ctx = null; A.canvas = null;
+    npfVentDessiner();          // barbules de retour (canvas Retina)
+}
+
+function npfVentAnimToggle() {
+    if (npfVentAnim.actif) npfVentAnimArreter('bouton ❚❚');
+    else npfVentAnimDemarrer();
+    if (typeof npfVentMajLegende === 'function') npfVentMajLegende();
+}
+
+function installNpfVentAnim() {
+    const A = npfVentAnim;
+    if (A.installed) return;
+    A.installed = true;
+    document.addEventListener('visibilitychange', () => { if (document.hidden) npfVentAnimArreter('app en arrière-plan'); });
+    window.addEventListener('pagehide', () => npfVentAnimArreter('app en arrière-plan'));
+}
+installNpfVentAnim();
+
+function getNpfVentAnimEtat() {
+    const A = npfVentAnim;
+    return {
+        actif: A.actif, n: A.n, cible: A.cible, fps: Math.round(A.fps * 10) / 10, fpsMin: Math.round(A.fpsMin * 10) / 10,
+        imageMs: Math.round(A.imageMs * 100) / 100, champMs: A.champMs, images: A.images, reductions: A.reductions,
+        augmentations: A.augmentations, demarrages: A.demarrages, preparations: A.preparations, arretRaison: A.arretRaison,
+        enCours: !!A.raf, canvas: A.canvas ? { w: A.canvas.width, h: A.canvas.height } : null
     };
 }

@@ -18,13 +18,17 @@
  *  - Hors ligne : dernier fichier gardé dans l'iPad (IndexedDB NpfNuagesDB), affiché seulement s'il contient l'heure en
  *    cours (jamais une heure périmée) ; « Serveur météo injoignable » si le VPS ne répond pas ; ligne DIAG « NUAGES ».
  * Le service worker laisse déjà passer le VPS en direct (isNpfMapServerRequest) : rien n'est copié dans ses caches.
+ *
+ * v18.20 — « Plafond » devient « Plafond estimé » (bouton, bloc, détail), avec dans le détail « calculé à partir du modèle
+ * AROME, pas une observation » ; plafond pas encore calculé par le VPS (fichier ou heure absents, service nuages 1.1.1) :
+ * « Plafond en cours de calcul, réessaie dans quelques minutes » au lieu de « Pas de donnée ».
  */
 const NPF_NUAGES_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-nuages/';
 const NPF_NUAGES_CHOIX = [
     { id: 'bas', bouton: 'Bas', nom: 'Nuages bas', type: 'couverture', titre: 'Nuages bas (nébulosité basse AROME)' },
     { id: 'moyens', bouton: 'Moyens', nom: 'Nuages moyens', type: 'couverture', titre: 'Nuages moyens (nébulosité moyenne AROME)' },
     { id: 'hauts', bouton: 'Hauts', nom: 'Nuages hauts', type: 'couverture', titre: 'Nuages hauts (nébulosité haute AROME)' },
-    { id: 'plafond', bouton: 'Plafond', nom: 'Plafond', type: 'plafond', titre: 'Plafond calculé AROME (base de la couche ≥ 5/8)' },
+    { id: 'plafond', bouton: 'Plafond estimé', nom: 'Plafond estimé', type: 'plafond', titre: 'Plafond estimé AROME (base de la couche ≥ 5/8)' },
     { id: 'satellite', bouton: 'Satellite', nom: 'Satellite', type: 'satellite', titre: 'Nuages réels du satellite MTG (EUMETSAT)' }
 ];
 const NPF_NUAGES_REFRESH_AROME_MS = 10 * 60 * 1000;
@@ -264,6 +268,10 @@ function npfNuagesBlocEtat(etat = npfNuagesEtatChoix()) {
     let message = '', messageClasse = '';
     if (npfNuages.injoignable) { message = 'Serveur météo injoignable'; messageClasse = 'erreur'; }
     else if (!etat.heure) { message = !etat.doc && npfNuages.inFlight ? 'Chargement…' : 'Pas de donnée'; messageClasse = !etat.doc && npfNuages.inFlight ? '' : 'erreur'; }
+    /* v18.20 : plafond pas encore calculé (fichier absent ou sans l'heure en cours) : ce n'est pas une panne. */
+    const plafondEnCalcul = info.type === 'plafond' && !npfNuages.injoignable && !etat.heure
+        && (etat.doc ? etat.raison === 'heure' : !npfNuages.inFlight && /404/.test(npfNuages.lastError || ''));
+    if (plafondEnCalcul) { message = 'En cours de calcul'; messageClasse = ''; }
     let heure = sat ? '--:--Z' : '--Z';
     if (etat.heure) heure = sat ? npfNuagesHhZ(new Date(etat.heure.valide), true) : npfNuagesHhZ(new Date(etat.heure.valide));
     const echelle = info.type === 'couverture' ? NPF_NUAGES_ECHELLE_COUV
@@ -278,7 +286,10 @@ function npfNuagesBlocEtat(etat = npfNuagesEtatChoix()) {
         const r = etat.reseau;
         lignes.push({ texte: `Valable ${etat.heure ? heure : '--Z'} · réseau AROME ${r ? npfNuagesHhZ(r) + (r.getUTCDate() !== new Date().getUTCDate() ? ' (le ' + String(r.getUTCDate()).padStart(2, '0') + ')' : '') + ' (' + Math.round(etat.ageReseauH) + ' h)' : '--Z'}`, classe: r ? (etat.ageReseauH <= NPF_NUAGES_RESEAU_FRAIS_H ? 'ok' : 'vieux') : '' });
         lignes.push({ texte: etat.doc && etat.doc.parametre ? etat.doc.parametre : info.titre });
-        if (info.type === 'plafond') lignes.push({ texte: 'Couleur : hauteur de la base en ft au-dessus du sol (rouge = plafond bas) ; rien = pas de couche ≥ 5/8 sous 3000 m (~9800 ft)' });
+        if (info.type === 'plafond') {
+            lignes.push({ texte: 'Plafond estimé : calculé à partir du modèle AROME, pas une observation', classe: 'avertissement' });
+            lignes.push({ texte: 'Couleur : hauteur de la base en ft au-dessus du sol (rouge = plafond bas) ; rien = pas de couche ≥ 5/8 sous 3000 m (~9800 ft)' });
+        }
         else lignes.push({ texte: 'Voile plus opaque quand le ciel est plus couvert (%)' });
     }
     let texte = '';
@@ -288,6 +299,7 @@ function npfNuagesBlocEtat(etat = npfNuagesEtatChoix()) {
     else if (etat.raison === 'heure') texte = 'Pas de prévision AROME pour l\'heure en cours : rien affiché';
     else if (npfNuages.deMemoire[info.id]) texte = 'Hors ligne : dernière donnée gardée dans l\'iPad';
     else if (npfNuages.lastResult === 'ERREUR') texte = `Dernière donnée gardée (${npfNuages.lastError})`;
+    if (plafondEnCalcul) texte = 'Plafond en cours de calcul, réessaie dans quelques minutes';
     return {
         visible: npfNuages.visible, nom: info.nom, heure, etatHeure: etat.heure && etat.aJour ? 'ok' : 'vieux',
         echelle, message, messageClasse, injoignable: npfNuages.injoignable,

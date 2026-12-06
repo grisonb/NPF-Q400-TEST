@@ -16,6 +16,10 @@
  *    injoignable » (bouton et bloc) ; le serveur répond sans donnée valable = « Pas de donnée » ; plus aucun message en
  *    anglais (Safari : « Load failed ») ; nouvel essai automatique 30 s, puis 60 s, puis 2 min après des échecs de suite
  *    (ensuite le rythme normal du calque : jamais de boucle) ; heure et raison du dernier échec dans le DIAG.
+ *
+ * v18.20 — bloc Vent : bouton ▶ / ❚❚ de l'animation du vent (src/440), comme celui du radar ; heure de prévision en violet
+ * (« 15Z +3 h ») ; détail du Vent : CURSEUR d'heure (maintenant -> +24 h) dans une partie de la carte de détail qui n'est
+ * jamais reconstruite (le curseur reste sous le doigt pendant les mises à jour).
  */
 const NPF_METEO_ESSAIS_S = [30, 60, 120];      // nouvel essai après 1, 2, 3 échecs de suite (puis rythme normal du calque)
 const NPF_METEO_MARGE_PX = 8;                  // écart minimal avec les boutons voisins
@@ -123,6 +127,7 @@ function npfMeteoBarreEnsure() {
                 <span class="npf-meteo-bloc-heure" id="npf-${c}-heure">--:--Z</span>
                 ${c === 'foudre' ? '<span class="npf-meteo-bloc-compte" id="npf-foudre-nombre"></span>' : ''}
                 ${c === 'radar' ? '<button type="button" id="npf-radar-lecture" class="npf-radar-lecture" aria-label="Lecture de l\'animation">▶</button>' : ''}
+                ${c === 'vent' ? '<button type="button" id="npf-vent-anim" class="npf-radar-lecture npf-vent-anim" aria-label="Animation du vent">▶</button>' : ''}
             </div>
             <div class="npf-meteo-bloc-echelle"></div>
             <div class="npf-meteo-bloc-message" id="npf-${c}-message"></div>
@@ -173,12 +178,19 @@ function npfMeteoBarreMaj() {
         h.classList.toggle('npf-meteo-ok', e.etatHeure === 'ok');
         h.classList.toggle('npf-meteo-vieux', e.etatHeure === 'vieux');
         h.classList.toggle('npf-meteo-anime', e.etatHeure === 'anime');
+        h.classList.toggle('npf-meteo-prevision', e.etatHeure === 'prevision');   // v18.20
         if (c === 'foudre') npfMeteoTexte(bloc.querySelector('#npf-foudre-nombre'), e.compte || '');
         if (c === 'radar') {
             const lecture = bloc.querySelector('#npf-radar-lecture');
             npfMeteoTexte(lecture, e.lecture ? '❚❚' : '▶');
             lecture.disabled = !e.lecturePossible;
             lecture.setAttribute('aria-label', e.lecture ? "Pause de l'animation" : "Lecture de l'animation");
+        }
+        if (c === 'vent') {   // v18.20 : animation du vent
+            const anim = bloc.querySelector('#npf-vent-anim');
+            npfMeteoTexte(anim, e.lecture ? '❚❚' : '▶');
+            anim.disabled = !e.lecturePossible;
+            anim.setAttribute('aria-label', e.lecture ? 'Arrêter l\'animation du vent' : 'Animer le vent (au sol)');
         }
         const echelle = bloc.querySelector('.npf-meteo-bloc-echelle');
         const cle = (e.echelle || []).map(x => x.couleur).join('|');
@@ -265,9 +277,38 @@ function npfMeteoDetailRemplir(e) {
         <div class="npf-meteo-detail-titre">${npfMeteoEchapper(d.titre || e.nom)}</div>
         <div class="npf-meteo-detail-echelle">${echelle}<span class="npf-meteo-detail-unite">${npfMeteoEchapper(d.unite || '')}</span></div>
         ${(d.lignes || []).map(l => `<div class="npf-meteo-detail-ligne${l.classe ? ' npf-meteo-' + l.classe : ''}">${npfMeteoEchapper(l.texte)}</div>`).join('')}
-        ${d.message ? `<div class="npf-meteo-detail-message${e.injoignable ? ' npf-meteo-message-erreur' : ''}">${npfMeteoEchapper(d.message)}</div>` : ''}
-        <div class="npf-meteo-detail-source">Source : ${npfMeteoEchapper(d.source || '')}</div>`;
-    if (detail.dataset.html !== html) { detail.dataset.html = html; detail.innerHTML = html; }
+        ${d.message ? `<div class="npf-meteo-detail-message${e.injoignable ? ' npf-meteo-message-erreur' : ''}">${npfMeteoEchapper(d.message)}</div>` : ''}`;
+    const source = `<div class="npf-meteo-detail-source">Source : ${npfMeteoEchapper(d.source || '')}</div>`;
+    /* v18.20 : trois parties ; celle du milieu (curseur) n'est jamais reconstruite. */
+    let haut = detail.querySelector('.npf-meteo-detail-haut');
+    if (!haut) {
+        detail.innerHTML = '<div class="npf-meteo-detail-haut"></div><div class="npf-meteo-detail-controle" hidden></div><div class="npf-meteo-detail-bas"></div>';
+        haut = detail.querySelector('.npf-meteo-detail-haut');
+    }
+    if (haut.dataset.html !== html) { haut.dataset.html = html; haut.innerHTML = html; }
+    const bas = detail.querySelector('.npf-meteo-detail-bas');
+    if (bas.dataset.html !== source) { bas.dataset.html = source; bas.innerHTML = source; }
+    npfMeteoDetailControle(detail.querySelector('.npf-meteo-detail-controle'), d.curseur);
+}
+
+/* v18.20 : curseur d'heure (vent). Créé une fois ; valeur remise seulement si elle diffère (jamais sous le doigt). */
+function npfMeteoDetailControle(el, c) {
+    if (!el) return;
+    if (!c) { if (!el.hidden) { el.hidden = true; el.innerHTML = ''; } return; }
+    let input = el.querySelector('input');
+    if (!input || input.id !== c.id) {
+        el.innerHTML = `<div class="npf-meteo-curseur-libelle"></div>
+            <input type="range" class="npf-meteo-curseur" id="${npfMeteoEchapper(c.id)}" min="0" max="${Number(c.max) || 0}" step="1" value="${Number(c.valeur) || 0}" aria-label="${npfMeteoEchapper(c.aria || '')}">
+            <div class="npf-meteo-curseur-bornes"><span>Maintenant</span><span>+${Number(c.max) || 0} h</span></div>
+            <div class="npf-meteo-curseur-etat"></div>`;
+        input = el.querySelector('input');
+    }
+    if (el.hidden) el.hidden = false;
+    if (Number(input.value) !== Number(c.valeur)) input.value = String(c.valeur);
+    if (input.disabled !== !!c.bloque) input.disabled = !!c.bloque;
+    npfMeteoTexte(el.querySelector('.npf-meteo-curseur-libelle'), c.libelle || '');
+    npfMeteoTexte(el.querySelector('.npf-meteo-curseur-etat'), c.etat || '');
+    el.classList.toggle('npf-meteo-curseur-bloque', !!c.bloque);
 }
 
 function npfMeteoDetailPlacer() {
@@ -328,6 +369,11 @@ function installNpfMeteoBarre() {
             if (typeof npfRadarTogglePlay === 'function') npfRadarTogglePlay();
             return;
         }
+        if (cible.closest('#npf-vent-anim')) {   // v18.20
+            event.preventDefault(); event.stopPropagation();
+            if (typeof npfVentAnimToggle === 'function') npfVentAnimToggle();
+            return;
+        }
         const bloc = cible.closest('#npf-meteo-barre .npf-meteo-bloc');
         if (bloc) {
             event.preventDefault();
@@ -383,7 +429,7 @@ function getNpfMeteoBarreEtat() {
     if (barre) barre.querySelectorAll('.npf-meteo-bloc').forEach(b => {
         if (b.hidden) return;
         const h = b.querySelector('.npf-meteo-bloc-heure');
-        const lecture = b.querySelector('#npf-radar-lecture');
+        const lecture = b.querySelector('#npf-radar-lecture') || b.querySelector('#npf-vent-anim');
         blocs[b.dataset.calque] = {
             nom: b.querySelector('.npf-meteo-bloc-nom').textContent, heure: h.textContent, couleurHeure: getComputedStyle(h).color,
             compte: (b.querySelector('#npf-foudre-nombre') || {}).textContent || '', message: b.querySelector('.npf-meteo-bloc-message').textContent,
@@ -394,6 +440,7 @@ function getNpfMeteoBarreEtat() {
         visible: !!barre && !barre.hidden, blocs, rect: rect(barre), place: npfMeteoBarre.place, placements: npfMeteoBarre.placements,
         majs: npfMeteoBarre.majs, majsReportees: npfMeteoBarre.majsReportees,
         ouvert: npfMeteoBarre.ouvert, detail: detail && !detail.hidden ? { calque: detail.dataset.calque, texte: detail.textContent.replace(/\s+/g, ' ').trim(), rect: rect(detail),
-            cases: detail.querySelectorAll('.npf-meteo-detail-case').length } : null
+            cases: detail.querySelectorAll('.npf-meteo-detail-case').length,
+            curseur: (c => c ? { valeur: Number(c.value), max: Number(c.max), desactive: c.disabled, rect: rect(c) } : null)(detail.querySelector('.npf-meteo-detail-controle:not([hidden]) input')) } : null
     };
 }
