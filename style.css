@@ -1,4 +1,4 @@
-/* NPF_STYLE_BUILD_VERSION: v18.20 */
+/* NPF_STYLE_BUILD_VERSION: v18.21 */
 /* v14.83 — nettoyage des références techniques et limitation des cartouches routiers. */
 /* v14.81 — recherche phonétique nationale élargie aux fragments sur deux lettres. */
 /* v14.80 — Brive conservé uniquement sous LFSL. */
@@ -20293,3 +20293,52 @@ body.npf-meteo-modal-open {
 .npf-meteo-detail-controle.npf-meteo-curseur-bloque .npf-meteo-curseur-libelle { color: #6b7280; }
 .npf-meteo-detail-controle.npf-meteo-curseur-bloque .npf-meteo-curseur-etat { color: #dc2626; }
 .npf-meteo-bloc .npf-vent-anim { margin-left: 4px; }
+
+/* ==========================================================================
+   v18.21 — VENT : bouton PENDULE du bloc Vent (même taille que ▶, icône dessinée) et barre de temps seule, juste au-dessus
+   de la barre météo (placement calculé par src/420).
+   ========================================================================== */
+.npf-meteo-bloc .npf-vent-temps {
+    margin-left: 4px;
+    background: #ffffff;
+    color: #1565c0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.npf-meteo-bloc .npf-vent-temps.npf-vent-temps-actif {
+    background: #7c3aed;
+    border-color: #7c3aed;
+    color: #ffffff;
+}
+.npf-pendule-icone {
+    display: block;
+    pointer-events: none;
+}
+.npf-meteo-temps {
+    position: fixed;
+    z-index: 1001;
+    box-sizing: border-box;
+    padding: 4px 10px 4px;
+    border: 1px solid rgba(15, 23, 42, .25);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, .96);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .22);
+    font: 700 12px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    color: #1f2937;
+}
+.npf-meteo-temps .npf-meteo-temps-controle {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+}
+.npf-meteo-temps .npf-meteo-curseur {
+    display: block;
+    width: 100%;
+    height: 30px;
+    margin: 0;
+    accent-color: #7c3aed;
+    touch-action: pan-x;
+}
+.npf-meteo-temps .npf-meteo-temps-controle.npf-meteo-curseur-bloque .npf-meteo-curseur-libelle { color: #6b7280; }
+.npf-meteo-temps .npf-meteo-temps-controle.npf-meteo-curseur-bloque .npf-meteo-curseur-etat { color: #dc2626; }

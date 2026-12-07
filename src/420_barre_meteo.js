@@ -20,7 +20,17 @@
  * v18.20 — bloc Vent : bouton ▶ / ❚❚ de l'animation du vent (src/440), comme celui du radar ; heure de prévision en violet
  * (« 15Z +3 h ») ; détail du Vent : CURSEUR d'heure (maintenant -> +24 h) dans une partie de la carte de détail qui n'est
  * jamais reconstruite (le curseur reste sous le doigt pendant les mises à jour).
+ *
+ * v18.21 — bloc Vent : bouton PENDULE (icône dessinée, à droite de ▶ / ❚❚, même taille). Un appui affiche SEULEMENT la barre
+ * de temps (le curseur maintenant -> +24 h) juste au-dessus de la barre météo, sans ouvrir le détail ; un 2e appui la cache.
+ * Marche avec ou sans animation ; placement calculé comme la barre (jamais sur les boutons du bas ni sur l'échelle NM) ; le
+ * détail, s'il est ouvert en même temps, se pose au-dessus. Calque Vent éteint : barre de temps cachée. Garde GPS : comme
+ * le curseur du détail (remis à maintenant, bloqué).
  */
+const NPF_METEO_TEMPS_MAX_PX = 420;            // v18.21 : largeur maximale de la barre de temps
+const NPF_METEO_PENDULE_SVG = '<svg class="npf-pendule-icone" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">'
+    + '<circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.8"/>'
+    + '<path d="M8 4.4V8l2.7 1.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const NPF_METEO_ESSAIS_S = [30, 60, 120];      // nouvel essai après 1, 2, 3 échecs de suite (puis rythme normal du calque)
 const NPF_METEO_MARGE_PX = 8;                  // écart minimal avec les boutons voisins
 const NPF_METEO_BARRE_MAX_PX = 760;
@@ -34,7 +44,9 @@ const npfMeteoBarre = {
     moving: false,         // carte en mouvement : mise à jour reportée à la fin du geste
     majEnAttente: false,
     placeEnAttente: false,
-    majsReportees: 0
+    majsReportees: 0,
+    temps: false,          // v18.21 : barre de temps (bouton pendule) affichée
+    tempsPlacements: 0
 };
 
 /* ---------- Échecs : classement et texte en français ---------- */
@@ -128,6 +140,7 @@ function npfMeteoBarreEnsure() {
                 ${c === 'foudre' ? '<span class="npf-meteo-bloc-compte" id="npf-foudre-nombre"></span>' : ''}
                 ${c === 'radar' ? '<button type="button" id="npf-radar-lecture" class="npf-radar-lecture" aria-label="Lecture de l\'animation">▶</button>' : ''}
                 ${c === 'vent' ? '<button type="button" id="npf-vent-anim" class="npf-radar-lecture npf-vent-anim" aria-label="Animation du vent">▶</button>' : ''}
+                ${c === 'vent' ? `<button type="button" id="npf-vent-temps" class="npf-radar-lecture npf-vent-temps" aria-label="Afficher la barre de temps du vent" aria-pressed="false">${NPF_METEO_PENDULE_SVG}</button>` : ''}
             </div>
             <div class="npf-meteo-bloc-echelle"></div>
             <div class="npf-meteo-bloc-message" id="npf-${c}-message"></div>
@@ -138,6 +151,13 @@ function npfMeteoBarreEnsure() {
     detail.className = 'npf-meteo-detail';
     detail.hidden = true;
     document.body.appendChild(detail);
+    /* v18.21 : barre de temps du vent (bouton pendule). */
+    const temps = document.createElement('div');
+    temps.id = 'npf-meteo-temps';
+    temps.className = 'npf-meteo-temps';
+    temps.hidden = true;
+    temps.innerHTML = '<div class="npf-meteo-detail-controle npf-meteo-temps-controle" hidden></div>';
+    document.body.appendChild(temps);
     return barre;
 }
 
@@ -170,7 +190,7 @@ function npfMeteoBarreMaj() {
         const e = etats[c];
         const montrer = !!(e && e.visible);
         if (bloc.hidden === montrer) bloc.hidden = !montrer;
-        if (!montrer) { if (npfMeteoBarre.ouvert === c) npfMeteoFermerDetail(); return; }
+        if (!montrer) { if (npfMeteoBarre.ouvert === c) npfMeteoFermerDetail(); if (c === 'vent' && npfMeteoBarre.temps) npfMeteoTempsCacher(); return; }
         visibles += 1;
         npfMeteoTexte(bloc.querySelector('.npf-meteo-bloc-nom'), e.nom);
         const h = bloc.querySelector('.npf-meteo-bloc-heure');
@@ -191,6 +211,11 @@ function npfMeteoBarreMaj() {
             npfMeteoTexte(anim, e.lecture ? '❚❚' : '▶');
             anim.disabled = !e.lecturePossible;
             anim.setAttribute('aria-label', e.lecture ? 'Arrêter l\'animation du vent' : 'Animer le vent (au sol)');
+            const pendule = bloc.querySelector('#npf-vent-temps');   // v18.21
+            pendule.classList.toggle('npf-vent-temps-actif', npfMeteoBarre.temps);
+            pendule.setAttribute('aria-pressed', npfMeteoBarre.temps ? 'true' : 'false');
+            pendule.setAttribute('aria-label', npfMeteoBarre.temps ? 'Cacher la barre de temps du vent' : 'Afficher la barre de temps du vent');
+            if (npfMeteoBarre.temps) npfMeteoTempsRemplir(e);
         }
         const echelle = bloc.querySelector('.npf-meteo-bloc-echelle');
         const cle = (e.echelle || []).map(x => x.couleur).join('|');
@@ -264,7 +289,62 @@ function npfMeteoBarrePlacer() {
     barre.style.width = Math.round(largeur) + 'px';
     npfMeteoBarre.place = { bas: Math.round(bas), gauche, droite: gauche + Math.round(largeur), hauteur: h };
     npfMeteoBarre.placements += 1;
+    if (npfMeteoBarre.temps) npfMeteoTempsPlacer();
     if (npfMeteoBarre.ouvert) npfMeteoDetailPlacer();
+}
+
+/* ---------- v18.21 : barre de temps du vent (bouton pendule) ---------- */
+function npfMeteoTempsRemplir(e) {
+    const temps = document.getElementById('npf-meteo-temps');
+    if (!temps || !e) return;
+    const c = e.detail && e.detail.curseur;
+    npfMeteoDetailControle(temps.querySelector('.npf-meteo-temps-controle'), c ? Object.assign({}, c, { id: 'npf-vent-curseur-barre' }) : null);
+}
+
+/* Juste au-dessus de la barre météo, centrée sur le bloc Vent, dans la bande libre à sa hauteur (boutons des colonnes). */
+function npfMeteoTempsPlacer() {
+    const temps = document.getElementById('npf-meteo-temps');
+    const barre = document.getElementById('npf-meteo-barre');
+    const bloc = document.getElementById('npf-meteo-bloc-vent');
+    if (!temps || temps.hidden || !barre || barre.hidden || !bloc || bloc.hidden) return;
+    if (npfMeteoBarre.moving) { npfMeteoBarre.placeEnAttente = true; return; }
+    const W = window.innerWidth, H = window.innerHeight;
+    const rb = barre.getBoundingClientRect(), rk = bloc.getBoundingClientRect();
+    const y = rb.top - 6;
+    const h = Math.max(temps.offsetHeight, 40);
+    const bande = npfMeteoBande(npfMeteoObstacles(), y, h, W);
+    const l = Math.max(0, Math.min(NPF_METEO_TEMPS_MAX_PX, bande.d - bande.g));
+    let x = rk.left + rk.width / 2 - l / 2;
+    x = Math.max(bande.g, Math.min(x, bande.d - l));
+    temps.style.width = Math.round(l) + 'px';
+    temps.style.left = Math.round(x) + 'px';
+    temps.style.bottom = Math.round(H - y) + 'px';
+    npfMeteoBarre.tempsPlacements += 1;
+}
+
+function npfMeteoTempsMontrer() {
+    const e = npfMeteoEtats().vent;
+    if (!e || !e.visible) return;
+    npfMeteoBarre.temps = true;
+    const temps = document.getElementById('npf-meteo-temps');
+    npfMeteoTempsRemplir(e);
+    temps.hidden = false;
+    npfMeteoTempsPlacer();
+    npfMeteoBarreMaj();
+    if (npfMeteoBarre.ouvert) npfMeteoDetailPlacer();
+}
+
+function npfMeteoTempsCacher() {
+    npfMeteoBarre.temps = false;
+    const temps = document.getElementById('npf-meteo-temps');
+    if (temps) temps.hidden = true;
+    const p = document.getElementById('npf-vent-temps');
+    if (p) { p.classList.remove('npf-vent-temps-actif'); p.setAttribute('aria-pressed', 'false'); p.setAttribute('aria-label', 'Afficher la barre de temps du vent'); }
+    if (npfMeteoBarre.ouvert) npfMeteoDetailPlacer();
+}
+
+function npfMeteoTempsToggle() {
+    if (npfMeteoBarre.temps) npfMeteoTempsCacher(); else npfMeteoTempsMontrer();
 }
 
 /* ---------- Carte de détail ---------- */
@@ -318,7 +398,8 @@ function npfMeteoDetailPlacer() {
     if (!detail || detail.hidden || !bloc || !barre) return;
     const W = window.innerWidth, H = window.innerHeight;
     const rb = barre.getBoundingClientRect(), rk = bloc.getBoundingClientRect();
-    const y = rb.top - 6;
+    const temps = document.getElementById('npf-meteo-temps');   // v18.21 : au-dessus de la barre de temps si elle est affichée
+    const y = (temps && !temps.hidden ? Math.min(rb.top, temps.getBoundingClientRect().top) : rb.top) - 6;
     const h = detail.offsetHeight;
     const bande = npfMeteoBande(npfMeteoObstacles(), y, h, W);
     const l = Math.min(detail.offsetWidth, bande.d - bande.g);
@@ -372,6 +453,11 @@ function installNpfMeteoBarre() {
         if (cible.closest('#npf-vent-anim')) {   // v18.20
             event.preventDefault(); event.stopPropagation();
             if (typeof npfVentAnimToggle === 'function') npfVentAnimToggle();
+            return;
+        }
+        if (cible.closest('#npf-vent-temps')) {   // v18.21 : barre de temps seule (le détail n'est pas ouvert)
+            event.preventDefault(); event.stopPropagation();
+            npfMeteoTempsToggle();
             return;
         }
         const bloc = cible.closest('#npf-meteo-barre .npf-meteo-bloc');
@@ -436,7 +522,13 @@ function getNpfMeteoBarreEtat() {
             cases: b.querySelectorAll('.npf-meteo-bloc-echelle i').length, lecture: lecture ? lecture.textContent : null, rect: rect(b)
         };
     });
+    const temps = document.getElementById('npf-meteo-temps');   // v18.21
+    const pendule = document.getElementById('npf-vent-temps');
     return {
+        temps: { affichee: !!temps && !temps.hidden, etat: npfMeteoBarre.temps, rect: rect(temps), placements: npfMeteoBarre.tempsPlacements,
+            pendule: pendule && !pendule.closest('[hidden]') ? { rect: rect(pendule), actif: pendule.classList.contains('npf-vent-temps-actif'), svg: !!pendule.querySelector('svg'), texte: pendule.textContent.trim() } : null,
+            texte: temps && !temps.hidden ? temps.textContent.replace(/\s+/g, ' ').trim() : '',
+            curseur: (c => c ? { valeur: Number(c.value), max: Number(c.max), desactive: c.disabled, rect: rect(c) } : null)(temps && !temps.hidden ? temps.querySelector('input') : null) },
         visible: !!barre && !barre.hidden, blocs, rect: rect(barre), place: npfMeteoBarre.place, placements: npfMeteoBarre.placements,
         majs: npfMeteoBarre.majs, majsReportees: npfMeteoBarre.majsReportees,
         ouvert: npfMeteoBarre.ouvert, detail: detail && !detail.hidden ? { calque: detail.dataset.calque, texte: detail.textContent.replace(/\s+/g, ' ').trim(), rect: rect(detail),

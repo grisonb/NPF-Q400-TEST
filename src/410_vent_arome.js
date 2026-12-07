@@ -41,6 +41,9 @@
  *  - animation (particules, src/440) : ▶/❚❚ dans le bloc Vent, ÉTEINTE au lancement ;
  *  - AU SOL SEULEMENT : vitesse GPS > 50 kt maintenue 5 s -> animation coupée, retour aux barbules de l'heure en cours,
  *    curseur remis à « maintenant », message court ; commandes bloquées tant que > 40 kt, jamais de reprise automatique.
+ * v18.21 (retour d'essai iPad du 07/12/2026) : classes faibles (0-5 et 5-10 kt) FONCÉES (légende, barbules et particules :
+ * mêmes couleurs) ; bouton pendule du bloc Vent (src/420) : barre de temps seule (2e curseur npf-vent-curseur-barre,
+ * même réglage d'heure que celui du détail) ; DIAG : « barre de temps affichée / cachée ».
  */
 const NPF_VENT_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-';
 const NPF_VENT_NIVEAUX = [
@@ -73,8 +76,8 @@ const NPF_VENT_GPS_FRAIS_MS = 15000;              // position GPS plus vieille :
 const NPF_VENT_GPS_MESSAGE_MS = 10000;
 /* Palette douce (façon Windy), en nœuds. */
 const NPF_VENT_CLASSES = [
-    { max: 5, couleur: '#8fb8e8', libelle: '0' },
-    { max: 10, couleur: '#5cc3d6', libelle: '5' },
+    { max: 5, couleur: '#4f86d4', libelle: '0' },     // v18.21 : foncé (v18.16 à v18.20 : #8fb8e8, mal vu sur la carte OACI)
+    { max: 10, couleur: '#1f9cb8', libelle: '5' },    // v18.21 : foncé (v18.16 à v18.20 : #5cc3d6)
     { max: 15, couleur: '#5bc78f', libelle: '10' },
     { max: 20, couleur: '#a9d15a', libelle: '15' },
     { max: 25, couleur: '#ead64a', libelle: '20' },
@@ -843,11 +846,11 @@ function installNpfVent() {
     /* v18.20 : curseur d'heure (détail du bloc Vent, src/420) et garde GPS (au sol seulement). */
     document.addEventListener('input', event => {
         const c = event.target;
-        if (c && c.id === 'npf-vent-curseur') npfVentChoisirDecalage(c.value);
+        if (c && (c.id === 'npf-vent-curseur' || c.id === 'npf-vent-curseur-barre')) npfVentChoisirDecalage(c.value);   // v18.21 : + barre de temps
     });
     document.addEventListener('change', event => {
         const c = event.target;
-        if (c && c.id === 'npf-vent-curseur') npfVentChoisirDecalage(c.value, true);   // doigt levé : téléchargement
+        if (c && (c.id === 'npf-vent-curseur' || c.id === 'npf-vent-curseur-barre')) npfVentChoisirDecalage(c.value, true);   // doigt levé : téléchargement
     });
     setInterval(() => { try { npfVentSurveillerGps(); } catch (_) {} }, 1000);
     document.addEventListener('visibilitychange', () => {
@@ -926,13 +929,14 @@ function getNpfVentDiagLine() {
         ? npfVentHhZ(new Date(r.reseau)) + ' (' + Math.round(r.ageH) + ' h, ' + (r.aJour ? 'à jour' : 'VIEUX') + (r.source === 'iPad' ? ', iPad' : '') + ')'
         : '—')).join(' · ');
     const A = typeof npfVentAnim !== 'undefined' ? npfVentAnim : null;
-    return 'VENT (v18.20) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
+    return 'VENT (v18.21) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
         + (doc ? ' (' + doc.niveauArome + ')' : '')
         + ' | réseau ' + (etat.reseau ? npfVentHhZ(etat.reseau) + ' (' + Math.round(etat.ageReseauH) + ' h)' : '—')
         + ' | heure affichée ' + (etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : 'aucune' + (etat.raison ? ' (' + etat.raison + ')' : ''))
         + (npfVent.decalageH > 0 ? ' (prévision +' + npfVent.decalageH + ' h' + (etat.source ? ', ' + etat.source : '') + ')' : ' (heure en cours)')
         + ' | animation ' + (A && A.actif ? 'oui (' + A.n + ' particules, ' + (A.fps ? Math.round(A.fps) + ' i/s' : 'i/s en mesure') + ', image ' + A.imageMs.toFixed(1) + ' ms'
             + (A.reductions ? ', réduite ' + A.reductions + ' fois' : '') + ')' : 'non' + (A && A.arretRaison ? ' (arrêtée : ' + A.arretRaison + ')' : ''))
+        + ' | barre de temps ' + (typeof npfMeteoBarre !== 'undefined' && npfMeteoBarre.temps ? 'affichée' : 'cachée')   // v18.21 : bouton pendule
         + ' | coupure GPS ' + (npfVent.gpsCoupureA ? npfMeteoHhMmSs(npfVent.gpsCoupureA) + ' (' + npfVent.gpsCoupureKt + ' kt, ' + npfVent.gpsCoupures + ' fois)' : 'aucune')
         + (npfVent.gpsRapide ? ' (COMMANDES BLOQUÉES, vitesse > ' + NPF_VENT_GPS_COUPURE_KT + ' kt)' : '')
         + ' | prévision : ' + (npfVent.prevAbsent[npfVent.niveau] ? 'non publiée par le VPS (1.0.1)' : (npfVent.prev[npfVent.niveau] ? npfVent.prev[npfVent.niveau].heures.length + ' h publiées' : 'liste non lue'))

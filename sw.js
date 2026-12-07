@@ -1,5 +1,5 @@
-const SW_VERSION = 'sw-v18-20_vent-animation';
-const APP_VERSION = 'v18.20';
+const SW_VERSION = 'sw-v18-21_vent-pendule';
+const APP_VERSION = 'v18.21';
 const SIA_DATA_REVISION = 'sia-2026-10-29-v02-g15';
 const SIA_DATA_URL = './sia.js';
 /*

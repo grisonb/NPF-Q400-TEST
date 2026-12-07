@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
-Mise à jour : 06/12/2026
-Version de travail actuelle : TEST v18.20
+Mise à jour : 07/12/2026
+Version de travail actuelle : TEST v18.21
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -645,8 +645,13 @@ NON IMPLÉMENTÉ / OUVERT :
   > 50 kt pendant 5 s -> arrêt, barbules de l'heure en cours, sans reprise automatique ; pause pendant les gestes, arrêt
   en arrière-plan ; hors ligne : heures déjà téléchargées encore à venir seulement ; DIAG « VENT » : animation, heure, i/s,
   coupure GPS. NUAGES : « Plafond estimé » (calculé à partir du modèle AROME, pas une observation), « Plafond en cours de
-  calcul, réessaie dans quelques minutes ». Services VPS npf-meteo-vent 1.1.0 et npf-meteo-nuages 1.1.1 PRÉPARÉS, NON
-  INSTALLÉS. À MESURER sur iPad (i/s de l'animation) ; COMMIT LOCAL, NON POUSSÉE ;
+  calcul, réessaie dans quelques minutes ». Services VPS npf-meteo-vent 1.1.0 et npf-meteo-nuages 1.1.1 INSTALLÉS le
+  06/12/2026. Essai iPad du 07/12 : vents faibles presque invisibles avec l'animation (traité en v18.21) ; POUSSÉE le
+  06/12/2026 (fac1fab) ;
+- v18.21 : animation du vent, vents faibles bien visibles (même vitesse réelle ; trait plus épais, contour sombre fin et
+  trait plus long pour 0-10 kt ; couleurs 0-5 et 5-10 kt foncées dans la légende, les barbules et les particules) ; bouton
+  PENDULE dans le bloc Vent : barre de temps seule (Maintenant -> +24 h) au-dessus de la barre météo, sans le détail ;
+  DIAG « VENT (v18.21) » : barre de temps affichée / cachée. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2548,6 +2553,82 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.21 — ANIMATION DU VENT : VENTS FAIBLES BIEN VISIBLES ; BOUTON PENDULE (BARRE DE TEMPS SEULE)
+Date : 07/12/2026
+Base fonctionnelle : v18.20 (commit fac1fab, poussée le 06/12/2026). Seule la TEST change : pérenne, RUN, BFG, NAS et VPS
+inchangés. sia.js inchangé. Moteur de tuiles, séquenceur, RTBA, météo des pélics, radar, foudre, nuages, FdS / GAAR,
+téléchargement et prévision du vent, garde GPS, prototype (hors numéros de version) : INCHANGÉS. Service worker : seul
+SW_VERSION change (sw-v18-21_vent-pendule).
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- Services VPS npf-meteo-vent 1.1.0 et npf-meteo-nuages 1.1.1 INSTALLÉS le 06/12/2026 vers 21:05 (heure de Paris)
+  (« OK installation VPS vent 1.1.0 + nuages 1.1.1 ») : 12/12 OK en 162 s. 1er lancement arrêté à l'étape 2 (comparaison
+  des versions de la fenêtre fausse : xargs retire les guillemets ; aucun service changé), corrigé (étapes 2 et 12), relancé.
+  Passage réel du vent : réseaux SP1 / HP1 / IP1 15Z, 26 heures par niveau (19Z le 06 -> 20Z le 07), 1899 demandes,
+  94,8 Mo, 135 s ; tailles réelles : 10m 874 Ko, 2000ft 834 Ko, FL50 707 Ko, FL100 569 Ko (22 à 35 Ko par heure) ; CORS
+  OK. Nuages 1.1.1 : passage réel OK (rien de nouveau à calculer). Sauvegardes /root/npf-meteo-vent-1.0.1-avant-1.1.0-
+  20261206-210454 et /root/npf-meteo-nuages-1.1.0-avant-1.1.1-20261206-210717. Foudre, radar, carte, Caddy, bfg-* : HTTP 200.
+- v18.20 poussée le 06/12/2026 (fac1fab) ; GitHub Pages vérifié (sw.js sw-v18-20_vent-animation, index.html en appv=v18.20,
+  manifest v18.20, script.js avec l'animation du vent et « Plafond estimé »).
+- Retour d'essai iPad de Bastien (07/12) : avec l'animation, les VENTS FAIBLES sont presque invisibles ; demande d'un
+  bouton pendule pour la barre de temps seule.
+
+A. VENTS FAIBLES BIEN VISIBLES (src/440 ; palette src/410)
+- Constat mesuré en v18.20 (faux vent, zone de vent faible) : part des points de la zone < 10 kt couverts par une particule
+  bien visible (opacité >= 50 %) : 0,2 % (Chrome) et 0,6 % (WebKit) : de simples points (une particule à 5 kt avance de
+  0,25 px par image, la traînée disparaît avant de faire un trait).
+- VITESSE INCHANGÉE (vraie vitesse du vent, pas d'accélération). Seul le tracé change :
+  . trait plus épais : 2,6 px pour 0-5 et 5-10 kt, 2,2 px pour 10-15 kt, 2,0 px au-dessus (v18.20 : 1,6 px pour toutes) ;
+  . contour sombre fin (rgba(15, 23, 42, 0,55), trait + 1,6 px) pour 0-5 et 5-10 kt, comme le halo des barbules ;
+  . trait d'au moins 9 / 7 / 4 px pour 0-5 / 5-10 / 10-15 kt, tracé depuis la particule vers l'arrière, dans le sens du vent
+    (redessiné entier à chaque image : opacité pleine) ; calme plat (0 kt) : rien ;
+  . couleurs foncées dans la palette COMMUNE (légende, barbules et particules identiques) : 0-5 kt #8fb8e8 -> #4f86d4,
+    5-10 kt #5cc3d6 -> #1f9cb8.
+- Essai écarté le même jour : contour sombre sur TOUTES les classes : sur les vents forts, les traînées de contour salissaient
+  les couleurs (brun) : ABANDONNÉ, contour réservé à 0-10 kt.
+- Après : couverture de la zone < 10 kt 12,6 % (Chrome) et 6,5 % (WebKit) au lieu de 0,2 et 0,6 % ; vents forts : couleurs
+  franches (captures capt121, Chrome et WebKit, paysage, avant / après, vent faible 10 m et vent fort FL100).
+
+B. BOUTON PENDULE : BARRE DE TEMPS SEULE (src/420 ; src/410 : 2e curseur ; style.css)
+- Bloc Vent : bouton pendule (icône d'horloge DESSINÉE en SVG, pas d'emoji) à droite de ▶ / ❚❚, même taille (34 x 24).
+- Un appui : SEULEMENT la barre de temps (curseur Maintenant -> +24 h, heure en Z et en heure locale) juste au-dessus de la
+  barre météo, centrée sur le bloc Vent, placée dans la bande libre (jamais sur les boutons du bas ni sur l'échelle NM) ;
+  le détail n'est PAS ouvert ; pendule violet tant qu'elle est affichée ; 2e appui : cachée.
+- Même réglage que le curseur du détail (npfVentChoisirDecalage) : avec ou sans animation, seule l'heure choisie téléchargée
+  au lâcher ; détail ouvert en même temps : posé au-dessus de la barre de temps, les deux curseurs à la même heure.
+- Garde GPS inchangée : > 50 kt maintenu 5 s -> animation coupée, curseur remis à Maintenant et bloqué (« Bloqué en vol »).
+- Calque Vent éteint : barre de temps cachée. DIAG « VENT (v18.21) » : « barre de temps affichée / cachée ».
+
+C. ESSAIS (faux serveurs ; aucun appel au vrai VPS, au vrai NAS, à Météo-France ni à EUMETSAT ; iPad 9e génération)
+- Animation + prévision + pendule (anim121 = essais v18.20 + P1-P9 + O2) : Chrome et WebKit, paysage et portrait :
+  4 x 40/40, 0 erreur JS. P1 bouton à droite de ▶, même taille, SVG sans texte ; P2 barre de temps seule, au-dessus de la
+  barre, détail fermé ; P3 rien de recouvert (boutons, échelle NM, barre), dans l'écran ; P4 sans animation : +15 h,
+  heure violette, 1 seule heure téléchargée ; P5 avec animation : +18 h, l'animation suit ; P6 détail au-dessus de la barre
+  de temps, même heure ; P7 DIAG ; P8 GPS 62 kt : animation coupée, curseur à Maintenant, bloqué ; P9 2e appui : cachée ;
+  O2 calque éteint : cachée.
+- Fluidité CPU x6 (Chrome, 8 gestes ; animation allumée, en pause pendant les gestes), 3 passages ALTERNÉS v18.20 / v18.21 :
+  gestes 143-145 i/s dans les deux ; saccades 4 / 8 / 6 (v18.20) et 7 / 8 / 4 (v18.21) ; ANIMATION carte immobile :
+  29,2 / 26,6 / 28,3 i/s (v18.20) et 27,1 / 29,4 / 28,5 i/s (v18.21), 462 particules après réduction automatique dans les
+  deux ; JS par image 1,4-2,2 ms (v18.20) et 1,1-1,3 ms (v18.21) ; tas JS +0,5 à +0,9 Mo dans les deux : AUCUNE baisse
+  mesurable (probablement : le contour de 0-10 kt est compensé par le rangement des particules par classe, une seule fois
+  par image au lieu de 9 passages ; non mesuré séparément).
+- Rappel : ces i/s absolues (navigateur sans écran) ne représentent pas l'iPad : À MESURER sur iPad (ligne DIAG « VENT »).
+
+D. NON-RÉGRESSION (Chrome et WebKit) : AUCUN KO
+- Lancement sans erreur JS, carte + échelle NM, feu + pélic + BINGO, fenêtre terrain, retour du suivi GPS : nr121 13/13 ;
+  carte / popups / bouton Moyens Nationaux / écrans NPF-Q400 / Global Link appui : 0 erreur.
+- FdS / GAAR (BFG connecté silencieux ; sinon mot de passe de session + NAS) : 32/32 (WebKit) et 34/34 (Chrome). Global Link
+  (code une fois par jour, OFF masque seulement le trafic) : 13/13, 8/8, 16/16 (deux navigateurs) ; cercle 14/14.
+- MÉTÉO + Rafraîchir 16/16, règle TAF 21/21 ; RADAR 17/17 ; FOUDRE 18/18 ; VENT 26/26 (4 niveaux) ; NUAGES 4 x 20/20 (5 choix) ;
+  RTBA 0 erreur ; barre de légendes 4 x 25/25 (filtre d'essai de la ligne DIAG élargi à « VENT (v18.21) »).
+- Prototype + service worker réel 14/14 ; mise à jour v18.20 -> v18.21 et hors ligne OK ; caches de la pérenne non effacés ;
+  aucun « NPF » isolé.
+- Contrôles : script.js reconstruit IDENTIQUE, syntaxe JS OK, manifest JSON OK, sia.js identique ; script.js essayé = livré.
+
+STATUT : À MESURER sur iPad (vents faibles sur la vraie carte OACI, i/s de l'animation dans le DIAG, pendule et barre de
+temps en portrait et paysage) ; COMMIT LOCAL, NON POUSSÉE.
+
 
 VERSION TEST v18.20 — ANIMATION DU VENT (PARTICULES) + PRÉVISION JUSQU'À +24 H, POUR L'USAGE AU SOL ; NUAGES « PLAFOND ESTIMÉ »
 Date : 06/12/2026

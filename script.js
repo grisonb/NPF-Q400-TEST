@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.20';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.21';
 
 
 /*
@@ -3332,7 +3332,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.20 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.21 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -72090,6 +72090,9 @@ function getNpfFoudreEtat() {
  *  - animation (particules, src/440) : ▶/❚❚ dans le bloc Vent, ÉTEINTE au lancement ;
  *  - AU SOL SEULEMENT : vitesse GPS > 50 kt maintenue 5 s -> animation coupée, retour aux barbules de l'heure en cours,
  *    curseur remis à « maintenant », message court ; commandes bloquées tant que > 40 kt, jamais de reprise automatique.
+ * v18.21 (retour d'essai iPad du 07/12/2026) : classes faibles (0-5 et 5-10 kt) FONCÉES (légende, barbules et particules :
+ * mêmes couleurs) ; bouton pendule du bloc Vent (src/420) : barre de temps seule (2e curseur npf-vent-curseur-barre,
+ * même réglage d'heure que celui du détail) ; DIAG : « barre de temps affichée / cachée ».
  */
 const NPF_VENT_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-';
 const NPF_VENT_NIVEAUX = [
@@ -72122,8 +72125,8 @@ const NPF_VENT_GPS_FRAIS_MS = 15000;              // position GPS plus vieille :
 const NPF_VENT_GPS_MESSAGE_MS = 10000;
 /* Palette douce (façon Windy), en nœuds. */
 const NPF_VENT_CLASSES = [
-    { max: 5, couleur: '#8fb8e8', libelle: '0' },
-    { max: 10, couleur: '#5cc3d6', libelle: '5' },
+    { max: 5, couleur: '#4f86d4', libelle: '0' },     // v18.21 : foncé (v18.16 à v18.20 : #8fb8e8, mal vu sur la carte OACI)
+    { max: 10, couleur: '#1f9cb8', libelle: '5' },    // v18.21 : foncé (v18.16 à v18.20 : #5cc3d6)
     { max: 15, couleur: '#5bc78f', libelle: '10' },
     { max: 20, couleur: '#a9d15a', libelle: '15' },
     { max: 25, couleur: '#ead64a', libelle: '20' },
@@ -72892,11 +72895,11 @@ function installNpfVent() {
     /* v18.20 : curseur d'heure (détail du bloc Vent, src/420) et garde GPS (au sol seulement). */
     document.addEventListener('input', event => {
         const c = event.target;
-        if (c && c.id === 'npf-vent-curseur') npfVentChoisirDecalage(c.value);
+        if (c && (c.id === 'npf-vent-curseur' || c.id === 'npf-vent-curseur-barre')) npfVentChoisirDecalage(c.value);   // v18.21 : + barre de temps
     });
     document.addEventListener('change', event => {
         const c = event.target;
-        if (c && c.id === 'npf-vent-curseur') npfVentChoisirDecalage(c.value, true);   // doigt levé : téléchargement
+        if (c && (c.id === 'npf-vent-curseur' || c.id === 'npf-vent-curseur-barre')) npfVentChoisirDecalage(c.value, true);   // doigt levé : téléchargement
     });
     setInterval(() => { try { npfVentSurveillerGps(); } catch (_) {} }, 1000);
     document.addEventListener('visibilitychange', () => {
@@ -72975,13 +72978,14 @@ function getNpfVentDiagLine() {
         ? npfVentHhZ(new Date(r.reseau)) + ' (' + Math.round(r.ageH) + ' h, ' + (r.aJour ? 'à jour' : 'VIEUX') + (r.source === 'iPad' ? ', iPad' : '') + ')'
         : '—')).join(' · ');
     const A = typeof npfVentAnim !== 'undefined' ? npfVentAnim : null;
-    return 'VENT (v18.20) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
+    return 'VENT (v18.21) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
         + (doc ? ' (' + doc.niveauArome + ')' : '')
         + ' | réseau ' + (etat.reseau ? npfVentHhZ(etat.reseau) + ' (' + Math.round(etat.ageReseauH) + ' h)' : '—')
         + ' | heure affichée ' + (etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : 'aucune' + (etat.raison ? ' (' + etat.raison + ')' : ''))
         + (npfVent.decalageH > 0 ? ' (prévision +' + npfVent.decalageH + ' h' + (etat.source ? ', ' + etat.source : '') + ')' : ' (heure en cours)')
         + ' | animation ' + (A && A.actif ? 'oui (' + A.n + ' particules, ' + (A.fps ? Math.round(A.fps) + ' i/s' : 'i/s en mesure') + ', image ' + A.imageMs.toFixed(1) + ' ms'
             + (A.reductions ? ', réduite ' + A.reductions + ' fois' : '') + ')' : 'non' + (A && A.arretRaison ? ' (arrêtée : ' + A.arretRaison + ')' : ''))
+        + ' | barre de temps ' + (typeof npfMeteoBarre !== 'undefined' && npfMeteoBarre.temps ? 'affichée' : 'cachée')   // v18.21 : bouton pendule
         + ' | coupure GPS ' + (npfVent.gpsCoupureA ? npfMeteoHhMmSs(npfVent.gpsCoupureA) + ' (' + npfVent.gpsCoupureKt + ' kt, ' + npfVent.gpsCoupures + ' fois)' : 'aucune')
         + (npfVent.gpsRapide ? ' (COMMANDES BLOQUÉES, vitesse > ' + NPF_VENT_GPS_COUPURE_KT + ' kt)' : '')
         + ' | prévision : ' + (npfVent.prevAbsent[npfVent.niveau] ? 'non publiée par le VPS (1.0.1)' : (npfVent.prev[npfVent.niveau] ? npfVent.prev[npfVent.niveau].heures.length + ' h publiées' : 'liste non lue'))
@@ -73040,7 +73044,17 @@ function getNpfVentEtat() {
  * v18.20 — bloc Vent : bouton ▶ / ❚❚ de l'animation du vent (src/440), comme celui du radar ; heure de prévision en violet
  * (« 15Z +3 h ») ; détail du Vent : CURSEUR d'heure (maintenant -> +24 h) dans une partie de la carte de détail qui n'est
  * jamais reconstruite (le curseur reste sous le doigt pendant les mises à jour).
+ *
+ * v18.21 — bloc Vent : bouton PENDULE (icône dessinée, à droite de ▶ / ❚❚, même taille). Un appui affiche SEULEMENT la barre
+ * de temps (le curseur maintenant -> +24 h) juste au-dessus de la barre météo, sans ouvrir le détail ; un 2e appui la cache.
+ * Marche avec ou sans animation ; placement calculé comme la barre (jamais sur les boutons du bas ni sur l'échelle NM) ; le
+ * détail, s'il est ouvert en même temps, se pose au-dessus. Calque Vent éteint : barre de temps cachée. Garde GPS : comme
+ * le curseur du détail (remis à maintenant, bloqué).
  */
+const NPF_METEO_TEMPS_MAX_PX = 420;            // v18.21 : largeur maximale de la barre de temps
+const NPF_METEO_PENDULE_SVG = '<svg class="npf-pendule-icone" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">'
+    + '<circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.8"/>'
+    + '<path d="M8 4.4V8l2.7 1.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const NPF_METEO_ESSAIS_S = [30, 60, 120];      // nouvel essai après 1, 2, 3 échecs de suite (puis rythme normal du calque)
 const NPF_METEO_MARGE_PX = 8;                  // écart minimal avec les boutons voisins
 const NPF_METEO_BARRE_MAX_PX = 760;
@@ -73054,7 +73068,9 @@ const npfMeteoBarre = {
     moving: false,         // carte en mouvement : mise à jour reportée à la fin du geste
     majEnAttente: false,
     placeEnAttente: false,
-    majsReportees: 0
+    majsReportees: 0,
+    temps: false,          // v18.21 : barre de temps (bouton pendule) affichée
+    tempsPlacements: 0
 };
 
 /* ---------- Échecs : classement et texte en français ---------- */
@@ -73148,6 +73164,7 @@ function npfMeteoBarreEnsure() {
                 ${c === 'foudre' ? '<span class="npf-meteo-bloc-compte" id="npf-foudre-nombre"></span>' : ''}
                 ${c === 'radar' ? '<button type="button" id="npf-radar-lecture" class="npf-radar-lecture" aria-label="Lecture de l\'animation">▶</button>' : ''}
                 ${c === 'vent' ? '<button type="button" id="npf-vent-anim" class="npf-radar-lecture npf-vent-anim" aria-label="Animation du vent">▶</button>' : ''}
+                ${c === 'vent' ? `<button type="button" id="npf-vent-temps" class="npf-radar-lecture npf-vent-temps" aria-label="Afficher la barre de temps du vent" aria-pressed="false">${NPF_METEO_PENDULE_SVG}</button>` : ''}
             </div>
             <div class="npf-meteo-bloc-echelle"></div>
             <div class="npf-meteo-bloc-message" id="npf-${c}-message"></div>
@@ -73158,6 +73175,13 @@ function npfMeteoBarreEnsure() {
     detail.className = 'npf-meteo-detail';
     detail.hidden = true;
     document.body.appendChild(detail);
+    /* v18.21 : barre de temps du vent (bouton pendule). */
+    const temps = document.createElement('div');
+    temps.id = 'npf-meteo-temps';
+    temps.className = 'npf-meteo-temps';
+    temps.hidden = true;
+    temps.innerHTML = '<div class="npf-meteo-detail-controle npf-meteo-temps-controle" hidden></div>';
+    document.body.appendChild(temps);
     return barre;
 }
 
@@ -73190,7 +73214,7 @@ function npfMeteoBarreMaj() {
         const e = etats[c];
         const montrer = !!(e && e.visible);
         if (bloc.hidden === montrer) bloc.hidden = !montrer;
-        if (!montrer) { if (npfMeteoBarre.ouvert === c) npfMeteoFermerDetail(); return; }
+        if (!montrer) { if (npfMeteoBarre.ouvert === c) npfMeteoFermerDetail(); if (c === 'vent' && npfMeteoBarre.temps) npfMeteoTempsCacher(); return; }
         visibles += 1;
         npfMeteoTexte(bloc.querySelector('.npf-meteo-bloc-nom'), e.nom);
         const h = bloc.querySelector('.npf-meteo-bloc-heure');
@@ -73211,6 +73235,11 @@ function npfMeteoBarreMaj() {
             npfMeteoTexte(anim, e.lecture ? '❚❚' : '▶');
             anim.disabled = !e.lecturePossible;
             anim.setAttribute('aria-label', e.lecture ? 'Arrêter l\'animation du vent' : 'Animer le vent (au sol)');
+            const pendule = bloc.querySelector('#npf-vent-temps');   // v18.21
+            pendule.classList.toggle('npf-vent-temps-actif', npfMeteoBarre.temps);
+            pendule.setAttribute('aria-pressed', npfMeteoBarre.temps ? 'true' : 'false');
+            pendule.setAttribute('aria-label', npfMeteoBarre.temps ? 'Cacher la barre de temps du vent' : 'Afficher la barre de temps du vent');
+            if (npfMeteoBarre.temps) npfMeteoTempsRemplir(e);
         }
         const echelle = bloc.querySelector('.npf-meteo-bloc-echelle');
         const cle = (e.echelle || []).map(x => x.couleur).join('|');
@@ -73284,7 +73313,62 @@ function npfMeteoBarrePlacer() {
     barre.style.width = Math.round(largeur) + 'px';
     npfMeteoBarre.place = { bas: Math.round(bas), gauche, droite: gauche + Math.round(largeur), hauteur: h };
     npfMeteoBarre.placements += 1;
+    if (npfMeteoBarre.temps) npfMeteoTempsPlacer();
     if (npfMeteoBarre.ouvert) npfMeteoDetailPlacer();
+}
+
+/* ---------- v18.21 : barre de temps du vent (bouton pendule) ---------- */
+function npfMeteoTempsRemplir(e) {
+    const temps = document.getElementById('npf-meteo-temps');
+    if (!temps || !e) return;
+    const c = e.detail && e.detail.curseur;
+    npfMeteoDetailControle(temps.querySelector('.npf-meteo-temps-controle'), c ? Object.assign({}, c, { id: 'npf-vent-curseur-barre' }) : null);
+}
+
+/* Juste au-dessus de la barre météo, centrée sur le bloc Vent, dans la bande libre à sa hauteur (boutons des colonnes). */
+function npfMeteoTempsPlacer() {
+    const temps = document.getElementById('npf-meteo-temps');
+    const barre = document.getElementById('npf-meteo-barre');
+    const bloc = document.getElementById('npf-meteo-bloc-vent');
+    if (!temps || temps.hidden || !barre || barre.hidden || !bloc || bloc.hidden) return;
+    if (npfMeteoBarre.moving) { npfMeteoBarre.placeEnAttente = true; return; }
+    const W = window.innerWidth, H = window.innerHeight;
+    const rb = barre.getBoundingClientRect(), rk = bloc.getBoundingClientRect();
+    const y = rb.top - 6;
+    const h = Math.max(temps.offsetHeight, 40);
+    const bande = npfMeteoBande(npfMeteoObstacles(), y, h, W);
+    const l = Math.max(0, Math.min(NPF_METEO_TEMPS_MAX_PX, bande.d - bande.g));
+    let x = rk.left + rk.width / 2 - l / 2;
+    x = Math.max(bande.g, Math.min(x, bande.d - l));
+    temps.style.width = Math.round(l) + 'px';
+    temps.style.left = Math.round(x) + 'px';
+    temps.style.bottom = Math.round(H - y) + 'px';
+    npfMeteoBarre.tempsPlacements += 1;
+}
+
+function npfMeteoTempsMontrer() {
+    const e = npfMeteoEtats().vent;
+    if (!e || !e.visible) return;
+    npfMeteoBarre.temps = true;
+    const temps = document.getElementById('npf-meteo-temps');
+    npfMeteoTempsRemplir(e);
+    temps.hidden = false;
+    npfMeteoTempsPlacer();
+    npfMeteoBarreMaj();
+    if (npfMeteoBarre.ouvert) npfMeteoDetailPlacer();
+}
+
+function npfMeteoTempsCacher() {
+    npfMeteoBarre.temps = false;
+    const temps = document.getElementById('npf-meteo-temps');
+    if (temps) temps.hidden = true;
+    const p = document.getElementById('npf-vent-temps');
+    if (p) { p.classList.remove('npf-vent-temps-actif'); p.setAttribute('aria-pressed', 'false'); p.setAttribute('aria-label', 'Afficher la barre de temps du vent'); }
+    if (npfMeteoBarre.ouvert) npfMeteoDetailPlacer();
+}
+
+function npfMeteoTempsToggle() {
+    if (npfMeteoBarre.temps) npfMeteoTempsCacher(); else npfMeteoTempsMontrer();
 }
 
 /* ---------- Carte de détail ---------- */
@@ -73338,7 +73422,8 @@ function npfMeteoDetailPlacer() {
     if (!detail || detail.hidden || !bloc || !barre) return;
     const W = window.innerWidth, H = window.innerHeight;
     const rb = barre.getBoundingClientRect(), rk = bloc.getBoundingClientRect();
-    const y = rb.top - 6;
+    const temps = document.getElementById('npf-meteo-temps');   // v18.21 : au-dessus de la barre de temps si elle est affichée
+    const y = (temps && !temps.hidden ? Math.min(rb.top, temps.getBoundingClientRect().top) : rb.top) - 6;
     const h = detail.offsetHeight;
     const bande = npfMeteoBande(npfMeteoObstacles(), y, h, W);
     const l = Math.min(detail.offsetWidth, bande.d - bande.g);
@@ -73392,6 +73477,11 @@ function installNpfMeteoBarre() {
         if (cible.closest('#npf-vent-anim')) {   // v18.20
             event.preventDefault(); event.stopPropagation();
             if (typeof npfVentAnimToggle === 'function') npfVentAnimToggle();
+            return;
+        }
+        if (cible.closest('#npf-vent-temps')) {   // v18.21 : barre de temps seule (le détail n'est pas ouvert)
+            event.preventDefault(); event.stopPropagation();
+            npfMeteoTempsToggle();
             return;
         }
         const bloc = cible.closest('#npf-meteo-barre .npf-meteo-bloc');
@@ -73456,7 +73546,13 @@ function getNpfMeteoBarreEtat() {
             cases: b.querySelectorAll('.npf-meteo-bloc-echelle i').length, lecture: lecture ? lecture.textContent : null, rect: rect(b)
         };
     });
+    const temps = document.getElementById('npf-meteo-temps');   // v18.21
+    const pendule = document.getElementById('npf-vent-temps');
     return {
+        temps: { affichee: !!temps && !temps.hidden, etat: npfMeteoBarre.temps, rect: rect(temps), placements: npfMeteoBarre.tempsPlacements,
+            pendule: pendule && !pendule.closest('[hidden]') ? { rect: rect(pendule), actif: pendule.classList.contains('npf-vent-temps-actif'), svg: !!pendule.querySelector('svg'), texte: pendule.textContent.trim() } : null,
+            texte: temps && !temps.hidden ? temps.textContent.replace(/\s+/g, ' ').trim() : '',
+            curseur: (c => c ? { valeur: Number(c.value), max: Number(c.max), desactive: c.disabled, rect: rect(c) } : null)(temps && !temps.hidden ? temps.querySelector('input') : null) },
         visible: !!barre && !barre.hidden, blocs, rect: rect(barre), place: npfMeteoBarre.place, placements: npfMeteoBarre.placements,
         majs: npfMeteoBarre.majs, majsReportees: npfMeteoBarre.majsReportees,
         ouvert: npfMeteoBarre.ouvert, detail: detail && !detail.hidden ? { calque: detail.dataset.calque, texte: detail.textContent.replace(/\s+/g, ' ').trim(), rect: rect(detail),
@@ -74003,6 +74099,10 @@ function getNpfNuagesEtat() {
  *    à l'écran quel que soit le nombre d'images par seconde).
  * Champ du vent préparé UNE fois par heure affichée et par position de la carte (après chaque geste) : grille de l'écran au
  * pas de 6 px, interpolation bilinéaire des composantes du vent AROME (pas de 0,1°).
+ *
+ * v18.21 (retour d'essai iPad du 07/12/2026 : vents faibles presque invisibles) : même vitesse réelle ; tracé plus épais
+ * (2,6 px pour 0-10 kt, 2,0 px au moins), contour sombre fin pour 0-10 kt, longueur minimale du trait 9 / 7 / 4 px pour les
+ * classes 0-5, 5-10, 10-15 kt ; couleurs 0-5 et 5-10 kt foncées dans la palette commune (src/410 : légende et barbules).
  */
 const NPF_VENT_ANIM_CELLULE_PX = 6;
 const NPF_VENT_ANIM_PX_PAR_KT = 0.05;       // déplacement par image et par nœud (20 kt ≈ 1 px par image, ~60 px/s)
@@ -74016,6 +74116,17 @@ const NPF_VENT_ANIM_MESURE_MS = 2000;
 const NPF_VENT_ANIM_ESTOMPE = 0.9;          // traînée : chaque image garde 90 % de la précédente
 const NPF_VENT_ANIM_VIE_MIN = 40;
 const NPF_VENT_ANIM_VIE_MAX = 110;
+/* v18.21 (retour d'essai iPad de Bastien, 07/12/2026 : vents faibles presque invisibles). La VITESSE des particules ne change
+ * pas (vraie vitesse du vent) ; seul le TRACÉ change : trait plus épais, contour sombre fin comme les barbules, et longueur
+ * minimale du trait pour les classes faibles (le trait va de la particule vers l'arrière, dans le sens du vent, sur au moins
+ * cette longueur : une particule lente reste un petit trait bien visible au lieu d'un point). Par classe de NPF_VENT_CLASSES
+ * (0-5, 5-10, 10-15, 15-20, 20-25, 25-30, 30-40, 40-50, 50+ kt). */
+const NPF_VENT_ANIM_LARGEUR_PX = [2.6, 2.6, 2.2, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0];     // v18.20 : 1,6 pour toutes
+const NPF_VENT_ANIM_TRAIT_MIN_PX = [9, 7, 4, 0, 0, 0, 0, 0, 0];
+const NPF_VENT_ANIM_CONTOUR = 'rgba(15, 23, 42, 0.55)';                           // halo des barbules : 0,62
+const NPF_VENT_ANIM_CONTOUR_PX = 1.6;                                              // contour = trait + 1,6 px
+const NPF_VENT_ANIM_CONTOUR_CLASSES = 2;      // contour sombre pour les classes 0-5 et 5-10 kt seulement (sur les vents forts,
+                                              // les traînées de contour salissaient les couleurs : essai du 07/12)
 
 const npfVentAnim = {
     actif: false,
@@ -74054,6 +74165,8 @@ function npfVentAnimAllouer() {
     A.px = new Float32Array(NPF_VENT_ANIM_MAX); A.py = new Float32Array(NPF_VENT_ANIM_MAX);
     A.age = new Uint16Array(NPF_VENT_ANIM_MAX); A.vie = new Uint16Array(NPF_VENT_ANIM_MAX);
     A.k = new Uint8Array(NPF_VENT_ANIM_MAX);
+    A.seaux = NPF_VENT_CLASSES.map(() => new Uint16Array(NPF_VENT_ANIM_MAX));   // v18.21 : particules rangées par classe
+    A.nSeau = new Int32Array(NPF_VENT_CLASSES.length);
 }
 
 function npfVentAnimNaitre(i, jeune) {
@@ -74160,6 +74273,7 @@ function npfVentAnimImage(ts) {
     ctx.fillRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0);
     ctx.globalCompositeOperation = 'source-over';
     const n = A.n;
+    A.nSeau.fill(0);
     /* Pas réglé sur le temps écoulé (16,7 ms = 1) : même vitesse à l'écran à 60 ou à 30 images par seconde. */
     const tNow = ts || performance.now();
     const f = A.tPrec ? Math.max(0.5, Math.min(3, (tNow - A.tPrec) / 16.67)) : 1;
@@ -74171,22 +74285,39 @@ function npfVentAnimImage(ts) {
         const c = ch.cls[q];
         A.age[i] += 1;
         if (c === 255) { A.k[i] = 255; A.age[i] = A.vie[i]; continue; }   // hors de la grille AROME : renaît ailleurs
-        A.px[i] = x; A.py[i] = y;
-        A.x[i] = x + ch.vx[q] * f; A.y[i] = y + ch.vy[q] * f;
+        const sx = ch.vx[q], sy = ch.vy[q];
+        const nx = x + sx * f, ny = y + sy * f;
+        A.x[i] = nx; A.y[i] = ny;
         A.k[i] = c;
+        /* v18.21 : le trait va de la particule vers l'arrière, sur au moins NPF_VENT_ANIM_TRAIT_MIN_PX (classes faibles). */
+        const l = Math.hypot(sx, sy);
+        if (l === 0) { A.k[i] = 254; continue; }                         // calme plat : rien à tracer
+        const lg = Math.max(l * f, NPF_VENT_ANIM_TRAIT_MIN_PX[c] || 0);
+        A.px[i] = nx - sx / l * lg; A.py[i] = ny - sy / l * lg;
+        A.seaux[c][A.nSeau[c]] = i; A.nSeau[c] += 1;
     }
-    /* Un tracé par couleur (9 au plus) pour toutes les particules. */
-    ctx.lineWidth = 1.6;
-    ctx.lineCap = 'butt';
-    for (let c = 0; c < NPF_VENT_CLASSES.length; c += 1) {
+    /* v18.21 : contour sombre des classes faibles d'abord (un tracé par épaisseur), puis un tracé par couleur (9 au plus). */
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = NPF_VENT_ANIM_CONTOUR;
+    const nb = NPF_VENT_CLASSES.length, nc = Math.min(nb, NPF_VENT_ANIM_CONTOUR_CLASSES);
+    for (let c = 0; c < nc; c += 1) {
+        if (c > 0 && NPF_VENT_ANIM_LARGEUR_PX[c] === NPF_VENT_ANIM_LARGEUR_PX[c - 1]) continue;   // déjà dans le tracé précédent
         ctx.beginPath();
         let vide = true;
-        for (let i = 0; i < n; i += 1) {
-            if (A.k[i] !== c) continue;
-            ctx.moveTo(A.px[i], A.py[i]); ctx.lineTo(A.x[i], A.y[i]);
-            vide = false;
+        for (let k = c; k < nc && NPF_VENT_ANIM_LARGEUR_PX[k] === NPF_VENT_ANIM_LARGEUR_PX[c]; k += 1) {
+            const s = A.seaux[k];
+            for (let m = 0; m < A.nSeau[k]; m += 1) { const i = s[m]; ctx.moveTo(A.px[i], A.py[i]); ctx.lineTo(A.x[i], A.y[i]); vide = false; }
         }
         if (vide) continue;
+        ctx.lineWidth = NPF_VENT_ANIM_LARGEUR_PX[c] + NPF_VENT_ANIM_CONTOUR_PX;
+        ctx.stroke();
+    }
+    for (let c = 0; c < nb; c += 1) {
+        const s = A.seaux[c], m0 = A.nSeau[c];
+        if (!m0) continue;
+        ctx.beginPath();
+        for (let m = 0; m < m0; m += 1) { const i = s[m]; ctx.moveTo(A.px[i], A.py[i]); ctx.lineTo(A.x[i], A.y[i]); }
+        ctx.lineWidth = NPF_VENT_ANIM_LARGEUR_PX[c];
         ctx.strokeStyle = NPF_VENT_CLASSES[c].couleur;
         ctx.stroke();
     }
