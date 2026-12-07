@@ -44,6 +44,9 @@
  * v18.21 (retour d'essai iPad du 07/12/2026) : classes faibles (0-5 et 5-10 kt) FONCÉES (légende, barbules et particules :
  * mêmes couleurs) ; bouton pendule du bloc Vent (src/420) : barre de temps seule (2e curseur npf-vent-curseur-barre,
  * même réglage d'heure que celui du détail) ; DIAG : « barre de temps affichée / cachée ».
+ * v18.22 (demande de Bastien du 07/12/2026) : couleurs des barbules et de leur légende REVENUES à la v18.20 (les classes
+ * foncées de la v18.21 sont retirées) ; pendant l'animation, voile coloré continu + particules blanches fines (src/440) et
+ * légende en dégradé continu (kt) ; DIAG : version et état du voile.
  */
 const NPF_VENT_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-';
 const NPF_VENT_NIVEAUX = [
@@ -76,8 +79,8 @@ const NPF_VENT_GPS_FRAIS_MS = 15000;              // position GPS plus vieille :
 const NPF_VENT_GPS_MESSAGE_MS = 10000;
 /* Palette douce (façon Windy), en nœuds. */
 const NPF_VENT_CLASSES = [
-    { max: 5, couleur: '#4f86d4', libelle: '0' },     // v18.21 : foncé (v18.16 à v18.20 : #8fb8e8, mal vu sur la carte OACI)
-    { max: 10, couleur: '#1f9cb8', libelle: '5' },    // v18.21 : foncé (v18.16 à v18.20 : #5cc3d6)
+    { max: 5, couleur: '#8fb8e8', libelle: '0' },     // v18.22 : couleur v18.20 revenue (v18.21 : #4f86d4)
+    { max: 10, couleur: '#5cc3d6', libelle: '5' },    // v18.22 : couleur v18.20 revenue (v18.21 : #1f9cb8)
     { max: 15, couleur: '#5bc78f', libelle: '10' },
     { max: 20, couleur: '#a9d15a', libelle: '15' },
     { max: 25, couleur: '#ead64a', libelle: '20' },
@@ -226,6 +229,7 @@ function npfVentEnsureCouche() {
 
 function npfVentRetirerCouche() {
     if (npfVent.couche && map.hasLayer(npfVent.couche)) { try { map.removeLayer(npfVent.couche); } catch (_) {} }
+    if (typeof npfVentVoileRetirer === 'function') npfVentVoileRetirer();   // v18.22 : voile de l'animation retiré aussi
     npfVent.barbules = 0;
 }
 
@@ -383,12 +387,13 @@ function npfVentBlocEtat(etat = npfVentEtatNiveau()) {
         { texte: `Réseau en vert jusqu'à ${NPF_VENT_RESEAU_FRAIS_H} h, en rouge au-delà ; rien au-delà de ${NPF_VENT_RESEAU_MAX_H} h` }
     ];
     const anime = typeof npfVentAnimActive === 'function' && npfVentAnimActive();
-    if (anime) lignes.push({ texte: 'Animation : particules dans le sens du vent (mêmes couleurs que les barbules) ; au sol seulement' });
+    if (anime) lignes.push({ texte: 'Animation : voile coloré selon la force du vent, particules blanches dans le sens du vent ; au sol seulement' });   // v18.22
+    const degrade = anime && typeof npfVentVoileDegrade === 'function' ? npfVentVoileDegrade() : null;   // v18.22 : légende continue
     const heureBloc = etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : (prevision ? npfVentHhZ(new Date(etat.cible)) : '--Z');
     return {
         visible: npfVent.visible, nom: `Vent ${info.bouton}`, heure: prevision ? `${heureBloc} +${npfVent.decalageH} h` : heureBloc,
         etatHeure: prevision && etat.heure ? 'prevision' : (aJour ? 'ok' : 'vieux'), reseau: reseauTxt,
-        echelle: NPF_VENT_CLASSES.map(c => ({ couleur: c.couleur, libelle: c.libelle })), message, messageClasse, injoignable: npfVent.injoignable,
+        echelle: NPF_VENT_CLASSES.map(c => ({ couleur: c.couleur, libelle: c.libelle })), degrade, message, messageClasse, injoignable: npfVent.injoignable,
         lecture: anime, lecturePossible: npfVent.visible && !npfVent.gpsRapide && (anime || !!etat.heure),   // v18.20 : ▶ / ❚❚
         detail: { titre: `Vent ${info.bouton}`, unite: 'kt', lignes, message: texte, source: 'Météo-France AROME', curseur: npfVentCurseurEtat(etat) }
     };
@@ -929,13 +934,15 @@ function getNpfVentDiagLine() {
         ? npfVentHhZ(new Date(r.reseau)) + ' (' + Math.round(r.ageH) + ' h, ' + (r.aJour ? 'à jour' : 'VIEUX') + (r.source === 'iPad' ? ', iPad' : '') + ')'
         : '—')).join(' · ');
     const A = typeof npfVentAnim !== 'undefined' ? npfVentAnim : null;
-    return 'VENT (v18.21) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
+    return 'VENT (v18.22) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
         + (doc ? ' (' + doc.niveauArome + ')' : '')
         + ' | réseau ' + (etat.reseau ? npfVentHhZ(etat.reseau) + ' (' + Math.round(etat.ageReseauH) + ' h)' : '—')
         + ' | heure affichée ' + (etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : 'aucune' + (etat.raison ? ' (' + etat.raison + ')' : ''))
         + (npfVent.decalageH > 0 ? ' (prévision +' + npfVent.decalageH + ' h' + (etat.source ? ', ' + etat.source : '') + ')' : ' (heure en cours)')
         + ' | animation ' + (A && A.actif ? 'oui (' + A.n + ' particules, ' + (A.fps ? Math.round(A.fps) + ' i/s' : 'i/s en mesure') + ', image ' + A.imageMs.toFixed(1) + ' ms'
-            + (A.reductions ? ', réduite ' + A.reductions + ' fois' : '') + ')' : 'non' + (A && A.arretRaison ? ' (arrêtée : ' + A.arretRaison + ')' : ''))
+            + (A.reductions ? ', réduite ' + A.reductions + ' fois' : '') + ')'
+            + ', voile ' + (A.voile && map.hasLayer(A.voile) ? 'affiché (' + Math.round(A.voile.options.opacity * 100) + ' %, image ' + A.voileMs + ' ms, ' + A.voiles + ' image(s))' : (A.voileTravail ? 'en préparation' : 'absent'))   // v18.22
+            : 'non' + (A && A.arretRaison ? ' (arrêtée : ' + A.arretRaison + ')' : ''))
         + ' | barre de temps ' + (typeof npfMeteoBarre !== 'undefined' && npfMeteoBarre.temps ? 'affichée' : 'cachée')   // v18.21 : bouton pendule
         + ' | coupure GPS ' + (npfVent.gpsCoupureA ? npfMeteoHhMmSs(npfVent.gpsCoupureA) + ' (' + npfVent.gpsCoupureKt + ' kt, ' + npfVent.gpsCoupures + ' fois)' : 'aucune')
         + (npfVent.gpsRapide ? ' (COMMANDES BLOQUÉES, vitesse > ' + NPF_VENT_GPS_COUPURE_KT + ' kt)' : '')

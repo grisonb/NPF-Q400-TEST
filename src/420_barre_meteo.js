@@ -177,6 +177,14 @@ function npfMeteoEchelleHtml(echelle) {
     return (echelle || []).map(c => `<i style="background:${String(c.couleur).replace(/[^#0-9a-fA-F]/g, '')}"></i>`).join('');
 }
 
+/* v18.22 : dégradé continu (voile de l'animation du vent) : [{ kt, couleur }] -> linear-gradient (couleurs et positions
+ * nettoyées : chiffres hexadécimaux et nombres seulement). */
+function npfMeteoDegradeCss(degrade) {
+    const d = degrade || [];
+    const max = d.length ? Number(d[d.length - 1].kt) || 1 : 1;
+    return 'linear-gradient(90deg, ' + d.map(c => `${String(c.couleur).replace(/[^#0-9a-fA-F]/g, '')} ${Math.round((Number(c.kt) || 0) / max * 1000) / 10}%`).join(', ') + ')';
+}
+
 /* Mise à jour de la barre (texte et classes seulement ; appelée par les calques, jamais à chaque image d'un geste). */
 function npfMeteoBarreMaj() {
     if (npfMeteoBarre.moving) { if (!npfMeteoBarre.majEnAttente) npfMeteoBarre.majsReportees += 1; npfMeteoBarre.majEnAttente = true; return; }
@@ -218,8 +226,11 @@ function npfMeteoBarreMaj() {
             if (npfMeteoBarre.temps) npfMeteoTempsRemplir(e);
         }
         const echelle = bloc.querySelector('.npf-meteo-bloc-echelle');
-        const cle = (e.echelle || []).map(x => x.couleur).join('|');
-        if (echelle.dataset.cle !== cle) { echelle.dataset.cle = cle; echelle.innerHTML = npfMeteoEchelleHtml(e.echelle); }
+        const cle = e.degrade ? 'degrade|' + e.degrade.map(x => x.couleur).join('|') : (e.echelle || []).map(x => x.couleur).join('|');   // v18.22
+        if (echelle.dataset.cle !== cle) {
+            echelle.dataset.cle = cle;
+            echelle.innerHTML = e.degrade ? `<i class="npf-meteo-degrade" style="background:${npfMeteoDegradeCss(e.degrade)}"></i>` : npfMeteoEchelleHtml(e.echelle);
+        }
         const message = bloc.querySelector('.npf-meteo-bloc-message');
         npfMeteoTexte(message, e.message || '');
         message.classList.toggle('npf-meteo-message-erreur', e.messageClasse === 'erreur');
@@ -352,7 +363,15 @@ function npfMeteoDetailRemplir(e) {
     const detail = document.getElementById('npf-meteo-detail');
     if (!detail || !e) return;
     const d = e.detail || {};
-    const echelle = (d.echelle || e.echelle || []).map(c => `<span class="npf-meteo-detail-case"><i style="background:${String(c.couleur).replace(/[^#0-9a-fA-F]/g, '')}"></i>${npfMeteoEchapper(c.libelle)}</span>`).join('');
+    let echelle = (d.echelle || e.echelle || []).map(c => `<span class="npf-meteo-detail-case"><i style="background:${String(c.couleur).replace(/[^#0-9a-fA-F]/g, '')}"></i>${npfMeteoEchapper(c.libelle)}</span>`).join('');
+    if (e.degrade && e.degrade.length > 1) {   // v18.22 : animation du vent : dégradé continu gradué en kt
+        const max = Number(e.degrade[e.degrade.length - 1].kt) || 1;
+        const graduations = e.degrade.filter(c => (Number(c.kt) || 0) % 10 === 0).map(c => {
+            const kt = Number(c.kt) || 0;
+            return `<span style="left:${Math.round(kt / max * 1000) / 10}%">${kt}${kt === max ? '+' : ''}</span>`;
+        }).join('');
+        echelle = `<span class="npf-meteo-detail-degrade"><i style="background:${npfMeteoDegradeCss(e.degrade)}"></i><span class="npf-meteo-detail-graduations">${graduations}</span></span>`;
+    }
     const html = `
         <div class="npf-meteo-detail-titre">${npfMeteoEchapper(d.titre || e.nom)}</div>
         <div class="npf-meteo-detail-echelle">${echelle}<span class="npf-meteo-detail-unite">${npfMeteoEchapper(d.unite || '')}</span></div>

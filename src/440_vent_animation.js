@@ -17,11 +17,23 @@
  * v18.21 (retour d'essai iPad du 07/12/2026 : vents faibles presque invisibles) : même vitesse réelle ; tracé plus épais
  * (2,6 px pour 0-10 kt, 2,0 px au moins), contour sombre fin pour 0-10 kt, longueur minimale du trait 9 / 7 / 4 px pour les
  * classes 0-5, 5-10, 10-15 kt ; couleurs 0-5 et 5-10 kt foncées dans la palette commune (src/410 : légende et barbules).
+ * -> ABANDONNÉ en v18.22 (traits épais pas aimés par Bastien).
+ *
+ * v18.22 (demande de Bastien du 07/12/2026, modèle : copie d'écran Windy) : couleur GLOBALE + traits fins.
+ *  - VOILE COLORÉ sous les particules, pendant l'animation SEULEMENT : couleur continue selon la force du vent (bleu-violet
+ *    pour le vent faible, bleu-vert, vert, puis jaune, orange, rouge, violet pour le vent fort), interpolation bilinéaire (pas
+ *    de carrés), un peu plus transparent que Windy (carte OACI lisible) ; UNE image par niveau et par heure (comme NUAGES :
+ *    petite image Mercator, L.imageOverlay, niveau 417), JAMAIS à chaque image de l'animation ; elle suit la carte comme les
+ *    autres calques ; retirée quand l'animation s'arrête (bouton, calque éteint, arrière-plan, garde GPS > 50 kt) ;
+ *  - PARTICULES FINES : petits traits blancs semi-transparents (1 px), courts, bien espacés, sans contour, au-dessus du
+ *    voile ; vraie vitesse du vent (inchangée) ;
+ *  - la légende de la barre météo montre ce dégradé (kt) pendant l'animation (src/410, src/420) ; sans animation, barbules
+ *    et légende comme en v18.20.
  */
 const NPF_VENT_ANIM_CELLULE_PX = 6;
 const NPF_VENT_ANIM_PX_PAR_KT = 0.05;       // déplacement par image et par nœud (20 kt ≈ 1 px par image, ~60 px/s)
 const NPF_VENT_ANIM_PAS_MAX_PX = 3.5;
-const NPF_VENT_ANIM_DENSITE_PX2 = 450;      // une particule pour 450 px² d'écran
+const NPF_VENT_ANIM_DENSITE_PX2 = 800;      // v18.22 : une particule pour 800 px² d'écran (v18.20 / v18.21 : 450), traits bien espacés
 const NPF_VENT_ANIM_MAX = 2500;
 const NPF_VENT_ANIM_MIN = 300;
 const NPF_VENT_ANIM_FPS_BAS = 40;
@@ -30,17 +42,28 @@ const NPF_VENT_ANIM_MESURE_MS = 2000;
 const NPF_VENT_ANIM_ESTOMPE = 0.9;          // traînée : chaque image garde 90 % de la précédente
 const NPF_VENT_ANIM_VIE_MIN = 40;
 const NPF_VENT_ANIM_VIE_MAX = 110;
-/* v18.21 (retour d'essai iPad de Bastien, 07/12/2026 : vents faibles presque invisibles). La VITESSE des particules ne change
- * pas (vraie vitesse du vent) ; seul le TRACÉ change : trait plus épais, contour sombre fin comme les barbules, et longueur
- * minimale du trait pour les classes faibles (le trait va de la particule vers l'arrière, dans le sens du vent, sur au moins
- * cette longueur : une particule lente reste un petit trait bien visible au lieu d'un point). Par classe de NPF_VENT_CLASSES
- * (0-5, 5-10, 10-15, 15-20, 20-25, 25-30, 30-40, 40-50, 50+ kt). */
-const NPF_VENT_ANIM_LARGEUR_PX = [2.6, 2.6, 2.2, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0];     // v18.20 : 1,6 pour toutes
-const NPF_VENT_ANIM_TRAIT_MIN_PX = [9, 7, 4, 0, 0, 0, 0, 0, 0];
-const NPF_VENT_ANIM_CONTOUR = 'rgba(15, 23, 42, 0.55)';                           // halo des barbules : 0,62
-const NPF_VENT_ANIM_CONTOUR_PX = 1.6;                                              // contour = trait + 1,6 px
-const NPF_VENT_ANIM_CONTOUR_CLASSES = 2;      // contour sombre pour les classes 0-5 et 5-10 kt seulement (sur les vents forts,
-                                              // les traînées de contour salissaient les couleurs : essai du 07/12)
+/* v18.22 : particules fines blanches (les traits épais, contours et longueurs minimales de la v18.21 sont retirés). */
+const NPF_VENT_ANIM_TRAIT = 'rgba(255, 255, 255, 0.85)';
+const NPF_VENT_ANIM_TRAIT_PX = 1;
+const NPF_VENT_ANIM_TRAIT_MIN_PX = 1.5;     // un trait très court reste un petit tiret (jamais un point invisible)
+/* v18.22 : voile coloré. Dégradé continu par paliers (kt -> couleur), interpolé linéairement entre deux paliers. */
+const NPF_VENT_VOILE_PALIERS = [
+    [0, [98, 113, 183]],     // bleu-violet (calme)
+    [5, [61, 110, 178]],
+    [8, [62, 150, 172]],     // bleu-vert
+    [12, [70, 165, 125]],
+    [16, [80, 175, 80]],     // vert
+    [21, [170, 190, 60]],
+    [25, [225, 205, 60]],    // jaune
+    [30, [235, 150, 55]],    // orange
+    [36, [220, 85, 60]],     // rouge
+    [44, [185, 55, 105]],
+    [52, [140, 60, 165]],    // violet
+    [65, [105, 55, 150]]
+];
+const NPF_VENT_VOILE_OPACITE = 0.5;
+const NPF_VENT_VOILE_ECHELLE_MAX_KT = 60;      // légende : 0 à 60 kt
+const NPF_VENT_VOILE_SUR_ECHANTILLON = 2;      // image 2 fois plus fine que la grille AROME (0,05°), lissée par le navigateur
 
 const npfVentAnim = {
     actif: false,
@@ -65,6 +88,12 @@ const npfVentAnim = {
     demarrages: 0,
     preparations: 0,
     arretRaison: '',
+    voile: null,            // v18.22 : L.imageOverlay du voile coloré
+    voileCle: '',
+    voileUrl: '',
+    voileTravail: '',       // clé de l'image en cours de fabrication
+    voileMs: 0,
+    voiles: 0,
     installed: false
 };
 
@@ -79,8 +108,6 @@ function npfVentAnimAllouer() {
     A.px = new Float32Array(NPF_VENT_ANIM_MAX); A.py = new Float32Array(NPF_VENT_ANIM_MAX);
     A.age = new Uint16Array(NPF_VENT_ANIM_MAX); A.vie = new Uint16Array(NPF_VENT_ANIM_MAX);
     A.k = new Uint8Array(NPF_VENT_ANIM_MAX);
-    A.seaux = NPF_VENT_CLASSES.map(() => new Uint16Array(NPF_VENT_ANIM_MAX));   // v18.21 : particules rangées par classe
-    A.nSeau = new Int32Array(NPF_VENT_CLASSES.length);
 }
 
 function npfVentAnimNaitre(i, jeune) {
@@ -141,6 +168,121 @@ function npfVentAnimChamp(etat, taille, mx, my, W, H) {
     return { cols, rows, vx, vy, cls };
 }
 
+/* ---------- v18.22 : voile coloré (une image par niveau et par heure) ---------- */
+let npfVentVoileTableCache = null;
+function npfVentVoileTable() {       // couleur pour 0..254 kt (octet de force AROME)
+    if (npfVentVoileTableCache) return npfVentVoileTableCache;
+    const t = new Uint8Array(256 * 3), P = NPF_VENT_VOILE_PALIERS;
+    for (let kt = 0; kt < 256; kt += 1) {
+        let k = 0;
+        while (k < P.length - 2 && kt > P[k + 1][0]) k += 1;
+        const [a, ca] = P[k], [b, cb] = P[k + 1];
+        const w = Math.max(0, Math.min(1, (kt - a) / (b - a)));
+        for (let c = 0; c < 3; c += 1) t[kt * 3 + c] = Math.round(ca[c] + (cb[c] - ca[c]) * w);
+    }
+    npfVentVoileTableCache = t;
+    return t;
+}
+
+function npfVentVoileCouleur(kt) {
+    const t = npfVentVoileTable(), k = Math.max(0, Math.min(255, Math.round(kt))) * 3;
+    return '#' + [t[k], t[k + 1], t[k + 2]].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+/* Dégradé de la légende (src/410 -> src/420) : couleurs tous les 5 kt de 0 à 60 kt. */
+function npfVentVoileDegrade() {
+    const pas = 5, out = [];
+    for (let kt = 0; kt <= NPF_VENT_VOILE_ECHELLE_MAX_KT; kt += pas) out.push({ kt, couleur: npfVentVoileCouleur(kt) });
+    return out;
+}
+
+/* Image Mercator du voile : force du vent interpolée (bilinéaire) entre les points AROME, points sans donnée transparents. */
+function npfVentVoileFabriquer(f, g) {
+    const merc = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+    const nord = g.nord + g.pas / 2, sud = g.nord - (g.nj - 1) * g.pas - g.pas / 2;
+    const ouest = g.ouest - g.pas / 2, est = g.ouest + (g.ni - 1) * g.pas + g.pas / 2;
+    const yN = merc(nord), yS = merc(sud);
+    const S = NPF_VENT_VOILE_SUR_ECHANTILLON;
+    const W = g.ni * S, H = Math.min(1400, Math.round(g.nj * 1.5 * S));
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(W, H);
+    const d = img.data, table = npfVentVoileTable(), ni = g.ni;
+    const i0s = new Int32Array(W), txs = new Float32Array(W);
+    for (let x = 0; x < W; x += 1) {
+        const fi = Math.max(0, Math.min(ni - 1, (ouest + (x + 0.5) / W * (est - ouest) - g.ouest) / g.pas));
+        i0s[x] = Math.min(ni - 2, Math.floor(fi)); txs[x] = fi - i0s[x];
+    }
+    for (let r = 0; r < H; r += 1) {
+        const y = yN + (r + 0.5) / H * (yS - yN);
+        const lat = (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
+        const fj = Math.max(0, Math.min(g.nj - 1, (g.nord - lat) / g.pas));
+        const j0 = Math.min(g.nj - 2, Math.floor(fj)), ty = fj - j0;
+        for (let x = 0; x < W; x += 1) {
+            const i0 = i0s[x], tx = txs[x], a = j0 * ni + i0;
+            const v = [f[a], f[a + 1], f[a + ni], f[a + ni + 1]];
+            const w = [(1 - tx) * (1 - ty), tx * (1 - ty), (1 - tx) * ty, tx * ty];
+            let s = 0, sw = 0;
+            for (let q = 0; q < 4; q += 1) if (v[q] !== 255) { s += v[q] * w[q]; sw += w[q]; }
+            const k = (r * W + x) * 4;
+            if (sw < 0.5) { d[k + 3] = 0; continue; }            // bord de la grille / pas de donnée : transparent
+            const c = Math.min(254, Math.round(s / sw)) * 3;
+            d[k] = table[c]; d[k + 1] = table[c + 1]; d[k + 2] = table[c + 2]; d[k + 3] = 255;
+        }
+    }
+    ctx.putImageData(img, 0, 0);
+    const bornes = L.latLngBounds([[sud, ouest], [nord, est]]);
+    return new Promise(resolve => canvas.toBlob(b => { canvas.width = 0; canvas.height = 0; resolve({ blob: b, bornes }); }, 'image/png'));
+}
+
+function npfVentVoileEnsurePane() {
+    if (!map.getPane('npfVentVoilePane')) {
+        const pane = map.createPane('npfVentVoilePane');
+        pane.style.zIndex = '417';            // au-dessus des nuages (416), sous le radar / les particules (418) et la foudre (419)
+        pane.style.pointerEvents = 'none';
+    }
+}
+
+function npfVentVoileRetirer() {
+    const A = npfVentAnim;
+    if (A.voile) { try { map.removeLayer(A.voile); } catch (_) {} }
+    A.voile = null;
+    if (A.voileUrl) { try { URL.revokeObjectURL(A.voileUrl); } catch (_) {} }
+    A.voileUrl = ''; A.voileCle = ''; A.voileTravail = '';
+}
+
+/* Appelé à chaque préparation (fin de geste, heure ou niveau changé) : rien à faire si l'image de cette heure est déjà là. */
+function npfVentVoileMaj(etat) {
+    const A = npfVentAnim;
+    const g = etat.doc.grille;
+    const cle = (etat.doc.niveau || npfVent.niveau) + '|' + (etat.heure.reseau || etat.doc.reseau || '') + '|' + etat.heure.valide;
+    if ((A.voileCle === cle && A.voile) || A.voileTravail === cle) return;
+    const dec = npfVentDecoder(etat.doc, etat.heure);
+    if (!dec || !dec.f || dec.f.length !== g.ni * g.nj) return;
+    A.voileTravail = cle;
+    const t0 = performance.now();
+    npfVentVoileFabriquer(dec.f, g).then(res => {
+        if (A.voileTravail !== cle) return;
+        A.voileTravail = '';
+        if (!A.actif || !res.blob) return;
+        const url = URL.createObjectURL(res.blob);
+        npfVentVoileEnsurePane();
+        const ancienne = A.voileUrl;
+        if (!A.voile) {
+            A.voile = L.imageOverlay(url, res.bornes, { pane: 'npfVentVoilePane', interactive: false, className: 'npf-vent-voile', opacity: NPF_VENT_VOILE_OPACITE });
+            A.voile.addTo(map);
+        } else {
+            A.voile.setUrl(url);
+            A.voile.setBounds(res.bornes);
+        }
+        A.voileUrl = url; A.voileCle = cle;
+        A.voiles += 1;
+        A.voileMs = Math.round(performance.now() - t0);
+        if (ancienne) setTimeout(() => { try { URL.revokeObjectURL(ancienne); } catch (_) {} }, 2000);
+    }).catch(() => { if (A.voileTravail === cle) A.voileTravail = ''; });
+}
+
 /* Appelé par npfVentDessiner (src/410) à la place des barbules : canvas remis en place, champ recalculé, boucle relancée. */
 function npfVentAnimPreparer(etat, canvas) {
     const A = npfVentAnim;
@@ -160,7 +302,8 @@ function npfVentAnimPreparer(etat, canvas) {
     A.canvas = canvas; A.ctx = ctx;
     A.zone = { x0: mx, y0: my, x1: mx + taille.x, y1: my + taille.y };
     A.champ = null;
-    if (!etat.heure || !etat.doc || !etat.doc.grille) return;       // pas de donnée pour cette heure : rien
+    if (!etat.heure || !etat.doc || !etat.doc.grille) { npfVentVoileRetirer(); return; }   // pas de donnée pour cette heure : rien
+    npfVentVoileMaj(etat);                                          // v18.22 : image du voile (une par niveau et par heure)
     const t0 = performance.now();
     A.champ = npfVentAnimChamp(etat, taille, mx, my, W, H);
     A.champMs = Math.round(performance.now() - t0);
@@ -187,11 +330,12 @@ function npfVentAnimImage(ts) {
     ctx.fillRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0);
     ctx.globalCompositeOperation = 'source-over';
     const n = A.n;
-    A.nSeau.fill(0);
     /* Pas réglé sur le temps écoulé (16,7 ms = 1) : même vitesse à l'écran à 60 ou à 30 images par seconde. */
     const tNow = ts || performance.now();
     const f = A.tPrec ? Math.max(0.5, Math.min(3, (tNow - A.tPrec) / 16.67)) : 1;
     A.tPrec = tNow;
+    /* v18.22 : un seul tracé, traits blancs fins (1 px), sans contour. */
+    ctx.beginPath();
     for (let i = 0; i < n; i += 1) {
         const x = A.x[i], y = A.y[i];
         if (A.age[i] >= A.vie[i] || x < z.x0 || x >= z.x1 || y < z.y0 || y >= z.y1) { npfVentAnimNaitre(i, true); continue; }
@@ -203,38 +347,16 @@ function npfVentAnimImage(ts) {
         const nx = x + sx * f, ny = y + sy * f;
         A.x[i] = nx; A.y[i] = ny;
         A.k[i] = c;
-        /* v18.21 : le trait va de la particule vers l'arrière, sur au moins NPF_VENT_ANIM_TRAIT_MIN_PX (classes faibles). */
         const l = Math.hypot(sx, sy);
-        if (l === 0) { A.k[i] = 254; continue; }                         // calme plat : rien à tracer
-        const lg = Math.max(l * f, NPF_VENT_ANIM_TRAIT_MIN_PX[c] || 0);
+        if (l === 0) continue;                                           // calme plat : rien à tracer
+        const lg = Math.max(l * f, NPF_VENT_ANIM_TRAIT_MIN_PX);
         A.px[i] = nx - sx / l * lg; A.py[i] = ny - sy / l * lg;
-        A.seaux[c][A.nSeau[c]] = i; A.nSeau[c] += 1;
+        ctx.moveTo(A.px[i], A.py[i]); ctx.lineTo(nx, ny);
     }
-    /* v18.21 : contour sombre des classes faibles d'abord (un tracé par épaisseur), puis un tracé par couleur (9 au plus). */
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = NPF_VENT_ANIM_CONTOUR;
-    const nb = NPF_VENT_CLASSES.length, nc = Math.min(nb, NPF_VENT_ANIM_CONTOUR_CLASSES);
-    for (let c = 0; c < nc; c += 1) {
-        if (c > 0 && NPF_VENT_ANIM_LARGEUR_PX[c] === NPF_VENT_ANIM_LARGEUR_PX[c - 1]) continue;   // déjà dans le tracé précédent
-        ctx.beginPath();
-        let vide = true;
-        for (let k = c; k < nc && NPF_VENT_ANIM_LARGEUR_PX[k] === NPF_VENT_ANIM_LARGEUR_PX[c]; k += 1) {
-            const s = A.seaux[k];
-            for (let m = 0; m < A.nSeau[k]; m += 1) { const i = s[m]; ctx.moveTo(A.px[i], A.py[i]); ctx.lineTo(A.x[i], A.y[i]); vide = false; }
-        }
-        if (vide) continue;
-        ctx.lineWidth = NPF_VENT_ANIM_LARGEUR_PX[c] + NPF_VENT_ANIM_CONTOUR_PX;
-        ctx.stroke();
-    }
-    for (let c = 0; c < nb; c += 1) {
-        const s = A.seaux[c], m0 = A.nSeau[c];
-        if (!m0) continue;
-        ctx.beginPath();
-        for (let m = 0; m < m0; m += 1) { const i = s[m]; ctx.moveTo(A.px[i], A.py[i]); ctx.lineTo(A.x[i], A.y[i]); }
-        ctx.lineWidth = NPF_VENT_ANIM_LARGEUR_PX[c];
-        ctx.strokeStyle = NPF_VENT_CLASSES[c].couleur;
-        ctx.stroke();
-    }
+    ctx.lineCap = 'butt';
+    ctx.lineWidth = NPF_VENT_ANIM_TRAIT_PX;
+    ctx.strokeStyle = NPF_VENT_ANIM_TRAIT;
+    ctx.stroke();
     const dt = performance.now() - t0;
     A.imageMs = A.imageMs ? A.imageMs * 0.9 + dt * 0.1 : dt;
     A.images += 1;
@@ -272,6 +394,7 @@ function npfVentAnimArreter(raison) {
     A.arretRaison = raison || '';
     if (A.raf) { cancelAnimationFrame(A.raf); A.raf = 0; }
     A.champ = null;
+    npfVentVoileRetirer();      // v18.22
     if (A.ctx && A.canvas) { try { A.ctx.clearRect(0, 0, A.canvas.width, A.canvas.height); } catch (_) {} }
     A.ctx = null; A.canvas = null;
     npfVentDessiner();          // barbules de retour (canvas Retina)
@@ -298,6 +421,8 @@ function getNpfVentAnimEtat() {
         actif: A.actif, n: A.n, cible: A.cible, fps: Math.round(A.fps * 10) / 10, fpsMin: Math.round(A.fpsMin * 10) / 10,
         imageMs: Math.round(A.imageMs * 100) / 100, champMs: A.champMs, images: A.images, reductions: A.reductions,
         augmentations: A.augmentations, demarrages: A.demarrages, preparations: A.preparations, arretRaison: A.arretRaison,
-        enCours: !!A.raf, canvas: A.canvas ? { w: A.canvas.width, h: A.canvas.height } : null
+        enCours: !!A.raf, canvas: A.canvas ? { w: A.canvas.width, h: A.canvas.height } : null,
+        voile: { present: !!(A.voile && map.hasLayer(A.voile)), cle: A.voileCle, opacite: A.voile ? A.voile.options.opacity : null,
+            images: A.voiles, ms: A.voileMs, enFabrication: !!A.voileTravail }   // v18.22
     };
 }

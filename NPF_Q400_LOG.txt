@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 07/12/2026
-Version de travail actuelle : TEST v18.21
+Version de travail actuelle : TEST v18.22
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -651,7 +651,13 @@ NON IMPLÉMENTÉ / OUVERT :
 - v18.21 : animation du vent, vents faibles bien visibles (même vitesse réelle ; trait plus épais, contour sombre fin et
   trait plus long pour 0-10 kt ; couleurs 0-5 et 5-10 kt foncées dans la légende, les barbules et les particules) ; bouton
   PENDULE dans le bloc Vent : barre de temps seule (Maintenant -> +24 h) au-dessus de la barre météo, sans le détail ;
-  DIAG « VENT (v18.21) » : barre de temps affichée / cachée. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
+  DIAG « VENT (v18.21) » : barre de temps affichée / cachée. Traits épais pas aimés par Bastien (ABANDONNÉ en v18.22) ;
+  POUSSÉE le 07/12/2026 (7f4e63e) ;
+- v18.22 : animation du vent façon Windy : VOILE COLORÉ continu sous les particules (bleu-violet pour le vent faible, bleu-vert,
+  vert, jaune, orange, rouge, violet ; transparence 50 %, une image par niveau et par heure, jamais par image de
+  l'animation, retiré à l'arrêt et par la garde GPS) ; PARTICULES FINES blanches (1 px, sans contour) ; légende en dégradé
+  continu (kt) pendant l'animation ; sans animation, barbules et légende comme en v18.20 (couleurs v18.20 revenues).
+  DIAG « VENT (v18.22) » : voile. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2553,6 +2559,87 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.22 — ANIMATION DU VENT FAÇON WINDY : VOILE COLORÉ CONTINU + PARTICULES FINES BLANCHES
+Date : 07/12/2026
+Base fonctionnelle : v18.21 (commit 7f4e63e, poussée le 07/12/2026). Seule la TEST change : pérenne, RUN, BFG, NAS et VPS
+inchangés (VPS non touché). sia.js inchangé. Moteur de tuiles, séquenceur, RTBA, météo des pélics, radar, foudre, nuages,
+FdS / GAAR, téléchargement et prévision du vent, garde GPS, bouton pendule et barre de temps, prototype (hors numéros de
+version) : INCHANGÉS. Service worker : seul SW_VERSION change (sw-v18-22_vent-voile).
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- v18.21 poussée le 07/12/2026 (7f4e63e) ; GitHub Pages vérifié (sw.js sw-v18-21_vent-pendule, index.html en appv=v18.21,
+  manifest v18.21, script.js avec le bouton pendule et le nouveau tracé des vents faibles).
+- Retour de Bastien (07/12) : les traits épais de la v18.21 ne plaisent pas ; demande d'une couleur GLOBALE avec des traits
+  fins, comme Windy (copie d'écran Windy fournie comme modèle). Traits épais / contours / longueurs minimales v18.21 :
+  ABANDONNÉ.
+
+A. VOILE COLORÉ (src/440 ; pendant l'animation SEULEMENT)
+- Couleur continue selon la force du vent sous les particules, dégradé inspiré de Windy par paliers (kt) : 0 bleu-violet,
+  8 bleu-vert, 16 vert, 25 jaune, 30 orange, 36 rouge, 52 violet (65+ violet foncé) ; interpolation linéaire entre paliers.
+- Force interpolée en bilinéaire entre les points AROME (0,1°) dans une petite image Mercator 2 fois plus fine que la grille
+  (342 x 348), lissée par le navigateur à l'affichage : aucun carré visible ; points sans donnée transparents.
+- UNE image par niveau et par heure (clé niveau | réseau | heure valable), fabriquée comme celle des NUAGES (L.imageOverlay,
+  calque à part npfVentVoilePane, niveau 417 : au-dessus des nuages 416, sous radar / particules 418 et foudre 419) ;
+  JAMAIS refaite à chaque image de l'animation ni après un geste (elle suit la carte comme les autres calques) ; refaite
+  une fois quand l'heure ou le niveau change (l'ancienne reste affichée jusque-là). Temps de fabrication : ~60 ms (Chrome),
+  ~120 ms (WebKit), une fois par heure.
+- Transparence : 3 niveaux essayés sur la vraie carte V11 (captures capt122 ...-voile40 / 50 / 60) : 40 % délavé (vent
+  faible à peine teinté), 60 % couvre trop la carte OACI ; CHOISI 50 % (un peu plus transparent que Windy, noms et routes
+  lisibles).
+- Retiré dès que l'animation s'arrête : ❚❚, calque éteint, app en arrière-plan, garde GPS > 50 kt ; aussi quand il n'y a
+  pas de donnée pour l'heure choisie.
+
+B. PARTICULES FINES (src/440)
+- Petits traits blancs semi-transparents (rgba(255, 255, 255, 0,85)), 1 px, sans contour, au-dessus du voile ; un seul
+  tracé par image (plus de rangement par classe) ; vraie vitesse du vent INCHANGÉE ; une particule pour 800 px² (v18.20 /
+  v18.21 : 450) : traits bien espacés ; trait d'au moins 1,5 px (jamais un point invisible).
+
+C. LÉGENDE ET BARBULES (src/410, src/420, style.css)
+- Pendant l'animation : la barre de légende du bloc Vent montre le dégradé continu ; le détail montre une barre dégradée
+  graduée 0, 10, 20, 30, 40, 50, 60+ kt ; ligne « Animation : voile coloré selon la force du vent, particules blanches dans
+  le sens du vent ; au sol seulement ».
+- Sans animation : barbules et légende à 9 cases comme en v18.20 : couleurs 0-5 kt #8fb8e8 et 5-10 kt #5cc3d6 REVENUES
+  (v18.21 : #4f86d4 / #1f9cb8, retirées). Bouton pendule et barre de temps : inchangés.
+- DIAG « VENT (v18.22) » : en plus, « voile affiché (50 %, image xx ms, n image(s)) » / « en préparation » / « absent ».
+
+D. CAPTURES (capt122, avant v18.21 / après v18.22, paysage ; faux vent : centre calme 46N 2E au 10 m, vent fort au FL100)
+- Chrome AVEC LE VRAI FOND V11 (profil d'essai P11 servi sur son port d'origine) ; WebKit sans fond de carte (profil
+  vierge). Vent faible : voile bleu-violet / bleu-vert, carte lisible ; vent fort : jaune, orange, rouge, violet ;
+  particules blanches fines dans le sens du vent, proches du modèle Windy.
+
+E. ESSAIS (faux serveurs ; aucun appel au vrai VPS, au vrai NAS, à Météo-France ni à EUMETSAT)
+- Animation + prévision + pendule + voile (anim122 = essais v18.21 + Q1-Q6) : Chrome et WebKit, paysage et portrait :
+  4 x 46/46, 0 erreur JS. Q1 voile présent (1 image, niveau 417, 50 %) ; Q2 légende en dégradé ; Q3 même image après 3 s
+  d'animation ; Q4 même image après un geste ; Q5 ❚❚ : voile retiré, légende 9 cases, couleurs v18.20 ; Q6 heure +12 -> +13 h :
+  voile refait UNE fois ; garde GPS, arrière-plan et calque éteint : voile retiré. 1er passage : Chrome portrait 44/46
+  (garde GPS pas encore déclenchée dans la fenêtre de 7 s du test ; code de la garde non modifié) et WebKit portrait 45/46
+  (seuil d'images du test trop strict pour WebKit sans écran, abaissé) : 46/46 aux relances.
+- Fluidité CPU x6 (Chrome, 8 gestes ; animation allumée, en pause pendant les gestes), 4 passages ALTERNÉS v18.21 / v18.22 :
+  gestes 143-145 i/s dans les deux (passages 1 à 3 de la v18.21 dans une mauvaise fenêtre du PC : 71-93 i/s sur certains
+  gestes) ; ANIMATION carte immobile : v18.21 5,0 / 3,8 / 5,3 / 26,8 i/s, v18.22 29,4 / 23,4 / 25,9 / 27,8 i/s ; JS par image
+  0,7-1,1 ms ; tas JS +0,5 à +0,6 Mo : AUCUNE baisse mesurable (sur le 4e passage, PC calme : 26,8 contre 27,8 i/s).
+- Rappel : ces i/s absolues (navigateur sans écran) ne représentent pas l'iPad : À MESURER sur iPad (ligne DIAG « VENT »).
+
+F. NON-RÉGRESSION (Chrome et WebKit) : AUCUN KO
+- Lancement sans erreur JS, carte + échelle NM, feu + pélic + BINGO, fenêtre terrain, retour du suivi GPS : nr122 13/13 ;
+  carte / popups / bouton Moyens Nationaux / écrans NPF-Q400 / Global Link appui : sans erreur.
+- FdS / GAAR (BFG connecté silencieux ; sinon mot de passe de session + NAS) : 32/32 (WebKit) et 34/34 (Chrome). Global Link
+  (code une fois par jour, OFF masque seulement le trafic) : 13/13, 8/8, 16/16 (deux navigateurs) ; cercle 14/14.
+- MÉTÉO + Rafraîchir 16/16, règle TAF 21/21 ; RADAR 17/17 ; FOUDRE 18/18 ; VENT 26/26 (4 niveaux) ; NUAGES 4 x 20/20
+  (5 choix) ; barre de légendes 4 x 25/25 (filtre d'essai de la ligne DIAG élargi à « VENT (v18.22) ») ; RTBA : Chrome 0
+  erreur ; WebKit : refus réseau du banc d'essai ce soir, sur les DEUX versions (v18.21 relancée : 1 refus du manifest
+  NPF-Q400-VAC, coupé par le banc ; v18.22 : 2 passages avec 2 refus de communes_aliases.json, chargé avec un délai de 5 s,
+  puis 1 passage avec le même refus du manifest NPF-Q400-VAC que la v18.21) ; rien de la v18.22 ne tourne au démarrage
+  (vent éteint au lancement) : banc, pas l'app (le matin, v18.21 : 0 erreur). À REVOIR seulement si l'iPad montre un
+  souci de recherche de communes.
+- Prototype + service worker réel 14/14 ; mise à jour v18.21 -> v18.22 et hors ligne OK ; caches de la pérenne non effacés ;
+  aucun « NPF » isolé.
+- Contrôles : script.js reconstruit IDENTIQUE, syntaxe JS OK, manifest JSON OK, sia.js identique ; script.js essayé = livré.
+
+STATUT : À MESURER sur iPad (voile et particules sur la vraie carte OACI, en vent faible et fort, lisibilité de la carte à
+50 %, i/s de l'animation dans le DIAG) ; COMMIT LOCAL, NON POUSSÉE.
+
 
 VERSION TEST v18.21 — ANIMATION DU VENT : VENTS FAIBLES BIEN VISIBLES ; BOUTON PENDULE (BARRE DE TEMPS SEULE)
 Date : 07/12/2026

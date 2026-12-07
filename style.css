@@ -1,4 +1,4 @@
-/* NPF_STYLE_BUILD_VERSION: v18.21 */
+/* NPF_STYLE_BUILD_VERSION: v18.22 */
 /* v14.83 — nettoyage des références techniques et limitation des cartouches routiers. */
 /* v14.81 — recherche phonétique nationale élargie aux fragments sur deux lettres. */
 /* v14.80 — Brive conservé uniquement sous LFSL. */
@@ -20342,3 +20342,43 @@ body.npf-meteo-modal-open {
 }
 .npf-meteo-temps .npf-meteo-temps-controle.npf-meteo-curseur-bloque .npf-meteo-curseur-libelle { color: #6b7280; }
 .npf-meteo-temps .npf-meteo-temps-controle.npf-meteo-curseur-bloque .npf-meteo-curseur-etat { color: #dc2626; }
+
+/* v18.22 : légende du vent pendant l'animation : dégradé continu du voile coloré (bloc de la barre et détail, en kt). */
+.npf-meteo-bloc-echelle i.npf-meteo-degrade {
+    flex: 1 1 auto;
+}
+.npf-meteo-detail-degrade {
+    position: relative;
+    display: inline-block;
+    flex: 1 1 auto;
+    min-width: 200px;
+    height: 26px;
+}
+.npf-meteo-detail-degrade > i {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 10px;
+    border-radius: 3px;
+    border: 1px solid rgba(15, 23, 42, .35);
+}
+.npf-meteo-detail-graduations {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 12px;
+    height: 14px;
+    font-variant-numeric: tabular-nums;
+}
+.npf-meteo-detail-graduations span {
+    position: absolute;
+    transform: translateX(-50%);
+    white-space: nowrap;
+}
+.npf-meteo-detail-graduations span:first-child {
+    transform: none;
+}
+.npf-meteo-detail-graduations span:last-child {
+    transform: translateX(-100%);
+}
