@@ -1,5 +1,5 @@
-const SW_VERSION = 'sw-v18-22_vent-voile';
-const APP_VERSION = 'v18.22';
+const SW_VERSION = 'sw-v18-23_message-reseau';
+const APP_VERSION = 'v18.23';
 const SIA_DATA_REVISION = 'sia-2026-10-29-v02-g15';
 const SIA_DATA_URL = './sia.js';
 /*

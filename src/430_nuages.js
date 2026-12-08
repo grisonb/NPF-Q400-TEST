@@ -22,6 +22,9 @@
  * v18.20 — « Plafond » devient « Plafond estimé » (bouton, bloc, détail), avec dans le détail « calculé à partir du modèle
  * AROME, pas une observation » ; plafond pas encore calculé par le VPS (fichier ou heure absents, service nuages 1.1.1) :
  * « Plafond en cours de calcul, réessaie dans quelques minutes » au lieu de « Pas de donnée ».
+ * v18.23 (enquête du 07/12/2026 : Météo-France n'a plus publié AROME après le réseau 06Z) : Bas / Moyens / Hauts / Plafond
+ * avec un réseau de plus de 12 h -> bloc « Réseau AROME trop ancien (14 h) » au lieu de « Pas de donnée » (limite de 12 h
+ * inchangée ; satellite inchangé).
  */
 const NPF_NUAGES_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-nuages/';
 const NPF_NUAGES_CHOIX = [
@@ -267,6 +270,9 @@ function npfNuagesBlocEtat(etat = npfNuagesEtatChoix()) {
     const sat = info.type === 'satellite';
     let message = '', messageClasse = '';
     if (npfNuages.injoignable) { message = 'Serveur météo injoignable'; messageClasse = 'erreur'; }
+    else if (etat.raison === 'vieux' && Number.isFinite(etat.ageReseauH)) {   // v18.23 : AROME seulement (satellite : inchangé)
+        message = `Réseau AROME trop ancien (${Math.round(etat.ageReseauH)} h)`; messageClasse = 'erreur';
+    }
     else if (!etat.heure) { message = !etat.doc && npfNuages.inFlight ? 'Chargement…' : 'Pas de donnée'; messageClasse = !etat.doc && npfNuages.inFlight ? '' : 'erreur'; }
     /* v18.20 : plafond pas encore calculé (fichier absent ou sans l'heure en cours) : ce n'est pas une panne. */
     const plafondEnCalcul = info.type === 'plafond' && !npfNuages.injoignable && !etat.heure

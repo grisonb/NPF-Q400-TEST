@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.22';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.23';
 
 
 /*
@@ -3332,7 +3332,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.22 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.23 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -72096,6 +72096,8 @@ function getNpfFoudreEtat() {
  * v18.22 (demande de Bastien du 07/12/2026) : couleurs des barbules et de leur légende REVENUES à la v18.20 (les classes
  * foncées de la v18.21 sont retirées) ; pendant l'animation, voile coloré continu + particules blanches fines (src/440) et
  * légende en dégradé continu (kt) ; DIAG : version et état du voile.
+ * v18.23 (enquête du 07/12/2026 : Météo-France n'a plus publié AROME après le réseau 06Z) : réseau de plus de 12 h ->
+ * le bloc de la barre dit « Réseau AROME trop ancien (14 h) » au lieu de « Pas de donnée » (limite de 12 h inchangée).
  */
 const NPF_VENT_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-';
 const NPF_VENT_NIVEAUX = [
@@ -72411,6 +72413,9 @@ function npfVentBlocEtat(etat = npfVentEtatNiveau()) {
     const prevision = !!etat.prevision;
     let message = '', messageClasse = '';
     if (npfVent.injoignable) { message = 'Serveur météo injoignable'; messageClasse = 'erreur'; }
+    else if (etat.raison === 'vieux' && Number.isFinite(etat.ageReseauH)) {   // v18.23 : au lieu de « Pas de donnée » (panne Météo-France du 07/12)
+        message = `Réseau AROME trop ancien (${Math.round(etat.ageReseauH)} h)`; messageClasse = 'erreur';
+    }
     else if (prevision && !etat.heure) {   // v18.20
         const charge = etat.raison === 'chargement';
         message = charge ? 'Chargement…' : 'Heure non disponible'; messageClasse = charge ? '' : 'erreur';
@@ -72983,7 +72988,7 @@ function getNpfVentDiagLine() {
         ? npfVentHhZ(new Date(r.reseau)) + ' (' + Math.round(r.ageH) + ' h, ' + (r.aJour ? 'à jour' : 'VIEUX') + (r.source === 'iPad' ? ', iPad' : '') + ')'
         : '—')).join(' · ');
     const A = typeof npfVentAnim !== 'undefined' ? npfVentAnim : null;
-    return 'VENT (v18.22) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
+    return 'VENT (v18.23) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
         + (doc ? ' (' + doc.niveauArome + ')' : '')
         + ' | réseau ' + (etat.reseau ? npfVentHhZ(etat.reseau) + ' (' + Math.round(etat.ageReseauH) + ' h)' : '—')
         + ' | heure affichée ' + (etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : 'aucune' + (etat.raison ? ' (' + etat.raison + ')' : ''))
@@ -73610,6 +73615,9 @@ function getNpfMeteoBarreEtat() {
  * v18.20 — « Plafond » devient « Plafond estimé » (bouton, bloc, détail), avec dans le détail « calculé à partir du modèle
  * AROME, pas une observation » ; plafond pas encore calculé par le VPS (fichier ou heure absents, service nuages 1.1.1) :
  * « Plafond en cours de calcul, réessaie dans quelques minutes » au lieu de « Pas de donnée ».
+ * v18.23 (enquête du 07/12/2026 : Météo-France n'a plus publié AROME après le réseau 06Z) : Bas / Moyens / Hauts / Plafond
+ * avec un réseau de plus de 12 h -> bloc « Réseau AROME trop ancien (14 h) » au lieu de « Pas de donnée » (limite de 12 h
+ * inchangée ; satellite inchangé).
  */
 const NPF_NUAGES_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-nuages/';
 const NPF_NUAGES_CHOIX = [
@@ -73855,6 +73863,9 @@ function npfNuagesBlocEtat(etat = npfNuagesEtatChoix()) {
     const sat = info.type === 'satellite';
     let message = '', messageClasse = '';
     if (npfNuages.injoignable) { message = 'Serveur météo injoignable'; messageClasse = 'erreur'; }
+    else if (etat.raison === 'vieux' && Number.isFinite(etat.ageReseauH)) {   // v18.23 : AROME seulement (satellite : inchangé)
+        message = `Réseau AROME trop ancien (${Math.round(etat.ageReseauH)} h)`; messageClasse = 'erreur';
+    }
     else if (!etat.heure) { message = !etat.doc && npfNuages.inFlight ? 'Chargement…' : 'Pas de donnée'; messageClasse = !etat.doc && npfNuages.inFlight ? '' : 'erreur'; }
     /* v18.20 : plafond pas encore calculé (fichier absent ou sans l'heure en cours) : ce n'est pas une panne. */
     const plafondEnCalcul = info.type === 'plafond' && !npfNuages.injoignable && !etat.heure

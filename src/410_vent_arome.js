@@ -47,6 +47,8 @@
  * v18.22 (demande de Bastien du 07/12/2026) : couleurs des barbules et de leur légende REVENUES à la v18.20 (les classes
  * foncées de la v18.21 sont retirées) ; pendant l'animation, voile coloré continu + particules blanches fines (src/440) et
  * légende en dégradé continu (kt) ; DIAG : version et état du voile.
+ * v18.23 (enquête du 07/12/2026 : Météo-France n'a plus publié AROME après le réseau 06Z) : réseau de plus de 12 h ->
+ * le bloc de la barre dit « Réseau AROME trop ancien (14 h) » au lieu de « Pas de donnée » (limite de 12 h inchangée).
  */
 const NPF_VENT_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-';
 const NPF_VENT_NIVEAUX = [
@@ -362,6 +364,9 @@ function npfVentBlocEtat(etat = npfVentEtatNiveau()) {
     const prevision = !!etat.prevision;
     let message = '', messageClasse = '';
     if (npfVent.injoignable) { message = 'Serveur météo injoignable'; messageClasse = 'erreur'; }
+    else if (etat.raison === 'vieux' && Number.isFinite(etat.ageReseauH)) {   // v18.23 : au lieu de « Pas de donnée » (panne Météo-France du 07/12)
+        message = `Réseau AROME trop ancien (${Math.round(etat.ageReseauH)} h)`; messageClasse = 'erreur';
+    }
     else if (prevision && !etat.heure) {   // v18.20
         const charge = etat.raison === 'chargement';
         message = charge ? 'Chargement…' : 'Heure non disponible'; messageClasse = charge ? '' : 'erreur';
@@ -934,7 +939,7 @@ function getNpfVentDiagLine() {
         ? npfVentHhZ(new Date(r.reseau)) + ' (' + Math.round(r.ageH) + ' h, ' + (r.aJour ? 'à jour' : 'VIEUX') + (r.source === 'iPad' ? ', iPad' : '') + ')'
         : '—')).join(' · ');
     const A = typeof npfVentAnim !== 'undefined' ? npfVentAnim : null;
-    return 'VENT (v18.22) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
+    return 'VENT (v18.23) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
         + (doc ? ' (' + doc.niveauArome + ')' : '')
         + ' | réseau ' + (etat.reseau ? npfVentHhZ(etat.reseau) + ' (' + Math.round(etat.ageReseauH) + ' h)' : '—')
         + ' | heure affichée ' + (etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : 'aucune' + (etat.raison ? ' (' + etat.raison + ')' : ''))

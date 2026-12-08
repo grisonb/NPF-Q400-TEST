@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
-Mise à jour : 07/12/2026
-Version de travail actuelle : TEST v18.22
+Mise à jour : 08/12/2026
+Version de travail actuelle : TEST v18.23
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -657,7 +657,11 @@ NON IMPLÉMENTÉ / OUVERT :
   vert, jaune, orange, rouge, violet ; transparence 50 %, une image par niveau et par heure, jamais par image de
   l'animation, retiré à l'arrêt et par la garde GPS) ; PARTICULES FINES blanches (1 px, sans contour) ; légende en dégradé
   continu (kt) pendant l'animation ; sans animation, barbules et légende comme en v18.20 (couleurs v18.20 revenues).
-  DIAG « VENT (v18.22) » : voile. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
+  DIAG « VENT (v18.22) » : voile. À MESURER sur iPad ; POUSSÉE le 07/12/2026 (54fe037) ;
+- v18.23 : vent et nuages AROME : réseau de plus de 12 h -> le bloc de la barre dit « Réseau AROME trop ancien (14 h) » au
+  lieu de « Pas de donnée » (limite de 12 h inchangée ; satellite inchangé). Enquête du 07/12 : Météo-France n'a plus publié
+  AROME / ARPEGE après le réseau 06Z (VPS et app sains). Journal des visites Caddy : nuages ajoutés (INSTALLÉ le 07/12).
+  COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2559,6 +2563,54 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.23 — MESSAGE « RÉSEAU AROME TROP ANCIEN (xx h) » AU LIEU DE « PAS DE DONNÉE » (VENT ET NUAGES)
+Date : 08/12/2026
+Base fonctionnelle : v18.22 (commit 54fe037, poussée le 07/12/2026). Seule la TEST change : pérenne, RUN, BFG et NAS
+inchangés ; VPS : seul le journal des visites Caddy change (point 0). sia.js inchangé. Moteur de tuiles, séquenceur, RTBA,
+météo des pélics, radar, foudre, FdS / GAAR, téléchargement, prévision et animation du vent, voile, garde GPS, pendule,
+satellite des NUAGES, prototype (hors numéros de version) : INCHANGÉS. Limite des 12 h (NPF_VENT_RESEAU_MAX_H,
+NPF_NUAGES_RESEAU_MAX_H) : INCHANGÉE. Service worker : seul SW_VERSION change (sw-v18-23_message-reseau).
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- v18.22 poussée le 07/12/2026 (54fe037) ; GitHub Pages vérifié (sw.js sw-v18-22_vent-voile, index.html en appv=v18.22,
+  manifest v18.22, style.css v18.22, script.js avec le voile coloré et « VENT (v18.22) »).
+- ENQUÊTE du 07/12/2026 (« pas de données » VENT et NUAGES vers 20:50 Paris, en lecture seule) : Météo-France n'a plus rien
+  publié (AROME, ARPEGE) après le réseau 06Z du 07/12 (déposé 11:23Z) ; VPS sain (vent 0 erreur sur 97 passages, services
+  actifs, fichiers servis 200 + CORS, noms conformes), l'iPad a bien reçu le vent (200 à 19:54:36Z) ; l'app n'affiche rien
+  au-delà de 12 h (règle voulue) mais disait « Pas de donnée », ce qui laissait croire à une panne du VPS ou de l'app.
+  Volume vent : ~900 Mo en 24 h (~150-190 Mo par nouveau réseau, ~5 Mo par heure).
+- Reprise : Météo-France publie de nouveau le 08/12 (réseaux jusqu'à 12Z) ; le VPS a repris SEUL, sans intervention : vent
+  (4 niveaux) et nuages (bas / plafond) sur le réseau 09Z du 08/12, vérifié en HTTPS à 14:54Z.
+- Journal des visites Caddy : /meteo-nuages/* AJOUTÉ le 07/12/2026 vers 21:02 Paris (« OK 2 et 3 ») ; validation OK,
+  rechargement OK, nuages journalisés, cartes / Doc FdF (401) / radar / foudre / vent inchangés. Sauvegarde
+  /etc/caddy/npf-meteo-visites.caddy.avant-nuages-20261207-210203 (retour arrière : la remettre, caddy validate, reload).
+
+A. MESSAGE DU BLOC (src/410 VENT, src/430 NUAGES ; barre météo src/420 inchangée)
+- Quand le dernier réseau AROME reçu a plus de 12 h (raison « vieux ») : le bloc affiche « Réseau AROME trop ancien (14 h) »
+  (âge arrondi à l'heure, en rouge comme les autres échecs) au lieu de « Pas de donnée ». Toujours RIEN dessiné sur la carte.
+- Inchangé : « Serveur météo injoignable » (prioritaire), « Pas de donnée » quand le fichier est absent, et pour le
+  SATELLITE des NUAGES (masque trop vieux : toujours « Pas de donnée »).
+- DIAG « VENT (v18.23) » (libellé seul) ; DIAG « NUAGES » inchangé.
+
+B. ESSAIS (faux serveurs ; aucun appel au vrai VPS, au vrai NAS, à Météo-France ni à EUMETSAT)
+- VENT (vent123) : 27/27 Chrome et WebKit ; nouvel essai G1b : réseau de 14 h -> « Réseau AROME trop ancien (14 h) », fichier
+  absent -> toujours « Pas de donnée ».
+- NUAGES (nuages123) : 4 x 20/20 (Chrome, WebKit, paysage, portrait) ; D2 : rien affiché, satellite de 90 min « Pas de
+  donnée », AROME de 14 h « Réseau AROME trop ancien (14 h) ».
+- Animation + voile + pendule (anim123) : 46/46 Chrome et WebKit, 0 erreur JS.
+- NON-RÉGRESSION (Chrome et WebKit) : AUCUN KO. Barre de légendes 4 x 25/25 ; RADAR 17/17 ; FOUDRE 18/18 ; FdS / GAAR 32/32
+  (WebKit) et 34/34 (Chrome) ; MÉTÉO + Rafraîchir 16/16, règle TAF 21/21 ; RTBA : 0 erreur JS dans les DEUX navigateurs
+  (refus réseau du banc WebKit vus en v18.22 non revus : À REVOIR levé côté app, rien à changer) ; Global Link 13/13, 8/8,
+  16/16 (deux navigateurs) ; cercle 14/14 ; lancement + carte + feu / pélic / BINGO + retour GPS nr123 13/13 ; carte,
+  popups, Moyens Nationaux, écrans NPF-Q400, Global Link appui : sans erreur.
+- Prototype + service worker réel 14/14 ; mise à jour v18.22 -> v18.23 et hors ligne OK ; caches de la pérenne non effacés ;
+  aucun « NPF » isolé.
+- Contrôles : script.js reconstruit IDENTIQUE, syntaxe JS OK, manifest JSON OK, sia.js identique ; script.js essayé = livré.
+
+STATUT : À MESURER sur iPad (message lisible lors d'une prochaine panne Météo-France ; sinon rien de visible) ; COMMIT LOCAL,
+NON POUSSÉE. Retour arrière : annuler le commit.
+
 
 VERSION TEST v18.22 — ANIMATION DU VENT FAÇON WINDY : VOILE COLORÉ CONTINU + PARTICULES FINES BLANCHES
 Date : 07/12/2026
