@@ -824,11 +824,13 @@ function getCenterGpsFollowVisibleMapRect(width, height) {
         const viewportHeight = Number(vv?.height) || Number(window.innerHeight) || height;
         const viewportLeft = Number(vv?.offsetLeft) || 0;
         const viewportTop = Number(vv?.offsetTop) || 0;
+        /* v18.27 — la carte commence sous la bande du haut : cette hauteur n'est pas visible pour elle (0 sans bande). */
+        const bandeHaut = Math.max(0, Number(rect.top || 0) - viewportTop);
 
         let left = Math.max(0, viewportLeft - Number(rect.left || 0));
         let top = Math.max(0, viewportTop - Number(rect.top || 0));
         let visibleWidth = Math.min(width - left, viewportWidth, Number(rect.width) || width);
-        let visibleHeight = Math.min(height - top, viewportHeight, Number(rect.height) || height);
+        let visibleHeight = Math.min(height - top, viewportHeight - bandeHaut, Number(rect.height) || height);
 
         if (!Number.isFinite(visibleWidth) || visibleWidth < 100) visibleWidth = width;
         if (!Number.isFinite(visibleHeight) || visibleHeight < 100) visibleHeight = height;

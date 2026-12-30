@@ -1,5 +1,5 @@
-const SW_VERSION = 'sw-v18-26_carte-gpu-appuis';
-const APP_VERSION = 'v18.26';
+const SW_VERSION = 'sw-v18-27_carte-gpu-navigation';
+const APP_VERSION = 'v18.27';
 const SIA_DATA_REVISION = 'sia-2026-10-29-v02-g15';
 const SIA_DATA_URL = './sia.js';
 /*

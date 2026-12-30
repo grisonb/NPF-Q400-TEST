@@ -1,5 +1,5 @@
 /*
- * NPF-Q400 TEST v18.26 — CARTE GPU (essai), étape 1 : socle (v18.24) et vol minimal (v18.25 : feu, PÉLIC, traits, ligne
+ * NPF-Q400 TEST v18.27 — CARTE GPU (essai), étape 1 : socle (v18.24) et vol minimal (v18.25 : feu, PÉLIC, traits, ligne
  * rouge, Feu -> BASE).
  * - Module chargé SEULEMENT quand la « Carte GPU (essai) » est activée (src/450_carte_gpu.js : fenêtre de choix de carte).
  * - Vit DANS index.html, sous la carte actuelle (Leaflet) : celle-ci reste la référence (position, échelle, suivi, calculs) ;
@@ -9,7 +9,7 @@
  * - PÉLIC, feu, traits, ligne rouge, Feu -> BASE (v18.25) : tracés, étiquettes et états RELUS dans la carte actuelle par
  *   src/450 (mêmes points, mêmes couleurs, mêmes étiquettes) ; ici, seulement leur dessin.
  */
-const APPV = 'v18.26';
+const APPV = 'v18.27';
 const MAPLIBRE_VERSION = '6.17.0';
 const MAPLIBRE_DOSSIER = 'maplibre-6.17.0';
 const MAX_DALLES_CACHE = 100;
@@ -988,7 +988,7 @@ function majVecteur(v) {
     if (s) s.setData(vecteurCourant);
 }
 /* ---------- v18.25 — Feu, PÉLIC, traits PÉLIC -> feu, ligne rouge, Feu -> BASE : fournis par l'app (src/450) ---------- */
-const FEU = { pelic: VIDE, traits: VIDE, rouge: VIDE, wp: VIDE, eau: VIDE, selection: VIDE, html: [] };
+const FEU = { pelic: VIDE, traits: VIDE, rouge: VIDE, formes: VIDE, wp: VIDE, eau: VIDE, selection: VIDE, html: [] };
 const TRAIT_BORD = ['==', ['get', 'r'], 'bord'];
 /* Pointillés de l'app : « 5, 10 » en pixels ; MapLibre : en largeurs de trait (bord blanc 9 px, trait 5 px). */
 const ligneFeu = (id, source, filtre, w, tirets) => ({
@@ -1001,10 +1001,17 @@ function couchesTraits(couches, sources) {
     const o = { type: 'geojson', tolerance: 0, buffer: 64 };
     sources.traits = { ...o, data: FEU.traits };
     sources.rouge = { ...o, data: FEU.rouge };
-    const plein = ['!', ['has', 'd']];
+    const plein = ['!', ['has', 'd']], apercu = ['has', 'a'], pt = ['==', ['geometry-type'], 'Point'];
+    /* v18.27 — circuits GAAR et point d'une adresse. Bord posé à cheval sur le rayon, comme dans la carte actuelle. */
+    sources.formes = { ...o, data: FEU.formes };
+    couches.push(ligneFeu('formes-traits', 'formes', ['!', pt], ['get', 'w'], 0));
+    couches.push({ id: 'formes-points', type: 'circle', source: 'formes', filter: pt, layout: { 'circle-sort-key': ['get', 'k'] }, paint: { 'circle-radius': ['-', ['get', 'r'], ['/', ['get', 'w'], 2]], 'circle-color': ['get', 'fc'], 'circle-opacity': ['get', 'fo'], 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': ['get', 'w'], 'circle-stroke-opacity': ['get', 'o'] } });
     couches.push(ligneFeu('traits-pelic', 'traits', plein, ['get', 'w'], 0));
     couches.push(ligneFeu('trait-base-bord', 'traits', ['all', ['!', plein], TRAIT_BORD], ['get', 'w'], 9));
-    couches.push(ligneFeu('trait-base', 'traits', ['all', ['!', plein], ['!', TRAIT_BORD]], ['get', 'w'], 5));
+    couches.push(ligneFeu('trait-base', 'traits', ['all', ['!', plein], ['!', apercu], ['!', TRAIT_BORD]], ['get', 'w'], 5));
+    const a = ligneFeu('trait-apercu', 'traits', apercu, ['get', 'w'], 4);
+    a.paint['line-dasharray'] = [1.5, 1.5];       // « 6 6 » pour un trait de 4 px
+    couches.push(a);
     couches.push(ligneFeu('rouge-bord', 'rouge', ['all', ['!', ['has', 'wp']], TRAIT_BORD], ['get', 'w'], 9));
     couches.push(ligneFeu('rouge', 'rouge', ['all', ['!', ['has', 'wp']], ['!', TRAIT_BORD]], ['get', 'w'], 5));
 }
@@ -1032,9 +1039,9 @@ function couchesPelic(couches, sources) {
     const im = z => ['concat', 'pelic-', ['get', 'e'], '-' + z];
     couches.push({ id: 'pelic', type: 'symbol', source: 'pelic', layout: { 'icon-image': ['step', ['zoom'], im(6), 6, im(7), 7, im(8), 8, im(9)], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
 }
-/* d = { pelic, traits, rouge, wp, eau, selection } (collections GeoJSON) et html (étiquettes, flamme) ; seules les parties fournies changent. */
+/* d = { pelic, traits, rouge, formes, wp, eau, selection } (collections GeoJSON) et html (étiquettes, flamme) ; seules les parties fournies changent. */
 function majFeu(d) {
-    ['pelic', 'traits', 'rouge', 'wp', 'eau', 'selection'].forEach(id => {
+    ['pelic', 'traits', 'rouge', 'formes', 'wp', 'eau', 'selection'].forEach(id => {
         if (!d[id]) return;
         FEU[id] = d[id];
         const s = map && map.getSource(id);
@@ -1183,7 +1190,17 @@ function creerCarte() {
     const sur = (nom, f) => m.on(nom, garde(e => { if (m === map) f(e); }));
     sur('styleimagemissing', e => { if (e && e.id) noterErreur('image absente : ' + e.id); });
     sur('move', () => { pont.mouvement(); });
+    sur('zoomstart', () => { pont.zoomCommence(); });        // v18.27
     sur('render', () => { dernierRendu = performance.now(); demandeVueA = 0; });
+    /* v18.27 — WebKit : la toute dernière image d'une mise à jour pouvait ne pas s'afficher (trait d'un WP déplacé resté à l'avant-dernière place,
+     * données pourtant justes). Une image de plus, une seule, à chaque retour au repos. */
+    let change = false;
+    ['data', 'move'].forEach(nom => sur(nom, () => { change = true; }));
+    sur('idle', () => {
+        if (!change) return;
+        change = false;
+        setTimeout(garde(() => { if (m === map) m.triggerRepaint(); }), 50);
+    });
     sur('zoomend', () => mesurer('règles selon l’échelle', () => majSelonEchelle()));
     sur('moveend', e => {
         majSelonEchelle();
@@ -1393,6 +1410,12 @@ export function poserMarge(px) {
     const c = map.getCenter();
     map.jumpTo({ center: c, padding: { top: px, bottom: 0, left: 0, right: 0 } }, { npfRecentrage: true });
 }
+/* v18.27 — règle à deux doigts : gestes de la carte suspendus pendant la mesure. */
+export function gestes(oui) {
+    if (!map) return;
+    [map.dragPan, map.touchZoomRotate].forEach(g => (oui ? g.enable() : g.disable()));
+    if (oui) map.touchZoomRotate.disableRotation(); else map.stop();
+}
 /* v18.26 — points SIA et zones ponctuelles montrés à moins de « rayon » px : { genre, cle (filtre de l'app), lat, lng }. */
 export function pointsSous(x, y, rayon) {
     if (!map) return [];
@@ -1442,7 +1465,7 @@ export function fermer() {
     marqueur = null;
     avionCourant = null;
     vecteurCourant = VIDE;
-    Object.assign(FEU, { pelic: VIDE, traits: VIDE, rouge: VIDE, wp: VIDE, eau: VIDE, selection: VIDE, html: [] });
+    Object.assign(FEU, { pelic: VIDE, traits: VIDE, rouge: VIDE, formes: VIDE, wp: VIDE, eau: VIDE, selection: VIDE, html: [] });
     htmlPoses.clear();
     if (m) { try { m.remove(); } catch (_) {} }
     if (filRoutes) { try { filRoutes.terminate(); } catch (_) {} filRoutes = null; }

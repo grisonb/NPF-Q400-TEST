@@ -1,4 +1,4 @@
-/* NPF_STYLE_BUILD_VERSION: v18.26 */
+/* NPF_STYLE_BUILD_VERSION: v18.27 */
 /* v14.83 — nettoyage des références techniques et limitation des cartouches routiers. */
 /* v14.81 — recherche phonétique nationale élargie aux fragments sur deux lettres. */
 /* v14.80 — Brive conservé uniquement sous LFSL. */
@@ -18860,6 +18860,8 @@ body.npf-calculator-modal-open {
     :root { --npf-barre-haut: max(env(safe-area-inset-top, 0px), 32px); }
 }
 :root.npf-app-installee { --npf-barre-haut: max(env(safe-area-inset-top, 0px), 32px); }
+/* v18.27 — bande PLEINE et permanente (méthode de Fiche Suivi Vol v1.54), au-dessus de tout, fenêtres comprises ; elle remplace la bande
+   invisible de la v18.26, sans effet sur l'iPad. La carte (#map ; la carte GPU la suit) commence juste dessous : rien ne passe derrière l'heure. */
 #npf-fond-barre-haut {
     position: fixed;
     top: 0;
@@ -18868,23 +18870,11 @@ body.npf-calculator-modal-open {
     height: var(--npf-barre-haut);
     background: #0b1220;
     z-index: 2147483647;
-    pointer-events: none;
 }
-
-/* v18.26 — bande floue d'iPadOS 26 en haut de l'écran : WebKit (LocalFrameView.cpp) cherche au milieu du bord haut un élément fixe,
-   de toute la largeur, de plus de 10 px de haut et de couleur pleine ; sinon iPadOS floute le haut de l'app. Cette bande est toujours
-   là et ne se voit pas (couleur limitée au texte, et il n'y a pas de texte) ; les touchers passent dessous. */
-#npf-bande-haut {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 12px;
-    z-index: 2147483647;
-    pointer-events: none;
-    background-color: #0b1220;
-    -webkit-background-clip: text;
-    background-clip: text;
+html #map {
+    top: var(--npf-barre-haut) !important;
+    height: calc(var(--npf-app-vh) - var(--npf-barre-haut)) !important;
+    min-height: calc(var(--npf-app-vh) - var(--npf-barre-haut)) !important;
 }
 
 /* v17.90 — le bloc de recherche (transparent) ne prend plus le toucher dans ses parties vides : le menu d'appui long,

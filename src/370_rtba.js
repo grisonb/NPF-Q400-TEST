@@ -818,7 +818,7 @@ function npfRtbaOtherTargetAt(clientX, clientY, containerPoint) {
             if (el.matches && el.matches('path.leaflet-interactive')) {
                 const pane = el.closest('.leaflet-pane');
                 const z = pane ? Number(getComputedStyle(pane).zIndex) : NaN;
-                const touchPane = pane && ['npfPelicRouteTouchPane', 'npfTouchPane', 'siaCtrTouchPane', 'siaPointTouchPane'].some(name => map.getPane(name) === pane);
+                const touchPane = pane && ['npfPelicRouteTouchPane', 'npfTouchPane', 'siaCtrTouchPane', 'siaDotherPointTouchPane', 'siaPointTouchPane'].some(name => map.getPane(name) === pane);
                 if (!Number.isFinite(z) || z >= 600 || touchPane) return 'symbole';
             }
         }

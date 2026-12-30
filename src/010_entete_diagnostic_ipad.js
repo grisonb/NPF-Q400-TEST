@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.26';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.27';
 
 
 /*
@@ -3341,7 +3341,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.26 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.27 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -4598,6 +4598,7 @@ function buildNpfStartupDiagnosticExportText() {
     lines.push('NPF-Q400 — Diagnostic démarrage');
     lines.push('Date : ' + generatedAt.toLocaleString('fr-FR'));
     lines.push('Build : ' + String(window.NPF_SCRIPT_BUILD_VERSION || NPF_SCRIPT_BUILD_VERSION || '—'));
+    try { lines.push(getNpfBandeHautDiagLine()); } catch (_) {}
     try { appendNpfDiagSimulationHeader(lines); } catch (_) {}
     try { appendNpfDiagEconomicHeader(lines); } catch (_) {}
     try { appendNpfDiagLaunchStorageHeader(lines); } catch (_) {}
@@ -5499,6 +5500,21 @@ document.addEventListener('DOMContentLoaded', () => {
 // avec -webkit-fill-available. On force une variable de hauteur réelle et on
 // redemande à Leaflet de recalculer sa taille.
 // =========================================================================
+/* v18.27 — bande pleine du haut (style.css, index.html) : ligne du DIAG. */
+function getNpfBandeHautDiagLine() {
+    const e = document.getElementById('npf-fond-barre-haut'), c = document.getElementById('map');
+    if (!e) return 'Bande du haut : ABSENTE';
+    const r = e.getBoundingClientRect(), s = getComputedStyle(e), sonde = document.createElement('div');
+    sonde.style.cssText = 'position:fixed;visibility:hidden;height:env(safe-area-inset-top,0px)';
+    document.body.appendChild(sonde);
+    const zone = sonde.getBoundingClientRect().height;
+    sonde.remove();
+    const mode = ['standalone', 'fullscreen', 'minimal-ui', 'browser'].find(m => matchMedia('(display-mode: ' + m + ')').matches) || '?';
+    return 'Bande du haut : ' + Math.round(r.height) + ' px (haut ' + Math.round(r.top) + ', largeur ' + Math.round(r.width) + ' sur ' + window.innerWidth + ') | ' + (s.display === 'none' || s.visibility !== 'visible' ? 'CACHÉE' : 'visible') + ', ' + s.backgroundColor
+        + ' | zone annoncée par iPadOS ' + Math.round(zone) + ' px | app installée : ' + (navigator.standalone === true ? 'oui' : 'non') + ', mode ' + mode
+        + ' | haut de la carte ' + (c ? Math.round(c.getBoundingClientRect().top) : '?') + ' px | fenêtre ' + window.innerWidth + ' × ' + window.innerHeight + ', écran ' + screen.width + ' × ' + screen.height + ' | page décalée de ' + Math.round(window.scrollY) + ' px';
+}
+
 (function setupNpfMapViewportHeightFix() {
     /*
      * v2026.63 — la hauteur du viewport reste recalculée comme auparavant, mais
@@ -5579,7 +5595,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /* v18.26 — bande floue d'iPadOS 26 : la page est remise tout en haut après un clavier, une fenêtre ou un menu ; décalée,
-     * elle emmène avec elle la bande du haut (#npf-bande-haut). Rien pendant une saisie. */
+     * elle emmène avec elle la bande du haut (#npf-fond-barre-haut). Rien pendant une saisie. */
     const remettreEnHaut = () => {
         const a = document.activeElement;
         if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;

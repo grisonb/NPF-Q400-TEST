@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 30/12/2026
-Version de travail actuelle : TEST v18.26
+Version de travail actuelle : TEST v18.27
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -671,7 +671,10 @@ NON IMPLÉMENTÉ / OUVERT :
   non lues, dessins vides libérés ; DIAG : données SIA corrigé, images de plus de 200 ms ; POUSSÉE le 30/12/2026 (f5f9e27) ;
 - v18.26 : CARTE GPU (essai), étape 2 : fenêtres terrain, PÉLIC, feu, WP, VRP, plans d'eau, anciens feux, appui long et son
   menu, sélection de zones ; dessin de la carte actuelle en pause sous la carte GPU ; bande du haut d'iPadOS 26 ;
-  COMMIT LOCAL, NON POUSSÉE ;
+  POUSSÉE le 30/12/2026 (dcb9ebe) ;
+- v18.27 : CARTE GPU (essai), étape 3 : règle à deux doigts, circuits GAAR, point d'une adresse, aperçu pendant « Déplacer » ;
+  route WP, traits du feu et WP perso vérifiés de bout en bout ; bande PLEINE en haut de l'écran, les deux cartes commencent
+  dessous ; points D-OTHER touchables sur la carte actuelle ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2573,6 +2576,70 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.27 — CARTE GPU (ESSAI), ÉTAPE 3 : NAVIGATION WP, RÈGLE, GAAR ; BANDE PLEINE DU HAUT ; POINTS D-OTHER
+Date : 30/12/2026
+Base fonctionnelle : v18.26 (commit dcb9ebe, poussée le 30/12/2026). Seule la TEST change : pérenne, RUN, BFG, NAS et VPS
+inchangés. sia.js inchangé (l'AIRAC attend). Moteur de tuiles (src/100), formules et calculs : INCHANGÉS. Fichiers : src/010,
+080, 260, 340, 350, 370, 450, carte-gpu.js, index.html, style.css. Service worker : sw-v18-27_carte-gpu-navigation.
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- v18.26 poussée le 30/12/2026 (dcb9ebe) ; GitHub Pages vérifié (sw.js sw-v18-26_carte-gpu-appuis ; index.html, manifest.json,
+  style.css, script.js, carte-gpu.js, sia.js et fichiers du prototype identiques au dépôt).
+- MESURÉ sur iPad (v18.26, DIAG du 30/12 à 20:39) : pincements 53 à 59 i/s (médiane) à toutes les échelles, aucune dalle blanche
+  à la fin sauf à 20 NM (moyenne 2,7, max 8), dalles du fond 50 ms (médiane), 207 ms (max), trajet 59 i/s, aucune perte du
+  contexte graphique. Rien de la carte actuelle cachée n'est réactivé dans cette version.
+- MESURÉ sur iPad : la bande INVISIBLE de la v18.26 ne supprime PAS le flou (capture de 20:19). ABANDONNÉE, voir A.
+- DÉCIDÉ par Bastien : l'appui au centre du feu reste comme aujourd'hui (PÉLIC choisi ; fenêtre par le bord de la flamme).
+- DÉCIDÉ par Bastien : D-OTHER à corriger sur la carte actuelle, voir C.
+
+A. BANDE PLEINE EN HAUT (méthode de Fiche Suivi Vol v1.54), DEUX CARTES
+- Une seule bande, couleur unie #0b1220, toute la largeur, hauteur de la barre d'état avec 32 px au moins, présente dans la page
+  dès le départ, au-dessus de tout (fenêtres comprises), jamais cachée. La bande invisible de la v18.26 est retirée.
+- #map commence sous la bande ; la carte GPU suit. Bandeaux et boutons : déjà calés sur --npf-barre-haut ; aide de la règle
+  recalée. Centre visible du suivi GPS : la hauteur de la bande est retirée (src/260).
+- App installée reconnue aussi par le mode d'affichage sur écran tactile. Dans un navigateur ordinaire : pas de bande (0 px).
+- DIAG : ligne « Bande du haut » (hauteur, zone annoncée par iPadOS, app installée, haut de la carte, fenêtre et écran).
+- Effet sur le flou NON VÉRIFIABLE sur PC : À MESURER sur iPad.
+
+B. CARTE GPU, ÉTAPE 3 (aucune règle recopiée : les fonctions de la carte actuelle répondent)
+- Règle à deux doigts : celle de src/080, affichée au-dessus de la carte GPU, immobile pendant la mesure. Règle v17.11 reprise :
+  un pincement reconnu comme zoom ne devient jamais la règle.
+- Circuits GAAR : tracés, points, noms, création et modification. Pas de menu d'appui long pendant la création.
+- WP par adresse : point rose et fiche. Aperçu bleu pointillé pendant « Déplacer » sur un trait du feu.
+- Route WP, WP des traits du feu, WP perso (dessinés depuis la v18.26) : vérifiés de bout en bout.
+- Sortis du bandeau : GAAR et règle. Y restent : RTBA, SafeSky, Moyens Nationaux, météo, départements, communes, etc.
+- DÉFAUTS DE LA v18.26 CORRIGÉS :
+  . WebKit : la DERNIÈRE image d'une mise à jour n'était pas affichée (trait d'un WP déplacé resté à l'avant-dernière place, données
+    justes) : 33 séries fausses sur 33. Une image de plus à chaque retour au repos : 0 sur 33. Aucune image au repos.
+  . « Déplacer » sur un trait du feu : les aperçus successifs s'empilaient.
+  . D-OTHER avec icône AER / VOL / PJE : seule la petite zone de l'icône répondait, pas celle de 30 px.
+
+C. POINTS D-OTHER SUR LA CARTE ACTUELLE
+- NE MARCHAIT PAS DEPUIS LA v15.69 (19/08/2026), la version qui a créé cet appui direct : leurs zones de toucher (niveau 445)
+  étaient sous le dessin des points SIA (niveau 555, déjà là en v15.47), qui absorbait l'appui.
+- Zones posées dans un niveau à elles (560), sous les terrains, PÉLIC, VRP, WP et feux, qui restent prioritaires.
+- MÊME CAUSE, NON CORRIGÉ (hors demande) : hors création / modification, le nom d'un point GAAR ne s'ouvre pas au toucher sur la
+  carte actuelle quand les points SIA sont affichés ; il s'ouvre sur la carte GPU. À DÉCIDER.
+
+D. ESSAIS (faux serveurs ; aucun appel au vrai VPS ni au vrai NAS ; vraies dalles V11, extrait Sud-Est ; Chrome et WebKit)
+- Réglage éteint, hors app installée (bande de 0 px), v18.26 contre v18.27 au pixel (niveaux 9 et 10) : 0 pixel d'écart ; aucun
+  fichier GPU demandé.
+- Bande, app installée simulée, 14/14 sur les deux navigateurs : lancement, fenêtres, clavier, rotation, deux cartes.
+- Route WP 4/4 : 3 WP créés, 1 inséré et déplacé, passage au suivant à 0,9 NM et pas à 1,2 NM, retour sans rechargement.
+- Traits du feu 4/4, GAAR 4/4, adresse 2/2, règle 3/3 (WebKit 2/2), pincements 5/5 (Chrome).
+- D-OTHER : 10 appuis sur 10 à chaque échelle (10 et 11), même fenêtre sur les deux cartes. Icônes, terrains (28), points (27) : idem.
+- Repris : ouverture, suivi, trajet, reprise 16/16, 10/10, 13/13 ; feu 3/3, 7/7, 7/7, 2/2 ; aller-retour 6/6.
+- Service worker réel 15/15 : mise à jour v18.26 -> v18.27, carte GPU ouverte SERVEUR ARRÊTÉ ; caches de la pérenne intacts.
+- NON-RÉGRESSION : nr127 13/13, cercle 14/14, Global Link 13/13, 8/8, 16/16, vent 27/27, barre 25/25, nuages 20/20, radar 17/17,
+  foudre 18/18, animation du vent 46/46, RTBA sans erreur ; fenêtre terrain et retour du suivi GPS comme avant. Radar et foudre
+  coupés une fois par une recopie des fichiers d'essai (faute de l'essai), refaits seuls : complets.
+- CONSTATÉ, déjà en v18.26 : sur le WebKit de PC, après une rotation, la carte GPU est dessinée (pixels lus) mais n'apparaît plus.
+  Chrome : normal. Jamais signalé sur iPad : À MESURER.
+- Contrôles : script.js reconstruit IDENTIQUE, syntaxe JS OK, manifest JSON OK, sia.js identique.
+
+STATUT : À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE. Retour arrière : annuler le commit (réglage éteint pour B seulement).
+
 
 VERSION TEST v18.26 — CARTE GPU (ESSAI), ÉTAPE 2 : FENÊTRES ET APPUIS ; CARTE ACTUELLE EN PAUSE ; BANDE DU HAUT iPadOS 26
 Date : 30/12/2026

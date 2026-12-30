@@ -4,12 +4,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <script>/* v17.90 — app installée sur l'écran d'accueil (barre iPadOS du haut, style.css). */ try { if (window.navigator.standalone === true) document.documentElement.classList.add('npf-app-installee'); } catch (_) {}</script>
+    <script>/* v17.90 — app installée sur l'écran d'accueil (barre iPadOS du haut, style.css). */ try { const m = t => window.matchMedia('(display-mode: ' + t + ')').matches; if (window.navigator.standalone === true || (navigator.maxTouchPoints > 1 && (m('standalone') || m('fullscreen')))) document.documentElement.classList.add('npf-app-installee'); } catch (_) {}</script>
     <!-- v17.94 — nom « NPF-Q400 TEST » (titre de la fenêtre sur PC, nom sous l'icône de l'iPad, manifest), pour ne pas confondre avec la pérenne. -->
     <title>NPF-Q400 TEST</title>
     <link rel="stylesheet" href="leaflet.css">
-    <link rel="stylesheet" href="style.css?appv=v18.26">
-    <link rel="manifest" href="manifest.json?appv=v18.26">
+    <link rel="stylesheet" href="style.css?appv=v18.27">
+    <link rel="manifest" href="manifest.json?appv=v18.27">
     <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192x192.png?appv=v13.92">
     <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512x512.png?appv=v13.92">
     <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?appv=v13.92">
@@ -63,15 +63,14 @@
     </style>
 </head>
 <body>
+    <!-- v18.27 — bande pleine du haut (heure, batterie), voir style.css : premier élément de la page, posé avant tout toucher. iPadOS 26 ne la
+         cherche qu'à ce moment-là et l'oublie si elle disparaît. Ne jamais la cacher, la retirer ni la déplacer. -->
     <div id="npf-fond-barre-haut" aria-hidden="true"></div>
-    <!-- v18.26 — bande invisible du haut (iPadOS 26, voir style.css). Posée après <body> : aucun élément de l'app, même de même niveau, ne passe
-         devant. Ne jamais la cacher, la retirer ni la déplacer. -->
-    <script>(function () { const b = document.createElement('div'); b.id = 'npf-bande-haut'; b.setAttribute('aria-hidden', 'true'); document.documentElement.appendChild(b); }());</script>
 
     <div id="app-boot-screen" aria-live="polite">
         <div class="boot-card">
             <div>NPF-Q400 — démarrage…</div>
-            <div class="boot-version">TEST v18.26</div>
+            <div class="boot-version">TEST v18.27</div>
         </div>
     </div>
     <script>
@@ -666,7 +665,7 @@
             };
         } catch (_) {}
 
-        const APP_VERSION = 'v18.26';
+        const APP_VERSION = 'v18.27';
         const SERVICE_WORKER_URL = `./sw.js?appv=${encodeURIComponent(APP_VERSION)}`;
         const APP_VERSION_STORAGE_KEY = 'appVersion';
         const SW_CONTROLLER_RELOAD_GUARD_KEY = 'swControllerReloadGuard';
@@ -1052,7 +1051,7 @@
             modal.style.cssText = [
                 'position:fixed',
                 'inset:0',
-                'z-index:2147483647',
+                'z-index:2147483646',
                 'display:flex',
                 'align-items:center',
                 'justify-content:center',
@@ -1509,7 +1508,7 @@
     <script src="suncalc.js"></script>
     <script src="jszip.min.js"></script>
     <script src="sia.js?siav=sia-2026-10-29-v02-g15"></script>
-    <script src="script.js?appv=v18.26"></script>
+    <script src="script.js?appv=v18.27"></script>
     
     <div id="fuel-split-modal" class="fuel-split-modal" style="display: none;">
         <div class="fuel-split-modal-content">

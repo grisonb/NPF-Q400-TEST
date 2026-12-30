@@ -7,6 +7,7 @@ let siaLayerGroup = null;
 let siaAirspaceRenderer = null;
 let siaCtrTouchRenderer = null;
 let siaPointRenderer = null;
+let siaDotherPointTouchRenderer = null;
 let siaSelectionRenderer = null;
 let siaSelectionLayer = null;
 
@@ -1073,6 +1074,15 @@ function ensureSiaMapPanes() {
         const pane = map.getPane('siaPointPane');
         if (pane) pane.style.zIndex = '555';
     }
+
+    /* v18.27 — zones de toucher des D-OTHER ponctuels : juste au-dessus du dessin des points SIA (555), qui absorbait l'appui depuis
+     * la v15.69 ; sous les flammes, PÉLIC, terrains, VRP et WP, qui restent prioritaires. */
+    if (!map.getPane('siaDotherPointTouchPane')) {
+        const pane = map.createPane('siaDotherPointTouchPane');
+        pane.style.zIndex = '560';
+        pane.style.pointerEvents = 'auto';
+    }
+    if (!siaDotherPointTouchRenderer && L.svg) siaDotherPointTouchRenderer = L.svg({ padding: 0.35, pane: 'siaDotherPointTouchPane' });
 
     if (!map.getPane('siaPointTouchPane')) {
         map.createPane('siaPointTouchPane');

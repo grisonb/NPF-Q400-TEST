@@ -153,7 +153,7 @@ function injectNauticalScaleStyle() {
         .npf-two-finger-ruler-help {
             position: fixed;
             left: 50%;
-            top: calc(env(safe-area-inset-top, 0px) + 14px);
+            top: calc(var(--npf-barre-haut) + 14px);
             transform: translateX(-50%);
             z-index: 1850;
             background: rgba(0,67,112,.92);
@@ -546,6 +546,7 @@ function cancelTwoFingerRulerTimer() {
 
 function startTwoFingerRuler(event) {
     cancelTwoFingerRulerTimer();
+    if (npfCarteGpuActive) figerNpfCarteGpuPourRegle(true);     // v18.27 : carte GPU immobile, carte actuelle à la même vue (src/450)
     twoFingerRulerActive = true;
     showTwoFingerRulerHelp();
     try {
@@ -572,6 +573,7 @@ function endTwoFingerRuler() {
     twoFingerRulerStartPoints = null;
     if (twoFingerRulerActive) {
         twoFingerRulerActive = false;
+        if (npfCarteGpuActive) figerNpfCarteGpuPourRegle(false);
         clearTwoFingerRulerLayer();
         hideTwoFingerRulerHelp();
         try {

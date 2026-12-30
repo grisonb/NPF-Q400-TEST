@@ -2649,8 +2649,8 @@ function addSiaCtrTouchSurface(feature) {
     };
 
     const touchGeoJson = L.geoJSON(feature, {
-        pane: 'siaCtrTouchPane',
-        renderer: siaCtrTouchRenderer || undefined,
+        pane: 'siaDotherPointTouchPane',
+        renderer: siaDotherPointTouchRenderer || undefined,
 
         /*
          * v15.59 — important pour les D-OTHER ponctuels :
@@ -2659,8 +2659,8 @@ function addSiaCtrTouchSurface(feature) {
          * On utilise maintenant un cercle SVG tactile quasi invisible.
          */
         pointToLayer: (_feature, latlng) => L.circleMarker(latlng, {
-            pane: 'siaCtrTouchPane',
-            renderer: siaCtrTouchRenderer || undefined,
+            pane: 'siaDotherPointTouchPane',
+            renderer: siaDotherPointTouchRenderer || undefined,
             radius: 30,
             stroke: false,
             color: selectionColor,
