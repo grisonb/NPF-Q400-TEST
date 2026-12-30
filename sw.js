@@ -1,5 +1,5 @@
-const SW_VERSION = 'sw-v18-24_carte-gpu';
-const APP_VERSION = 'v18.24';
+const SW_VERSION = 'sw-v18-25_carte-gpu-vol';
+const APP_VERSION = 'v18.25';
 const SIA_DATA_REVISION = 'sia-2026-10-29-v02-g15';
 const SIA_DATA_URL = './sia.js';
 /*

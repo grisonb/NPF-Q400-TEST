@@ -1,13 +1,15 @@
 /*
- * NPF-Q400 TEST v18.24 — CARTE GPU (essai), étape 1 : socle.
+ * NPF-Q400 TEST v18.25 — CARTE GPU (essai), étape 1 : socle (v18.24) et vol minimal (v18.25 : feu, PÉLIC, traits, ligne
+ * rouge, Feu -> BASE).
  * - Module chargé SEULEMENT quand la « Carte GPU (essai) » est activée (src/450_carte_gpu.js : fenêtre de choix de carte).
  * - Vit DANS index.html, sous la carte actuelle (Leaflet) : celle-ci reste la référence (position, échelle, suivi, calculs) ;
  *   ce module ne fait que DESSINER et rendre les gestes du pilote. Aucune règle de vol n'est ici.
  * - Lectures, images et couches reprises telles quelles du prototype validé (prototype-carte.js, v18.04 à v18.13) ;
  *   LECTURE SEULE STRICTE des bases IndexedDB, de localStorage et des caches ; aucun serveur extérieur.
- * - PÉLIC, feu, traits, ligne rouge, Feu -> BASE, PÉLIC auto : version suivante (annoncés dans le bandeau).
+ * - PÉLIC, feu, traits, ligne rouge, Feu -> BASE (v18.25) : tracés, étiquettes et états RELUS dans la carte actuelle par
+ *   src/450 (mêmes points, mêmes couleurs, mêmes étiquettes) ; ici, seulement leur dessin.
  */
-const APPV = 'v18.24';
+const APPV = 'v18.25';
 const MAPLIBRE_VERSION = '6.17.0';
 const MAPLIBRE_DOSSIER = 'maplibre-6.17.0';
 const MAX_DALLES_CACHE = 100;
@@ -40,6 +42,7 @@ const BUF_TRANSPARENT = octets(PNG_TRANSPARENT);
 const BUF_ABSENTE = octets(PNG_ABSENTE);
 
 let pont = null;             // liaison avec l'app (src/450) : vue, gestes, messages, erreurs
+let revisionApp = '';        // données SIA de l'app, gardées après la fermeture (le DIAG est souvent lu à ce moment-là)
 let map = null;
 let bibliotheque = null;
 let DONNEES = null;
@@ -55,7 +58,7 @@ const cleDalle = (z, x, y) => `${z}/${x}/${y}`;
 const ETAT = { ht: false, routes: false, echelle: null };
 const journal = {
     bases: [],
-    lectures: { fond: 0, noms: 0, trouvees: 0, absentes: 0, erreurs: 0, durees: [] },
+    lectures: { fond: 0, noms: 0, trouvees: 0, absentes: 0, erreurs: 0, abandonnees: 0, durees: [], fins: [] },
     erreurs: [],
     routes: { demandes: 0, chargees: 0, entites: 0, dureesMs: [], source: '', erreurs: 0, derniere: '' }
 };
@@ -68,7 +71,16 @@ const afficherMessage = texte => { if (pont) pont.message(texte); };
 const garde = f => (...a) => {
     try { return f(...a); } catch (e) { if (pont) pont.erreur(e); return undefined; }
 };
-const siaConforme = () => !DONNEES || !!DONNEES.absentes || (!!DONNEES.sia && !!pont && DONNEES.sia === pont.revisionSia);
+const siaConforme = () => !DONNEES || !!DONNEES.absentes || (!!DONNEES.sia && DONNEES.sia === revisionApp);
+/* v18.25 — travaux de plus de 8 ms de la carte GPU, pour expliquer les images lentes dans le DIAG. */
+const activites = [];
+function mesurer(nom, f) {
+    const t0 = performance.now();
+    try { return f(); } finally {
+        const t1 = performance.now();
+        if (t1 - t0 >= 8) { activites.push({ nom, t0, t1 }); if (activites.length > 300) activites.splice(0, 100); }
+    }
+}
 /* Safari peut fermer une base pendant un passage en arrière-plan : une réouverture (toutes les 3 s au plus), puis une relecture. */
 let reouverture = null;
 let reouvertureA = -Infinity;
@@ -301,14 +313,20 @@ async function preparerBases() {
 /* ---------- Lectures limitées ---------- */
 let lecturesActives = 0;
 const fileLectures = [];
-function avecCreneau(travail) {
+/* v18.25 — une dalle abandonnée par la carte (autre échelle pendant un pincement) n'est plus lue : les dalles de l'échelle
+ * d'arrivée ne font plus la queue derrière elle. */
+function avecCreneau(travail, signal) {
     return new Promise((resolve, reject) => {
         const lancer = () => {
+            if (signal && signal.aborted) {
+                journal.lectures.abandonnees += 1;
+                reject(new DOMException('dalle plus demandée', 'AbortError'));
+                return;
+            }
             lecturesActives += 1;
             Promise.resolve().then(travail).then(resolve, reject).finally(() => {
                 lecturesActives -= 1;
-                const suivant = fileLectures.shift();
-                if (suivant) suivant();
+                while (fileLectures.length && lecturesActives < LECTURES_MAX) fileLectures.shift()();
             });
         };
         if (lecturesActives < LECTURES_MAX) lancer(); else fileLectures.push(lancer);
@@ -545,6 +563,34 @@ function ajouterTerrain(id, inverse, taille) {
     p.g.fill();
     map.addImage(id + '-piste', imageDe(p), { pixelRatio: DPR });
 }
+/* v18.25 — PÉLIC : même dessin que la carte actuelle, d'après les styles réellement appliqués par l'app (src/450) :
+ * disque et bord selon l'état, fond vert si choisi, avion ou X rouge, 4 tailles selon l'échelle. */
+function ajouterImagesPelic() {
+    const { tailles, etats, avion } = pont.stylePelic();
+    tailles.forEach(m => Object.entries(etats).forEach(([etat, s]) => {
+        const marge = 6, cote = m.size + 2 * marge, cx = cote / 2;
+        const t = toile(cote, cote);
+        t.g.shadowColor = s.ombre;
+        t.g.shadowBlur = 4 * DPR;
+        t.g.shadowOffsetY = DPR;
+        t.g.beginPath(); t.g.arc(cx, cx, m.size / 2, 0, Math.PI * 2);
+        t.g.fillStyle = s.bord; t.g.fill();
+        t.g.shadowColor = 'transparent';
+        t.g.beginPath(); t.g.arc(cx, cx, m.size / 2 - m.border, 0, Math.PI * 2);
+        t.g.fillStyle = s.fond; t.g.fill();
+        t.g.translate(cx, cx);
+        if (s.croix) {
+            t.g.fillStyle = s.croix;
+            [45, -45].forEach(a => { t.g.save(); t.g.rotate(a * Math.PI / 180); rectArrondi(t.g, -m.xLine / 2, -m.xWeight / 2, m.xLine, m.xWeight, Math.min(2, m.xWeight / 2)); t.g.fill(); t.g.restore(); });
+        } else {
+            t.g.scale(m.aircraft / 24, m.aircraft / 24);
+            t.g.translate(-12, -12);
+            t.g.fillStyle = s.avion;
+            t.g.fill(new Path2D(avion));
+        }
+        map.addImage('pelic-' + etat + '-' + m.zoom, imageDe(t), { pixelRatio: DPR });
+    }));
+}
 function preparerImages() {
     const S = DONNEES.styles || {};
     const et = S.etiquettes || {};
@@ -610,6 +656,8 @@ function construireCouches(couches, sources) {
     /* Pistes (z390, sous les routes). */
     couches.push({ id: 'pistes-blanc', type: 'line', source: 'points', minzoom: pistesZoom, filter: ['==', TYPE_PT, 'piste'], layout: { 'line-cap': 'butt', 'line-join': 'miter' }, paint: { 'line-color': '#ffffff', 'line-width': 5, 'line-opacity': 0.96 } });
     couches.push({ id: 'pistes-noir', type: 'line', source: 'points', minzoom: pistesZoom, filter: ['==', TYPE_PT, 'piste'], layout: { 'line-cap': 'butt', 'line-join': 'miter' }, paint: { 'line-color': '#111111', 'line-width': 2.4, 'line-opacity': 1 } });
+
+    couchesTraits(couches, sources);
 
     /* Calque Routier (z405 / 410 / 415) : mêmes couleurs, épaisseurs et seuils que src/120. */
     sources.routes = { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, maxzoom: 12, tolerance: 0.375, buffer: 64 };
@@ -696,6 +744,7 @@ function construireCouches(couches, sources) {
         true];
     sources.points = { type: 'geojson', data: new URL(POINTS_URL + '?appv=' + APPV, location.href).href, filter: filtrePoints, maxzoom: 12, buffer: 64 };
     const icones = Object.keys(DONNEES.icones || {});
+    couchesRougeWp(couches);
     couches.push({ id: 'sia-icones', type: 'symbol', source: 'points', filter: ['==', TYPE_PT, 'icone'], layout: { visibility: 'none', 'icon-image': ['concat', 'icone-', ['get', 'ic']], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
     void icones;
     const cercle = (id, genre) => ({ id, type: 'circle', source: 'points', filter: ['==', TYPE_PT, genre], layout: genre === 'point' ? { visibility: 'none' } : {}, paint: { 'circle-radius': ['get', 'r'], 'circle-color': ['get', 'fc'], 'circle-opacity': ['get', 'fo'], 'circle-stroke-color': ['get', 'sc'], 'circle-stroke-width': ['get', 'sw'] } });
@@ -737,7 +786,7 @@ function construireCouches(couches, sources) {
     };
     icone('terrains-ajoutes', ['==', TYPE_PT, 'ajoute'], 'terrain-ajoute', ajoutesZoom, true);
     icone('terrains-choix', ['all', ['==', TYPE_PT, 'autre'], ['!', ['in', ['get', 'oaci'], ['literal', PREFS.pelicAjoutes]]]], 'terrain-choix', 0, true);
-    /* v18.24 — les PÉLIC ne sont pas encore dessinés ici (annoncés dans le bandeau « Pas encore sur la carte GPU »). */
+    couchesPelic(couches, sources);
 
     /* Étiquettes des terrains SIA et des points (z650, au-dessus des marqueurs). */
     const et = (DONNEES.styles || {}).etiquettes || {};
@@ -846,7 +895,8 @@ function recevoirRoutes(m) {
         ROUTES.url = url;
         ROUTES.tier = m.tier;
         ROUTES.boite = m.boite;
-        map.getSource('routes').setData(url);
+        mesurer('routes données à la carte (' + m.entites + ')', () => map.getSource('routes').setData(url));
+        activites.push({ nom: 'nouvelles routes (' + m.entites + ', ' + Math.round(m.octets.byteLength / 1024) + ' Ko)', t0: performance.now(), t1: performance.now() });
         if (ancienne) setTimeout(() => URL.revokeObjectURL(ancienne), 5000);
         journal.routes.chargees += 1;
         journal.routes.entites = m.entites;
@@ -902,6 +952,10 @@ function texteCouches() {
     if (visible('sia-icones') && compte.icone) parties.push('icônes AER/VOL/PJE ' + compte.icone);
     const terrains = compte.autre + (map.getZoom() >= ((DONNEES.regles || {}).terrainsAjoutesZoomLeaflet || 7) - 1 ? compte.ajoute : 0);
     if (terrains) parties.push('terrains ' + terrains);
+    const pelics = FEU.pelic.features.filter(f => dedans(f.geometry.coordinates[0], f.geometry.coordinates[1])).length;
+    if (pelics) parties.push('PÉLIC ' + pelics);
+    if (FEU.html.length) parties.push('feu et ' + Math.round(FEU.traits.features.length / 2) + ' traits');
+    if (FEU.rouge.features.length) parties.push('ligne rouge');
     if (visible('terrains-noms')) parties.push('noms des terrains');
     if (visible('pistes-noir')) parties.push('pistes');
     void nm;
@@ -930,6 +984,65 @@ function majVecteur(v) {
     const s = map && map.getSource('vecteur');
     if (s) s.setData(vecteurCourant);
 }
+/* ---------- v18.25 — Feu, PÉLIC, traits PÉLIC -> feu, ligne rouge, Feu -> BASE : fournis par l'app (src/450) ---------- */
+const FEU = { pelic: VIDE, traits: VIDE, rouge: VIDE, html: [] };
+const TRAIT_BORD = ['==', ['get', 'r'], 'bord'];
+/* Pointillés de l'app : « 5, 10 » en pixels ; MapLibre : en largeurs de trait (bord blanc 9 px, trait 5 px). */
+const ligneFeu = (id, source, filtre, w, tirets) => ({
+    id, type: 'line', source, filter: filtre,
+    layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'k'] },
+    paint: { 'line-color': ['get', 'c'], 'line-width': w, 'line-opacity': ['get', 'o'], ...(tirets ? { 'line-dasharray': [5 / tirets, 10 / tirets] } : {}) }
+});
+/* Niveau des traits de la carte actuelle (z400) : au-dessus des pistes, sous les routes et les zones. */
+function couchesTraits(couches, sources) {
+    const o = { type: 'geojson', tolerance: 0, buffer: 64 };
+    sources.traits = { ...o, data: FEU.traits };
+    sources.rouge = { ...o, data: FEU.rouge };
+    const plein = ['!', ['has', 'd']];
+    couches.push(ligneFeu('traits-pelic', 'traits', plein, ['get', 'w'], 0));
+    couches.push(ligneFeu('trait-base-bord', 'traits', ['all', ['!', plein], TRAIT_BORD], ['get', 'w'], 9));
+    couches.push(ligneFeu('trait-base', 'traits', ['all', ['!', plein], ['!', TRAIT_BORD]], ['get', 'w'], 5));
+    couches.push(ligneFeu('rouge-bord', 'rouge', ['all', ['!', ['has', 'wp']], TRAIT_BORD], ['get', 'w'], 9));
+    couches.push(ligneFeu('rouge', 'rouge', ['all', ['!', ['has', 'wp']], ['!', TRAIT_BORD]], ['get', 'w'], 5));
+}
+/* Ligne rouge vers un WP : même niveau que dans l'app (z549), au-dessus des zones. */
+function couchesRougeWp(couches) {
+    couches.push(ligneFeu('rouge-wp-bord', 'rouge', ['all', ['has', 'wp'], TRAIT_BORD], ['get', 'w'], 9));
+    couches.push(ligneFeu('rouge-wp', 'rouge', ['all', ['has', 'wp'], ['!', TRAIT_BORD]], ['get', 'w'], 5));
+}
+/* Tailles : zoom 7, 8 et 9 de la carte actuelle = 6, 7 et 8 ici. */
+function couchesPelic(couches, sources) {
+    sources.pelic = { type: 'geojson', data: FEU.pelic };
+    const im = z => ['concat', 'pelic-', ['get', 'e'], '-' + z];
+    couches.push({ id: 'pelic', type: 'symbol', source: 'pelic', layout: { 'icon-image': ['step', ['zoom'], im(6), 6, im(7), 7, im(8), 8, im(9)], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+}
+/* d = { pelic, traits, rouge } (collections GeoJSON) et html (étiquettes, flamme) ; seules les parties fournies changent. */
+function majFeu(d) {
+    ['pelic', 'traits', 'rouge'].forEach(id => {
+        if (!d[id]) return;
+        FEU[id] = d[id];
+        const s = map && map.getSource(id);
+        if (s) s.setData(d[id]);
+    });
+    if (d.html) { FEU.html = d.html; poserHtml(); }
+}
+/* Étiquettes et flamme : copies des éléments de la carte actuelle, au même décalage ; elles suivent la carte à chaque image. */
+const htmlPoses = new Map();
+function poserHtml() {
+    if (!map) return;
+    const vus = new Set(FEU.html.map(h => h.cle));
+    htmlPoses.forEach((p, cle) => { if (!vus.has(cle)) { p.m.remove(); htmlPoses.delete(cle); } });
+    FEU.html.forEach(h => {
+        let p = htmlPoses.get(h.cle);
+        if (p && p.signature === h.signature) return;
+        if (p) p.m.remove();
+        const el = h.creer();
+        el.style.pointerEvents = 'none';
+        el.style.zIndex = String(h.z);
+        p = { signature: h.signature, m: new bibliotheque.Marker({ element: el, anchor: 'top-left', offset: [h.dx, h.dy] }).setLngLat([h.lng, h.lat]).addTo(map) };
+        htmlPoses.set(h.cle, p);
+    });
+}
 let avionCourant = null;
 /* a = { lng, lat, cap, classe, html, texte } ; élément HTML de l'app recopié (même icône, même altitude, même « SIM »). */
 function majAvion(a) {
@@ -944,7 +1057,7 @@ function majAvion(a) {
         el.style.width = '96px';
         el.style.height = '78px';
         el.style.pointerEvents = 'none';
-        el.style.zIndex = '2';
+        el.style.zIndex = '5';       // au-dessus des étiquettes et du feu, comme dans la carte actuelle
         marqueur = new bibliotheque.Marker({ element: el, anchor: 'top-left', offset: [-48, -45] }).setLngLat([a.lng, a.lat]).addTo(map);
         marqueurCle = '';
     }
@@ -990,6 +1103,9 @@ function composer() {
             sources.noms = { type: 'raster', tiles: ['npfidb://noms/{z}/{x}/{y}'], tileSize: 256, minzoom: NOMS_ZOOM_MIN, maxzoom: NOMS_ZOOM_MAX, scheme: 'xyz' };
             couches.push({ id: 'noms', type: 'raster', source: 'noms', minzoom: NOMS_ZOOM_MIN - 1, paint: { 'raster-fade-duration': 0 } });
         }
+        couchesTraits(couches, sources);
+        couchesRougeWp(couches);
+        couchesPelic(couches, sources);
     } else {
         construireCouches(couches, sources);
     }
@@ -1019,6 +1135,7 @@ function creerCarte() {
     ETAT.echelle = null;
     marqueur = null;
     marqueurCle = '';
+    htmlPoses.clear();
     contextePerduA = 0;
     stylePret = false;
     const m = new bibliotheque.Map({
@@ -1041,13 +1158,16 @@ function creerCarte() {
     map = m;
     m.touchZoomRotate.disableRotation();
     try { m.keyboard.disableRotation(); } catch (_) {}
+    /* v18.25 — durée du dessin d'une image (DIAG des images lentes) ; sans effet si la bibliothèque change de forme. */
+    if (typeof m._render === 'function') { const dessiner = m._render; m._render = function (...a) { return mesurer('dessin de la carte GPU', () => dessiner.apply(this, a)); }; }
     if (!DONNEES.absentes) preparerImages();
+    ajouterImagesPelic();
     /* Événements d'une carte déjà remplacée (reprise après perte du contexte) : ignorés. */
     const sur = (nom, f) => m.on(nom, garde(e => { if (m === map) f(e); }));
     sur('styleimagemissing', e => { if (e && e.id) noterErreur('image absente : ' + e.id); });
     sur('move', () => { pont.mouvement(); });
     sur('render', () => { dernierRendu = performance.now(); demandeVueA = 0; });
-    sur('zoomend', () => majSelonEchelle());
+    sur('zoomend', () => mesurer('règles selon l’échelle', () => majSelonEchelle()));
     sur('moveend', e => {
         majSelonEchelle();
         majRoutes();
@@ -1061,7 +1181,7 @@ function creerCarte() {
         const p = e.point, t = 12;
         const ids = ['sia-vrp', 'sia-points', 'sia-terrains', 'sia-icones', 'terrains-ajoutes', 'terrains-choix', 'zones-contours', 'zones-noms'].filter(id => m.getLayer(id));
         const touches = ids.length ? m.queryRenderedFeatures([[p.x - t, p.y - t], [p.x + t, p.y + t]], { layers: ids }) : [];
-        pont.appui(touches.length > 0);
+        pont.appui(touches.length > 0, p.x, p.y);
     });
     sur('sourcedata', e => {
         if (e.sourceId !== 'fond' || !e.tile || !e.tile.tileID || e.tile.state !== 'loaded') return;
@@ -1091,6 +1211,7 @@ function reposerEtat() {
     majSelonEchelle(true);
     majRoutes();
     majVecteurCourant();
+    poserHtml();
     if (avionCourant) majAvion(avionCourant);
 }
 function majVecteurCourant() {
@@ -1102,7 +1223,8 @@ let protocolePose = false;
 function poserProtocole() {
     if (protocolePose) return;
     protocolePose = true;
-    bibliotheque.addProtocol('npfidb', async params => {
+    bibliotheque.addProtocol('npfidb', async (params, annulation) => {
+        const signal = annulation && annulation.signal;
         const m = /^npfidb:\/\/(fond|noms)\/(\d+)\/(\d+)\/(\d+)/.exec(params.url);
         if (!m) throw new Error('adresse inconnue');
         const couche = m[1], z = +m[2], x = +m[3], y = +m[4];
@@ -1115,16 +1237,17 @@ function poserProtocole() {
         const t0 = performance.now();
         let donnees = null;
         try {
-            const lire = () => avecCreneau(() => (couche === 'fond' ? lireDalleFond(z, x, y) : lireDalleNoms(z, x, y)));
+            const lire = () => avecCreneau(() => (couche === 'fond' ? lireDalleFond(z, x, y) : lireDalleNoms(z, x, y)), signal);
             try {
                 donnees = await lire();
             } catch (e) {
-                if (!pont) throw e;
+                if (!pont || (signal && signal.aborted)) throw e;
                 await rouvrirBases();
                 if (!SOURCES.fond.length) throw e;
                 donnees = await lire();
             }
         } catch (e) {
+            if (signal && signal.aborted) throw e;
             /* Erreur de lecture : la dalle n'est PAS comptée comme absente (une carte qui ne se lit plus est une carte blanche). */
             journal.lectures.erreurs += 1;
             noterErreur('lecture ' + couche + ' ' + k + ' : ' + (e && e.message || e));
@@ -1132,6 +1255,8 @@ function poserProtocole() {
         }
         journal.lectures.durees.push(performance.now() - t0);
         if (journal.lectures.durees.length > 3000) journal.lectures.durees.splice(0, 1500);
+        journal.lectures.fins.push(performance.now());
+        if (journal.lectures.fins.length > 400) journal.lectures.fins.splice(0, 200);
         if (donnees) {
             journal.lectures.trouvees += 1;
             return { data: donnees };
@@ -1181,6 +1306,7 @@ function memoire() {
 /* ---------- Interface pour l'app ---------- */
 export async function ouvrir(p) {
     pont = p;
+    revisionApp = p.revisionSia;
     if (!bibliotheque) {
         bibliotheque = await import('./' + MAPLIBRE_DOSSIER + '/maplibre-gl.mjs?appv=' + APPV);
         bibliotheque.setWorkerUrl(new URL('./' + MAPLIBRE_DOSSIER + '/maplibre-gl-worker.mjs?appv=' + APPV, location.href).href);
@@ -1225,10 +1351,12 @@ export async function majReglages() {
     const r = JSON.stringify(PREFS);
     if (r === revisionPrefs) return;
     revisionPrefs = r;
-    const compo = composer();
-    reposer('zones', compo);
-    reposer('points', compo);
-    majSelonEchelle(true);
+    mesurer('zones et points SIA refaits', () => {
+        const compo = composer();
+        reposer('zones', compo);
+        reposer('points', compo);
+        majSelonEchelle(true);
+    });
 }
 /* Lignes HT allumées mais absentes du cache au premier affichage : l'app vient de les y ranger. */
 export async function chargerHt() {
@@ -1252,6 +1380,16 @@ export function recreer() {
     try { ancienne.remove(); } catch (_) {}
     creerCarte();
 }
+/* Point de l'écran (px dans la carte) d'une position : fenêtre du feu suivie pendant un geste. */
+export function projeter(lat, lng) { return map ? map.project([lng, lat]) : null; }
+const enGeste = () => !!(map && (map.dragPan.isActive() || map.touchZoomRotate.isActive() || map.scrollZoom.isActive()));
+/* Travaux de la carte GPU et lectures de dalles finies entre deux instants (DIAG des images lentes). */
+export function activitesEntre(t0, t1) {
+    return {
+        travaux: activites.filter(a => a.t0 < t1 && a.t1 >= t0).sort((a, b) => (b.t1 - b.t0) - (a.t1 - a.t0)).slice(0, 4).map(a => a.nom + (a.t1 - a.t0 >= 1 ? ' ' + Math.round(a.t1 - a.t0) + ' ms' : '')),
+        lectures: journal.lectures.fins.filter(t => t >= t0 && t <= t1).length
+    };
+}
 export function redimensionner() { if (map) map.resize(); }
 export function etat() {
     let perdu = contextePerduA > 0;
@@ -1263,7 +1401,7 @@ export function etat() {
         vide: !map || perdu || (c.total > 0 && c.chargees === 0) || !canvas.width || !canvas.height,
         /* Recentrage demandé et jamais dessiné : image figée. */
         figee: demandeVueA > 0 && performance.now() - demandeVueA > 3000,
-        geste: !!(map && (map.dragPan.isActive() || map.touchZoomRotate.isActive() || map.scrollZoom.isActive())),
+        geste: enGeste(),
         zoom: map ? map.getZoom() : null, centre: map ? map.getCenter() : null
     };
 }
@@ -1274,6 +1412,8 @@ export function fermer() {
     marqueur = null;
     avionCourant = null;
     vecteurCourant = VIDE;
+    Object.assign(FEU, { pelic: VIDE, traits: VIDE, rouge: VIDE, html: [] });
+    htmlPoses.clear();
     if (m) { try { m.remove(); } catch (_) {} }
     if (filRoutes) { try { filRoutes.terminate(); } catch (_) {} filRoutes = null; }
     ROUTES.enCours = false;
@@ -1284,6 +1424,7 @@ export function fermer() {
     dallesPretes.clear();
     dallesAbsentes.clear();
 }
-export { majAvion, majVecteur, couverture, memoire, texteCouches, echelleCourante, journal, MAPLIBRE_VERSION };
+export { majAvion, majVecteur, majFeu, enGeste, couverture, memoire, texteCouches, echelleCourante, journal, MAPLIBRE_VERSION };
 export const carte = () => map;
+/* « conforme » ne dépend plus de la carte ouverte (v18.25) : le DIAG lu carte GPU fermée annonçait à tort « DIFFÉRENTES ». */
 export const donneesSia = () => ({ gpu: DONNEES && DONNEES.sia || '', absentes: !!(DONNEES && DONNEES.absentes), conforme: siaConforme() });

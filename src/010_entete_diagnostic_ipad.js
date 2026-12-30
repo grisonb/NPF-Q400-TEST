@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.24';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.25';
 
 
 /*
@@ -812,6 +812,9 @@ const NPF_DIAG_DETAIL = (() => {
             state: describeRunningState()
         };
     };
+
+    /* v18.25 — ce qui tournait entre deux instants : relu par la carte GPU (src/450) pour les images de plus de 200 ms. */
+    window.npfDiagFenetre = describeWindow;
 
     /* ---------- Activités (fonctions enveloppées) ---------- */
 
@@ -2558,6 +2561,8 @@ const NPF_DIAG_DETAIL = (() => {
          * terrains proches de la vue, visibles dans « en cours » des blocages. */
         wrapGlobal('runNpfMapGestureResumeStep', { noStartup: true });
         wrapGlobal('processNpfAirportMarkerViewChunk', { noStartup: true, activityMinMs: 4 });
+        /* v18.25 — carte GPU : contrôle toutes les 0,5 s, vue rendue à la carte actuelle, feu / PÉLIC / traits relus. */
+        ['ticNpfCarteGpu', 'poserNpfCarteGpuVue', 'majNpfCarteGpuFeu'].forEach(name => wrapGlobal(name, { noStartup: true, activityMinMs: 8 }));
         /* v17.52 — pose des bordures intérieures des zones SIA par lots. */
         wrapGlobal('runSiaInnerBandsStep', { noStartup: true, activityMinMs: 4 });
 
@@ -3336,7 +3341,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.24 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.25 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }

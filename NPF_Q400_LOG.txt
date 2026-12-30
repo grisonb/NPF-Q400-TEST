@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 30/12/2026
-Version de travail actuelle : TEST v18.24
+Version de travail actuelle : TEST v18.25
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -665,7 +665,10 @@ NON IMPLÉMENTÉ / OUVERT :
 - v18.24 : CARTE GPU (essai), étape 1 (socle), DANS index.html : ligne « Carte GPU (essai) » de la fenêtre de choix de carte
   (appui court sur le bouton de carte), ÉTEINTE par défaut ; bandeau « Pas encore sur la carte GPU : … » + bouton « Carte
   actuelle » ; retours automatiques avec message. src/450_carte_gpu.js + module carte-gpu.js (chargé seulement si activé).
-  Réglage éteint : carte actuelle identique. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
+  Réglage éteint : carte actuelle identique. À MESURER sur iPad ; POUSSÉE le 30/12/2026 (56f7ac8) ;
+- v18.25 : CARTE GPU (essai), étape 1, vol minimal : feu et sa fenêtre, PÉLIC, traits PÉLIC -> feu (choix par appui), ligne
+  rouge, Feu -> BASE, PÉLIC auto, cadrages ; pincements : carte actuelle recalée après le dernier geste, dalles abandonnées
+  non lues, dessins vides libérés ; DIAG : données SIA corrigé, images de plus de 200 ms ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2567,6 +2570,71 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.25 — CARTE GPU (ESSAI), ÉTAPE 1 : VOL MINIMAL (FEU, PÉLIC, TRAITS, LIGNE ROUGE, FEU -> BASE)
+Date : 30/12/2026
+Base fonctionnelle : v18.24 (commit 56f7ac8, poussée le 30/12/2026). Seule la TEST change : pérenne, RUN, BFG, NAS et VPS
+inchangés. sia.js inchangé (l'AIRAC attend). Moteur de tuiles (src/100), formules, calculs, règles du feu, des PÉLIC et du
+PÉLIC auto : INCHANGÉS. Fichiers : src/450, carte-gpu.js, src/010 (DIAG). Service worker : sw-v18-25_carte-gpu-vol.
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- v18.24 poussée le 30/12/2026 (56f7ac8) ; GitHub Pages vérifié (sw.js sw-v18-24_carte-gpu, index.html en appv=v18.24,
+  manifest v18.24, style.css v18.24 ; script.js, carte-gpu.js, sia.js, données du prototype et MapLibre identiques au dépôt).
+- MESURÉ sur iPad (v18.24, DIAG du 30/12 à 12:59) : très fluide, aucune perte du contexte graphique, retour immédiat après 6
+  et 40 min en arrière-plan, trajet à 59 i/s (médiane). Trois points relevés : sections C, D et E.
+
+A. PORTÉ SUR LA CARTE GPU. Aucune règle recopiée : l'app calcule et pose tout dans la carte actuelle (masquée), src/450 le
+  RELIT dès qu'un tracé change (contrôle toutes les 0,5 s en secours) et la carte GPU dessine les mêmes points.
+- Feu actif : flamme, étiquette, fenêtre de l'app elle-même (GoTo, Supprimer), qui suit la carte pendant les gestes. Feu choisi
+  par la liste ou la recherche : affiché tout de suite.
+- PÉLIC : retardant, eau, désactivé, choisi, ajouté ; 4 tailles selon l'échelle ; couleurs lues dans style.css.
+- Traits PÉLIC -> feu et étiquettes ; ligne rouge (feu, Go To, WP, navette ; cap magnétique constant) ; Feu -> BASE ; BINGO.
+- PÉLIC auto (1 NM) : inchangé, la ligne rouge suit. Cadrages : même échelle entière que la carte actuelle.
+- Appui : terrain (32 px) d'abord, puis trait (12 px ; si des bandes se recouvrent, la dernière dessinée), étiquette, flamme.
+  DIFFÉRENCE : le choix se fait au lever du doigt (au toucher pour les étiquettes de la carte actuelle).
+- Existant, identique sur les deux cartes : un appui au CENTRE du feu choisit un PÉLIC (les traits s'y rejoignent, bande de
+  12 px) ; sa fenêtre s'ouvre par un appui sur le bord de la flamme. À DÉCIDER par Bastien.
+
+B. PAS ENCORE PORTÉ (bandeau) : anciens feux, route WP et WP des traits, RTBA, SafeSky, Moyens Nationaux, météo, etc. ; fiche
+  d'un PÉLIC ou d'un terrain au toucher ; créer un feu par appui long (étape 2) : message actuel.
+
+C. DIAG « Données SIA » : la comparaison dépendait de la carte GPU OUVERTE ; DIAG lu après le retour -> « DIFFÉRENTES » à tort.
+  La révision de l'app est maintenant gardée ; textes : identiques / DIFFÉRENTES / absentes. Garde vérifiée avec une vraie
+  révision différente : zones et points non affichés, message, « DIFFÉRENTES » dans le DIAG.
+
+D. PINCEMENTS (médiane 36-43 i/s et 9 à 11 dalles blanches sur iPad, contre 59 et 0 au prototype)
+- Comparaison : lecture des dalles, file (8 lectures), cache (100) et réglages MapLibre IDENTIQUES à ceux du prototype. Seule
+  différence : le travail de l'app autour des gestes. Relevé (Chrome ralenti x6, 4 pincements enchaînés) : à chaque fin de
+  pincement la carte actuelle masquée était recalée aussitôt (marqueurs, zones de toucher, 4 grands canvas vides), donc
+  pendant le pincement suivant ; contrôle de 0,5 s pendant les gestes ; dalles d'échelles abandonnées lues quand même.
+- Changé : recalage 0,25 s après le DERNIER geste (avant un appui ou un retour : tout de suite) ; doigt posé : seule la
+  surveillance continue ; dalle abandonnée avant lecture : plus lue ; canvas vides de la carte actuelle libérés (Leaflet les
+  recrée au besoin). NON CHANGÉ : nombre de lectures, cache, moteur de tuiles.
+- Cause probable, PAS PROUVÉE : seul l'iPad peut le dire. À MESURER.
+
+E. DIAG « Images de plus de 200 ms » (gestes et trajets, 40 dernières) : heure, durée, échelle, geste ou non, trajet, travaux de
+  la carte GPU et de l'app à ce moment-là, dalles lues ; « rien de connu » si rien n'a été relevé. Aussi : dalles abandonnées
+  avant lecture, dessins vides libérés.
+
+F. ESSAIS (faux serveurs ; aucun appel au vrai VPS ni au vrai NAS ; vraies dalles V11, extrait Sud-Est)
+- Réglage éteint, v18.24 contre v18.25 au pixel (niveaux 9 et 10) : 0 pixel d'écart, Chrome et WebKit ; aucun fichier GPU demandé.
+- Vol minimal : Chrome 20/20, WebKit 19/19. Dont 21 appuis comparés un par un entre les deux cartes, fenêtre du feu, Go To et
+  cadrage, navette 1 NM aller et retour, états des PÉLIC, WP, trajet, aller-retour sans rechargement. Feu -> BASE hors des
+  PÉLIC proches et points de la ligne rouge : mêmes points. Captures côte à côte.
+- Socle v18.24 : Chrome 16/16, 10/10, 13/13 ; WebKit 16/16, 10/10 (partie C ci-dessous).
+- Service worker réel 15/15 : mise à jour v18.24 -> v18.25, carte GPU ouverte SERVEUR ARRÊTÉ ; caches de la pérenne intacts.
+- Perte du contexte graphique sous WebKit (partie C) : 11/13. Les 2 écarts sont des dalles encore en cours de lecture au moment
+  du contrôle (16 sur 25) ; toutes arrivées 1 à 3 s plus tard. MÊME constat avec la v18.24 le même jour : lenteur du PC.
+- NON-RÉGRESSION : vent 27/27, barre 25/25, nuages 20/20, radar 17/17, foudre 18/18, Global Link 13/13, 8/8, 16/16, RTBA 0
+  erreur JS (Chrome et WebKit) ; cercle 14/14 ; nr125 13/13 ; carte, retour GPS, écrans, appui, fenêtre terrain : mêmes
+  résultats que la v18.24.
+- Animation du vent : WebKit 46/46 ; Chrome 45/46 (Q6, déjà en écart avec les v18.23 et v18.24).
+- Corrigé pendant les essais : au centre du feu, le PÉLIC choisi différait (le plus proche au lieu du dernier dessiné).
+- Essais refaits (faute de l'essai, pas de l'app) : serveur non coupé, page lue pendant le rechargement de mise à jour.
+- Contrôles : script.js reconstruit IDENTIQUE, syntaxe JS OK, manifest JSON OK, sia.js identique.
+
+STATUT : À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE. Retour arrière : réglage éteint, ou annuler le commit.
+
 
 VERSION TEST v18.24 — CARTE GPU (ESSAI), ÉTAPE 1 : SOCLE, À CÔTÉ DE LA CARTE ACTUELLE
 Date : 30/12/2026
