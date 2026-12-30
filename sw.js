@@ -1,5 +1,5 @@
-const SW_VERSION = 'sw-v18-23_message-reseau';
-const APP_VERSION = 'v18.23';
+const SW_VERSION = 'sw-v18-24_carte-gpu';
+const APP_VERSION = 'v18.24';
 const SIA_DATA_REVISION = 'sia-2026-10-29-v02-g15';
 const SIA_DATA_URL = './sia.js';
 /*
@@ -93,6 +93,8 @@ const APP_SHELL_URLS = [...CORE_APP_SHELL_URLS, ...APP_DATA_URLS];
  * v18.04 — même cache pour le fil des routes (prototype-carte-routes.js) et les données préparées sur le PC
  * (prototype-carte-donnees.json, -zones.geojson, -points.geojson : ≈ 3 Mo) ; les données ne sont jamais recopiées
  * d'un ancien cache (elles changent avec le jeu SIA).
+ * v18.24 — même cache pour carte-gpu.js, module de la « Carte GPU (essai) » de index.html (src/450) : mêmes fichiers MapLibre
+ * et mêmes données que le prototype.
  */
 const PROTOTYPE_CARTE_CACHE_PREFIX = 'npf-q400-test-prototype-carte-';
 const PROTOTYPE_CARTE_CACHE = `${PROTOTYPE_CARTE_CACHE_PREFIX}${SW_VERSION}`;
@@ -100,7 +102,8 @@ const PROTOTYPE_CARTE_PAGE_URLS = [
     './prototype-carte.html',
     './prototype-carte.js',
     './prototype-carte.css',
-    './prototype-carte-routes.js'
+    './prototype-carte-routes.js',
+    './carte-gpu.js'
 ];
 const PROTOTYPE_CARTE_DATA_URLS = [
     './prototype-carte-donnees.json',
@@ -119,7 +122,7 @@ function isPrototypeCarteRequest(request) {
         const parsed = new URL(request.url);
         if (parsed.origin !== self.location.origin) return false;
         const name = parsed.pathname.split('/').pop() || '';
-        if (['prototype-carte.html', 'prototype-carte.js', 'prototype-carte.css', 'prototype-carte-routes.js',
+        if (['prototype-carte.html', 'prototype-carte.js', 'prototype-carte.css', 'prototype-carte-routes.js', 'carte-gpu.js',
             'prototype-carte-donnees.json', 'prototype-carte-zones.geojson', 'prototype-carte-points.geojson'].includes(name)) return true;
         return /\/maplibre-6\.17\.0\/[^/]+$/.test(parsed.pathname);
     } catch (_) {

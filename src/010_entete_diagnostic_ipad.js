@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.23';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.24';
 
 
 /*
@@ -3329,10 +3329,14 @@ function appendNpfDiagDetailExportSections(lines) {
     if (typeof appendNpfBancCarteGpuSection === 'function') {
         try { appendNpfBancCarteGpuSection(lines); } catch (_) {}
     }
+    /* v18.24 — carte GPU dans l'app (src/450) : mode de carte, mémoire, pertes de contexte, retours automatiques. */
+    if (typeof appendNpfCarteGpuDiagLines === 'function') {
+        try { appendNpfCarteGpuDiagLines(lines); } catch (_) {}
+    }
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.23 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.24 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }

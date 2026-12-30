@@ -1230,6 +1230,8 @@ function roadOverlayBboxIntersectsBounds(bbox, bounds) {
 }
 
 function getRoadOverlayZoomTier() {
+    /* v18.24 — carte GPU affichée : routes dessinées par elle (src/450). */
+    if (npfCarteGpuActive) return 0;
     /* v17.42 — fond hors ligne autre que NPF-Q400 : Routes jamais actif (niveau 0). */
     if (!isNpfHeavyOverlayBaseMapAllowed()) return 0;
 

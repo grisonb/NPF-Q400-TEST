@@ -2446,6 +2446,7 @@ function ensureOwnGpsVectorLayer() {
 }
 
 function clearOwnGpsVector() {
+    if (npfCarteGpuActive) majNpfCarteGpuVecteur();   // v18.24
     if (ownGpsVectorLayer) {
         ownGpsVectorLayer.clearLayers();
     }
@@ -2471,6 +2472,7 @@ function updateOwnGpsVector(latitude, longitude, headingDeg, speedMps) {
 
     layer.clearLayers();
     ownGpsVectorMarkers = [];
+    if (npfCarteGpuActive) majNpfCarteGpuVecteur();   // v18.24 : même tracé relu par la carte GPU
 
     if (!Number.isFinite(headingDeg) || !Number.isFinite(speedMps) || speedMps < 1) {
         return;

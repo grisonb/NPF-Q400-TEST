@@ -712,7 +712,7 @@ function arreterNpfBancTrajet(raison = 'arrêté') {
     } catch (_) {}
     try { if (!t.avant.suivi && centerGpsFollowActive) disableCenterGpsFollow(); } catch (_) {}
     try { if (!t.avant.sim && isSimulationMode) disableSimulationMode({ restoreGps: t.gpsAvant }); } catch (_) {}
-    try { if (npfBancCarteLeaflet) npfBancCarteLeaflet.trajetFin(raison); } catch (_) {}
+    try { t.banc.trajetFin(raison); } catch (_) {}
 }
 
 function demarrerNpfBancTrajet(minutes) {
@@ -737,10 +737,13 @@ function demarrerNpfBancTrajet(minutes) {
     try { refreshSimulationMotionButtonState(); } catch (_) {}
     if (!centerGpsFollowActive) enableCenterGpsFollow();
     const debut = new Date();
-    const t = { minutes: duree, volS: 0, prochaineNote: 600, lat: depart.lat, lon: depart.lon, depart, avant, gpsAvant, minuterie: null };
+    /* v18.24 — mesuré sur la carte affichée : carte GPU (src/450) si elle est active, sinon carte actuelle. */
+    const surGpu = npfCarteGpuActive && !!npfCarteGpu.banc;
+    const banc = surGpu ? npfCarteGpu.banc : npfBancCarteLeaflet;
+    const t = { banc, minutes: duree, volS: 0, prochaineNote: 600, lat: depart.lat, lon: depart.lon, depart, avant, gpsAvant, minuterie: null };
     npfBancTrajetEnCours = t;
-    npfBancCarteLeaflet.trajetDebut(npfBancTexteDepart(duree, depart, debut, 'carte actuelle (Leaflet)'));
-    npfBancCarteLeaflet.trajetNote('départ : ' + npfBancTextePosition(0, depart.lat, depart.lon, depart, Number(getNpfMagneticDeclination())));
+    banc.trajetDebut(npfBancTexteDepart(duree, depart, debut, surGpu ? 'carte GPU (MapLibre)' : 'carte actuelle (Leaflet)'));
+    banc.trajetNote('départ : ' + npfBancTextePosition(0, depart.lat, depart.lon, depart, Number(getNpfMagneticDeclination())));
     t.minuterie = setInterval(() => {
         if (npfBancTrajetEnCours !== t) return;
         const la = Number(simulationMotionLatitude), lo = Number(simulationMotionLongitude);
@@ -750,7 +753,7 @@ function demarrerNpfBancTrajet(minutes) {
         t.lat = la;
         t.lon = lo;
         while (t.volS >= t.prochaineNote && t.prochaineNote <= t.minutes * 60) {
-            npfBancCarteLeaflet.trajetNote(npfBancTextePosition(t.volS, la, lo, depart, Number(getNpfMagneticDeclination())));
+            banc.trajetNote(npfBancTextePosition(t.volS, la, lo, depart, Number(getNpfMagneticDeclination())));
             t.prochaineNote += 600;
         }
         if (t.volS >= t.minutes * 60) arreterNpfBancTrajet('fini');

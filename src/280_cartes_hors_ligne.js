@@ -2398,6 +2398,8 @@ function displayQuickOfflineMapSelector() {
         });
         list.appendChild(button);
     });
+    /* v18.24 — ligne « Carte GPU (essai) » (src/450). */
+    ajouterNpfCarteGpuLigne(list);
 
     setQuickOfflineMapStatus(
         activeGroupName ? `Carte actuellement affichée : ${activeGroupName}.` : 'Aucune carte offline n’est actuellement active.',

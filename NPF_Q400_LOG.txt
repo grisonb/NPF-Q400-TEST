@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
-Mise à jour : 08/12/2026
-Version de travail actuelle : TEST v18.23
+Mise à jour : 30/12/2026
+Version de travail actuelle : TEST v18.24
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -661,7 +661,11 @@ NON IMPLÉMENTÉ / OUVERT :
 - v18.23 : vent et nuages AROME : réseau de plus de 12 h -> le bloc de la barre dit « Réseau AROME trop ancien (14 h) » au
   lieu de « Pas de donnée » (limite de 12 h inchangée ; satellite inchangé). Enquête du 07/12 : Météo-France n'a plus publié
   AROME / ARPEGE après le réseau 06Z (VPS et app sains). Journal des visites Caddy : nuages ajoutés (INSTALLÉ le 07/12).
-  COMMIT LOCAL, NON POUSSÉE ;
+  POUSSÉE le 08/12/2026 (87f8fdc) ;
+- v18.24 : CARTE GPU (essai), étape 1 (socle), DANS index.html : ligne « Carte GPU (essai) » de la fenêtre de choix de carte
+  (appui court sur le bouton de carte), ÉTEINTE par défaut ; bandeau « Pas encore sur la carte GPU : … » + bouton « Carte
+  actuelle » ; retours automatiques avec message. src/450_carte_gpu.js + module carte-gpu.js (chargé seulement si activé).
+  Réglage éteint : carte actuelle identique. À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2563,6 +2567,69 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.24 — CARTE GPU (ESSAI), ÉTAPE 1 : SOCLE, À CÔTÉ DE LA CARTE ACTUELLE
+Date : 30/12/2026
+Base fonctionnelle : v18.23 (commit 87f8fdc, poussée le 08/12/2026). Seule la TEST change : pérenne, RUN, BFG, NAS et VPS
+inchangés. sia.js inchangé (l'AIRAC attend, décision de Bastien). Moteur de tuiles (src/100), formules et calculs :
+INCHANGÉS. Fichier nouveau à livrer : carte-gpu.js (avec maplibre-6.17.0/ et prototype-carte-*.json/.geojson déjà en ligne).
+Service worker : sw-v18-24_carte-gpu ; carte-gpu.js ajouté au cache du prototype (carte GPU disponible hors ligne).
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- v18.23 poussée le 08/12/2026 (87f8fdc) ; GitHub Pages vérifié (sw.js sw-v18-23_message-reseau, index.html en appv=v18.23,
+  manifest v18.23, style.css v18.23, script.js avec « Réseau AROME trop ancien » et « VENT (v18.23) »).
+- Demande de Bastien : suivre le plan en 8 étapes du rapport d'inventaire du 08/12. Décisions : la carte GPU vit DANS
+  index.html ; activation dans la fenêtre de choix de carte ; données SIA différentes de sia.js -> zones non affichées.
+
+A. PRINCIPE (src/450_carte_gpu.js : liaison ; carte-gpu.js : dessin MapLibre)
+- La carte actuelle (Leaflet) reste VIVANTE mais masquée et sans dalles : elle garde vue, échelle, suivi, retour après 10 s et
+  tous les calculs. La carte GPU, posée dessous, dessine la même vue et rend les gestes du pilote à la fin du geste.
+  Un recentrage (carte actuelle -> GPU) et un geste (GPU -> carte actuelle) sont donc distingués par construction.
+- Réglage localStorage npfCarteGpuEssaiV1, éteint par défaut. Éteint : une lecture de localStorage au lancement, aucun
+  fichier GPU demandé. Allumé : gardé au lancement suivant (la carte actuelle s'affiche d'abord). Remis à « éteint » par le
+  bouton « Carte actuelle » et par tout retour automatique. App arrêtée pendant l'ouverture : pas de seconde tentative seule.
+- Refusée avec message si la carte active n'est pas la carte NPF-Q400 ; fermée si une autre carte est choisie ensuite.
+- Gardes ajoutées (sans effet réglage éteint) : src/080, 110, 120, 350 ; relecture avion / vecteur : src/260, 270.
+
+B. DESSINÉ : fond V11, noms des communes, HT, Calque Routier (paliers actuels), zones SIA, VRP et points, terrains, échelle NM,
+  avion (même icône, cap, altitude, SIM), vecteur 2'/5'/10' (points relus de la carte actuelle). Simulation, « Positionner
+  avion » par appui long, « Trajet 30 min » du DIAG (mesuré alors comme « carte GPU (MapLibre) »).
+
+C. PAS ENCORE DESSINÉ : PÉLIC, feu, traits PÉLIC -> feu, ligne rouge, Feu -> BASE, PÉLIC auto (version suivante), anciens feux,
+  WP, RTBA, SafeSky, Moyens Nationaux, équipe, radar, foudre, vent, nuages, plans d'eau, départements, communes, GAAR,
+  clignotement HT. Bandeau calculé toutes les 0,5 s d'après les calques réellement allumés ; bouton d'une fonction non portée
+  -> message + retour. Fiches au toucher, appui long (feu, WP) et règle à deux doigts : message + retour.
+
+D. SÉCURITÉS : contexte graphique perdu -> carte refaite après 0,8 s, puis retour à la carte actuelle si rien après 3 s ; carte
+  blanche plus de 3 s, image figée ou erreur du code GPU -> retour automatique avec message (détail dans le DIAG).
+- Retour à l'échelle ENTIÈRE la plus proche (les dalles actuelles n'existent qu'à ces niveaux) : l'échelle peut changer un
+  peu si le pilote a pincé entre deux niveaux.
+- Mémoire : dalles, HT, routes et zones de la carte actuelle libérées ; au plus 100 dalles hors écran par source MapLibre.
+- DIAG « CARTE GPU (v18.24) » : mode, mémoire estimée, pertes / reprises, retours automatiques, données SIA, erreurs.
+
+E. ESSAIS (faux serveurs ; aucun appel au vrai VPS ni au vrai NAS ; vraies dalles V11, extrait Sud-Est : le profil d'essai
+  avec la France entière avait été effacé par Windows)
+- Réglage éteint, v18.23 contre v18.24 au pixel (écran entier, HT + Routes + zones + VRP, échelles 9 à 12) : WebKit 4/4
+  identiques ; Chrome identique aux niveaux 10, 11, 12 ; au niveau 9 (première vue après le lancement), écart déjà présent
+  entre la v18.23 et ELLE-MÊME (même nombre de points) : pas dû à la v18.24. Aucun fichier GPU demandé.
+- Réglage allumé, Chrome et WebKit 38/38 chacun (+ Chrome portrait 10/10) : ouverture depuis la fenêtre, même vue, avion au
+  même point écran que la carte actuelle, vecteur aux mêmes points, geste, retour au suivi à 10 s, pincement, Trajet
+  30 min, « Positionner avion », bandeau, boutons non portés, aller-retour sans rechargement (feu et WP gardés), contexte
+  perdu puis rendu, contexte non rendu (carte refaite), contexte impossible (retour automatique + message), erreur du code,
+  données SIA différentes, autre carte, relance, arrêt brutal pendant l'ouverture.
+- Service worker réel 15/15 : mise à jour v18.23 -> v18.24, prototype hors ligne, et carte GPU ouverte dans l'app avec le
+  SERVEUR ARRÊTÉ.
+- NON-RÉGRESSION (Chrome et WebKit) : vent 27/27 ; barre 25/25 ; nuages 20/20 ; radar 17/17 ; foudre 18/18 ; FdS / GAAR 34/34
+  et 32/32 ; météo des pélics 16/16, règle TAF 21/21 ; RTBA 0 erreur JS ; Global Link 13/13, 8/8, 16/16 ; cercle 14/14 ;
+  nr124 13/13 ; carte, retour GPS, écrans, Global Link appui et popups : mêmes résultats que la v18.23.
+- Animation du vent : WebKit 46/46 ; Chrome 45/46 (Q6, voile à l'heure suivante pas encore prêt au moment du contrôle) : MÊME
+  résultat avec la v18.23 le même jour (PC chargé) ; elle faisait 46/46 le 08/12.
+- Plusieurs essais ratés une première fois parce que le PC était chargé (navigateurs en parallèle, autre session) : tous
+  repassés avec succès, sauf Q6 ci-dessus. La vitesse sur iPad n'est PAS mesurée ici.
+- Contrôles : script.js reconstruit IDENTIQUE, syntaxe JS OK, manifest JSON OK, sia.js identique.
+
+STATUT : À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE. Retour arrière : réglage éteint, ou annuler le commit.
+
 
 VERSION TEST v18.23 — MESSAGE « RÉSEAU AROME TROP ANCIEN (xx h) » AU LIEU DE « PAS DE DONNÉE » (VENT ET NUAGES)
 Date : 08/12/2026

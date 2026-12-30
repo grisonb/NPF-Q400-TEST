@@ -692,6 +692,9 @@ function isNpfGpsFollowProgrammaticPan() {
     );
 }
 let ownGpsVectorLayer = null, ownGpsVectorMarkers = [];
+/* v18.24 — true seulement quand la « Carte GPU (essai) » est affichée (src/450) : la carte actuelle, masquée, ne dessine alors
+ * plus ni HT, ni Routes, ni zones SIA. Toujours false si le réglage est éteint. */
+let npfCarteGpuActive = false;
 let userToTargetLayer = null, lftwRouteLayer = null, fireHistoryLayer = null;
 let showLftwRoute = true;
 let departmentsLayerGroup = null;

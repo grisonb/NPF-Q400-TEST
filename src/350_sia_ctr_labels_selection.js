@@ -3361,6 +3361,8 @@ function isSameSiaItemList(previous, next, getPrevious, getNext = getPrevious) {
 
 async function refreshSiaLayers(reason = 'manual') {
     if (!map) return;
+    /* v18.24 — carte GPU affichée : zones et points dessinés par elle (src/450) ; repris au retour. */
+    if (npfCarteGpuActive) return;
     ensureSiaMapPanes();
 
     const npfDiagRefreshStartedAt = NPF_STARTUP_DIAGNOSTIC.now();

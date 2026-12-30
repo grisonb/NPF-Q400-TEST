@@ -792,6 +792,8 @@ function resumeNpfHeavyOverlayRenderersWithoutRefresh(reason = 'restore') {
 }
 
 function beginNpfMapOverlayPrioritySequence(reason = 'map-start') {
+    /* v18.24 — carte GPU affichée : aucun calque lourd à masquer ni à rendre ici (src/450). */
+    if (npfCarteGpuActive) return false;
     /*
      * v17.07 — verrou de geste réel.
      *

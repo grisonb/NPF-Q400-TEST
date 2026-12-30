@@ -1602,6 +1602,8 @@ function scheduleNpfHeavyOverlayBaseMapSync(source = 'fond-de-carte') {
 
 function isHighVoltageLayerEffectiveAtCurrentScale() {
     if (!map) return false;
+    /* v18.24 — carte GPU affichée : HT dessinées par elle (src/450). */
+    if (npfCarteGpuActive) return false;
     /* v17.42 — fond hors ligne autre que NPF-Q400 : HT jamais actif. */
     if (!isNpfHeavyOverlayBaseMapAllowed()) return false;
     const scaleNm = getCurrentNpfScaleNm();
