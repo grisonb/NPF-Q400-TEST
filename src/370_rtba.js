@@ -525,7 +525,8 @@ function npfRtbaClearLayers() {
 /* Statuts à l'heure « nowMs » ; la carte n'est touchée que si un secteur apparaît, disparaît ou change de statut. */
 function npfRtbaRender() {
     if (!npfRtba.installed || !map) return;
-    if (npfRtba.moving) { npfRtba.pendingRender = true; return; }
+    /* v18.26 — carte GPU affichée : dessin en pause, repris au retour (src/450). */
+    if (npfRtba.moving || npfCarteGpuActive) { npfRtba.pendingRender = true; return; }
     npfRtba.pendingRender = false;
     const t0 = performance.now();
     const nowMs = Date.now();
@@ -844,7 +845,7 @@ function npfRtbaInstallTouch() {
     });
     map.on('click', event => {
         try {
-            if (!npfRtba.visible || !npfRtba.shown.length || !event || !event.latlng) return;
+            if (!npfRtba.visible || !npfRtba.shown.length || !event || !event.latlng || npfCarteGpuActive) return;
             if (typeof isDrawingMode !== 'undefined' && isDrawingMode) return;
             const longPress = window.__npfFireLongPressTouchState;
             if (longPress && Date.now() < Number(longPress.suppressSyntheticClickUntil || 0)) return;

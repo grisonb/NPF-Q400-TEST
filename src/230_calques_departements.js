@@ -83,6 +83,8 @@ function buildDepartmentCodeIcon(depCode) {
 
 function updateDepartmentsLayerAppearance() {
     if (!map || !hasLoadedDepartments) return;
+    /* v18.26 — carte GPU affichée : départements en pause ; repris au retour (src/450). */
+    if (npfCarteGpuActive) return;
 
     const style = getDepartmentBoundaryStyle();
 

@@ -219,6 +219,21 @@ async function executeMapLongPressAction(latlng) {
     });
 }
 
+/* v18.26 — règle inchangée, sortie de installMapFireLongPressDelay : la carte GPU (src/450) s'en sert aussi. */
+function isNpfAppuiLongCibleInteractive(target) {
+    try {
+        if (target?.closest?.('.sia-airspace-touch-surface')) return false;
+        /* v18.06 — bande de toucher des traits PÉLIC -> FEU (src/150) : l'appui long y garde son effet (WP des traits). */
+        if (target?.closest?.('.npf-pelic-route-touch')) return false;
+
+        return !!target?.closest?.(
+            '.leaflet-control, .leaflet-popup, .leaflet-marker-icon, .leaflet-interactive, button, input, textarea, select, a'
+        );
+    } catch (_) {
+        return false;
+    }
+}
+
 function installMapFireLongPressDelay() {
     if (!map || !map.getContainer) return;
     const container = map.getContainer();
@@ -252,19 +267,7 @@ function installMapFireLongPressDelay() {
         if (!keepTriggered) state.longPressTriggered = false;
     };
 
-    const isInteractiveTarget = target => {
-        try {
-            if (target?.closest?.('.sia-airspace-touch-surface')) return false;
-            /* v18.06 — bande de toucher des traits PÉLIC -> FEU (src/150) : l'appui long y garde son effet (WP des traits). */
-            if (target?.closest?.('.npf-pelic-route-touch')) return false;
-
-            return !!target?.closest?.(
-                '.leaflet-control, .leaflet-popup, .leaflet-marker-icon, .leaflet-interactive, button, input, textarea, select, a'
-            );
-        } catch (_) {
-            return false;
-        }
-    };
+    const isInteractiveTarget = isNpfAppuiLongCibleInteractive;
 
     /*
      * Safari peut produire un click synthétique au relâchement. On le bloque

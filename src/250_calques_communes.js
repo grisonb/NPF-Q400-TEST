@@ -248,6 +248,8 @@ function buildCommuneNameIcon(communeName) {
 let communesLayerAppearanceRefreshTimer = null;
 
 function scheduleCommunesLayerAppearanceRefresh(delayMs = 260) {
+    /* v18.26 — carte GPU affichée : communes en pause ; repris au retour (src/450). */
+    if (npfCarteGpuActive) return;
     if (communesLayerAppearanceRefreshTimer) {
         clearTimeout(communesLayerAppearanceRefreshTimer);
     }

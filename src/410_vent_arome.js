@@ -267,7 +267,7 @@ function npfVentDessiner() {
     npfVent.pendingDraw = false;
     const etat = npfVentEtatNiveau();
     npfVent.heureAffichee = etat.heure ? new Date(etat.heure.valide) : null;
-    if (!npfVent.visible || !etat.heure) {
+    if (!npfVent.visible || !etat.heure || npfCarteGpuActive) {     // v18.26 : dessin en pause sous la carte GPU, légende à jour
         npfVentRetirerCouche();
         npfVentMajLegende(etat); npfVentMajBouton(etat);
         return;

@@ -1,5 +1,5 @@
 /*
- * NPF-Q400 TEST v18.25 — CARTE GPU (essai), étape 1 : socle (v18.24) et vol minimal (v18.25 : feu, PÉLIC, traits, ligne
+ * NPF-Q400 TEST v18.26 — CARTE GPU (essai), étape 1 : socle (v18.24) et vol minimal (v18.25 : feu, PÉLIC, traits, ligne
  * rouge, Feu -> BASE).
  * - Module chargé SEULEMENT quand la « Carte GPU (essai) » est activée (src/450_carte_gpu.js : fenêtre de choix de carte).
  * - Vit DANS index.html, sous la carte actuelle (Leaflet) : celle-ci reste la référence (position, échelle, suivi, calculs) ;
@@ -9,7 +9,7 @@
  * - PÉLIC, feu, traits, ligne rouge, Feu -> BASE (v18.25) : tracés, étiquettes et états RELUS dans la carte actuelle par
  *   src/450 (mêmes points, mêmes couleurs, mêmes étiquettes) ; ici, seulement leur dessin.
  */
-const APPV = 'v18.25';
+const APPV = 'v18.26';
 const MAPLIBRE_VERSION = '6.17.0';
 const MAPLIBRE_DOSSIER = 'maplibre-6.17.0';
 const MAX_DALLES_CACHE = 100;
@@ -315,7 +315,10 @@ let lecturesActives = 0;
 const fileLectures = [];
 /* v18.25 — une dalle abandonnée par la carte (autre échelle pendant un pincement) n'est plus lue : les dalles de l'échelle
  * d'arrivée ne font plus la queue derrière elle. */
-function avecCreneau(travail, signal) {
+/* v18.26 — priorité au fond : sur la même file, les noms passaient devant des dalles de fond encore blanches. */
+const fileNoms = [];
+const prochaineLecture = () => fileLectures.shift() || fileNoms.shift();
+function avecCreneau(travail, signal, noms) {
     return new Promise((resolve, reject) => {
         const lancer = () => {
             if (signal && signal.aborted) {
@@ -326,10 +329,10 @@ function avecCreneau(travail, signal) {
             lecturesActives += 1;
             Promise.resolve().then(travail).then(resolve, reject).finally(() => {
                 lecturesActives -= 1;
-                while (fileLectures.length && lecturesActives < LECTURES_MAX) fileLectures.shift()();
+                while ((fileLectures.length || fileNoms.length) && lecturesActives < LECTURES_MAX) prochaineLecture()();
             });
         };
-        if (lecturesActives < LECTURES_MAX) lancer(); else fileLectures.push(lancer);
+        if (lecturesActives < LECTURES_MAX) lancer(); else (noms ? fileNoms : fileLectures).push(lancer);
     });
 }
 async function lireDalleFond(z, x, y) {
@@ -744,7 +747,7 @@ function construireCouches(couches, sources) {
         true];
     sources.points = { type: 'geojson', data: new URL(POINTS_URL + '?appv=' + APPV, location.href).href, filter: filtrePoints, maxzoom: 12, buffer: 64 };
     const icones = Object.keys(DONNEES.icones || {});
-    couchesRougeWp(couches);
+    couchesRougeWp(couches, sources);
     couches.push({ id: 'sia-icones', type: 'symbol', source: 'points', filter: ['==', TYPE_PT, 'icone'], layout: { visibility: 'none', 'icon-image': ['concat', 'icone-', ['get', 'ic']], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
     void icones;
     const cercle = (id, genre) => ({ id, type: 'circle', source: 'points', filter: ['==', TYPE_PT, genre], layout: genre === 'point' ? { visibility: 'none' } : {}, paint: { 'circle-radius': ['get', 'r'], 'circle-color': ['get', 'fc'], 'circle-opacity': ['get', 'fo'], 'circle-stroke-color': ['get', 'sc'], 'circle-stroke-width': ['get', 'sw'] } });
@@ -985,7 +988,7 @@ function majVecteur(v) {
     if (s) s.setData(vecteurCourant);
 }
 /* ---------- v18.25 — Feu, PÉLIC, traits PÉLIC -> feu, ligne rouge, Feu -> BASE : fournis par l'app (src/450) ---------- */
-const FEU = { pelic: VIDE, traits: VIDE, rouge: VIDE, html: [] };
+const FEU = { pelic: VIDE, traits: VIDE, rouge: VIDE, wp: VIDE, eau: VIDE, selection: VIDE, html: [] };
 const TRAIT_BORD = ['==', ['get', 'r'], 'bord'];
 /* Pointillés de l'app : « 5, 10 » en pixels ; MapLibre : en largeurs de trait (bord blanc 9 px, trait 5 px). */
 const ligneFeu = (id, source, filtre, w, tirets) => ({
@@ -1006,19 +1009,32 @@ function couchesTraits(couches, sources) {
     couches.push(ligneFeu('rouge', 'rouge', ['all', ['!', ['has', 'wp']], ['!', TRAIT_BORD]], ['get', 'w'], 5));
 }
 /* Ligne rouge vers un WP : même niveau que dans l'app (z549), au-dessus des zones. */
-function couchesRougeWp(couches) {
+function couchesRougeWp(couches, sources) {
+    /* v18.26 — zone SIA choisie, route WP (traits, cercle de 1 NM), plans d'eau : styles donnés par l'app. */
+    sources.selection = { type: 'geojson', data: FEU.selection };
+    sources.wp = { type: 'geojson', tolerance: 0, buffer: 64, data: FEU.wp };
+    sources.eau = { type: 'geojson', data: FEU.eau };
+    const point = ['==', ['geometry-type'], 'Point'];
+    couches.push({ id: 'selection-fond', type: 'fill', source: 'selection', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['get', 'fo'], 'fill-antialias': false } });
+    couches.push({ id: 'selection-contour', type: 'line', source: 'selection', filter: ['!', point], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'o'] } });
+    couches.push({ id: 'selection-point', type: 'circle', source: 'selection', filter: point, paint: { 'circle-radius': ['-', ['get', 'r'], ['/', ['get', 'w'], 2]], 'circle-color': ['get', 'c'], 'circle-opacity': ['get', 'fo'], 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': ['get', 'w'], 'circle-stroke-opacity': ['get', 'o'] } });
+    couches.push({ id: 'wp-cercle', type: 'fill', source: 'wp', filter: ['has', 'd'], paint: { 'fill-color': ['get', 'fc'], 'fill-opacity': ['get', 'fo'], 'fill-antialias': false } });
+    couches.push({ id: 'wp-cercle-bord', type: 'line', source: 'wp', filter: ['has', 'd'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'o'], 'line-dasharray': ['literal', [3.5, 3.5]] } });
+    couches.push(ligneFeu('wp-traits', 'wp', ['!', ['has', 'd']], ['get', 'w'], 0));
     couches.push(ligneFeu('rouge-wp-bord', 'rouge', ['all', ['has', 'wp'], TRAIT_BORD], ['get', 'w'], 9));
     couches.push(ligneFeu('rouge-wp', 'rouge', ['all', ['has', 'wp'], ['!', TRAIT_BORD]], ['get', 'w'], 5));
 }
 /* Tailles : zoom 7, 8 et 9 de la carte actuelle = 6, 7 et 8 ici. */
 function couchesPelic(couches, sources) {
+    couches.push({ id: 'eau-halo', type: 'circle', source: 'eau', paint: { 'circle-radius': ['+', ['get', 'r'], ['get', 'sw'], 1], 'circle-color': ['get', 'oc'] } });
+    couches.push({ id: 'eau', type: 'circle', source: 'eau', paint: { 'circle-radius': ['get', 'r'], 'circle-color': ['get', 'fc'], 'circle-stroke-color': ['get', 'sc'], 'circle-stroke-width': ['get', 'sw'] } });
     sources.pelic = { type: 'geojson', data: FEU.pelic };
     const im = z => ['concat', 'pelic-', ['get', 'e'], '-' + z];
     couches.push({ id: 'pelic', type: 'symbol', source: 'pelic', layout: { 'icon-image': ['step', ['zoom'], im(6), 6, im(7), 7, im(8), 8, im(9)], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
 }
-/* d = { pelic, traits, rouge } (collections GeoJSON) et html (étiquettes, flamme) ; seules les parties fournies changent. */
+/* d = { pelic, traits, rouge, wp, eau, selection } (collections GeoJSON) et html (étiquettes, flamme) ; seules les parties fournies changent. */
 function majFeu(d) {
-    ['pelic', 'traits', 'rouge'].forEach(id => {
+    ['pelic', 'traits', 'rouge', 'wp', 'eau', 'selection'].forEach(id => {
         if (!d[id]) return;
         FEU[id] = d[id];
         const s = map && map.getSource(id);
@@ -1104,7 +1120,7 @@ function composer() {
             couches.push({ id: 'noms', type: 'raster', source: 'noms', minzoom: NOMS_ZOOM_MIN - 1, paint: { 'raster-fade-duration': 0 } });
         }
         couchesTraits(couches, sources);
-        couchesRougeWp(couches);
+        couchesRougeWp(couches, sources);
         couchesPelic(couches, sources);
     } else {
         construireCouches(couches, sources);
@@ -1156,6 +1172,7 @@ function creerCarte() {
         cancelPendingTileRequestsWhileZooming: true
     });
     map = m;
+    poserMarge(pont.marge());
     m.touchZoomRotate.disableRotation();
     try { m.keyboard.disableRotation(); } catch (_) {}
     /* v18.25 — durée du dessin d'une image (DIAG des images lentes) ; sans effet si la bibliothèque change de forme. */
@@ -1178,10 +1195,7 @@ function creerCarte() {
         }
     });
     sur('click', e => {
-        const p = e.point, t = 12;
-        const ids = ['sia-vrp', 'sia-points', 'sia-terrains', 'sia-icones', 'terrains-ajoutes', 'terrains-choix', 'zones-contours', 'zones-noms'].filter(id => m.getLayer(id));
-        const touches = ids.length ? m.queryRenderedFeatures([[p.x - t, p.y - t], [p.x + t, p.y + t]], { layers: ids }) : [];
-        pont.appui(touches.length > 0, p.x, p.y);
+        pont.appui(e.point.x, e.point.y);
     });
     sur('sourcedata', e => {
         if (e.sourceId !== 'fond' || !e.tile || !e.tile.tileID || e.tile.state !== 'loaded') return;
@@ -1237,7 +1251,7 @@ function poserProtocole() {
         const t0 = performance.now();
         let donnees = null;
         try {
-            const lire = () => avecCreneau(() => (couche === 'fond' ? lireDalleFond(z, x, y) : lireDalleNoms(z, x, y)), signal);
+            const lire = () => avecCreneau(() => (couche === 'fond' ? lireDalleFond(z, x, y) : lireDalleNoms(z, x, y)), signal, couche !== 'fond');
             try {
                 donnees = await lire();
             } catch (e) {
@@ -1373,6 +1387,22 @@ export function recentrer(lat, lng, zoomLeaflet) {
     demandeVueA = demandeVueA || performance.now();
     map.jumpTo({ center: [lng, lat], zoom: zoomLeaflet - 1 }, { npfRecentrage: true });
 }
+/* v18.26 — hauteur non visible de la carte actuelle (px) : la marge garde le même centre à l'écran que chez elle. */
+export function poserMarge(px) {
+    if (!map) return;
+    const c = map.getCenter();
+    map.jumpTo({ center: c, padding: { top: px, bottom: 0, left: 0, right: 0 } }, { npfRecentrage: true });
+}
+/* v18.26 — points SIA et zones ponctuelles montrés à moins de « rayon » px : { genre, cle (filtre de l'app), lat, lng }. */
+export function pointsSous(x, y, rayon) {
+    if (!map) return [];
+    const genres = { 'sia-vrp': 'vrp', 'sia-points': 'point', 'sia-terrains': 'terrain', 'sia-icones': 'icone', 'zones-ponctuelles': 'zone' };
+    const ids = Object.keys(genres).filter(id => map.getLayer(id));
+    if (!ids.length) return [];
+    return map.queryRenderedFeatures([[x - rayon, y - rayon], [x + rayon, y + rayon]], { layers: ids })
+        .filter(f => f.geometry.type === 'Point')
+        .map(f => ({ genre: genres[f.layer.id], cle: f.properties.f, lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }));
+}
 export function recreer() {
     const ancienne = map;
     map = null;
@@ -1412,7 +1442,7 @@ export function fermer() {
     marqueur = null;
     avionCourant = null;
     vecteurCourant = VIDE;
-    Object.assign(FEU, { pelic: VIDE, traits: VIDE, rouge: VIDE, html: [] });
+    Object.assign(FEU, { pelic: VIDE, traits: VIDE, rouge: VIDE, wp: VIDE, eau: VIDE, selection: VIDE, html: [] });
     htmlPoses.clear();
     if (m) { try { m.remove(); } catch (_) {} }
     if (filRoutes) { try { filRoutes.terminate(); } catch (_) {} filRoutes = null; }

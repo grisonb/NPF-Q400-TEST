@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.25';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.26';
 
 
 /*
@@ -3341,7 +3341,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.25 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.26 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -5577,6 +5577,20 @@ document.addEventListener('DOMContentLoaded', () => {
         window.visualViewport.addEventListener('resize', () => scheduleApply(), { passive: true });
         window.visualViewport.addEventListener('scroll', () => scheduleApply(), { passive: true });
     }
+
+    /* v18.26 — bande floue d'iPadOS 26 : la page est remise tout en haut après un clavier, une fenêtre ou un menu ; décalée,
+     * elle emmène avec elle la bande du haut (#npf-bande-haut). Rien pendant une saisie. */
+    const remettreEnHaut = () => {
+        const a = document.activeElement;
+        if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
+        window.scrollTo(0, 0);
+    };
+    document.addEventListener('focusout', () => setTimeout(remettreEnHaut, 320));
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', () => setTimeout(remettreEnHaut, 60));
+    /* Fermeture d'une fenêtre ou d'un menu : après chaque appui, seulement si la page est décalée. */
+    document.addEventListener('click', () => setTimeout(() => {
+        if (window.scrollY || window.scrollX || (window.visualViewport && window.visualViewport.offsetTop > 0)) remettreEnHaut();
+    }, 350), true);
 })();
 
 // =========================================================================

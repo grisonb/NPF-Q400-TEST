@@ -809,6 +809,8 @@ function clearAirportOperationalLabelsForMapMotion() {
 
 function refreshAirportOperationalLabels() {
     if (!map) return;
+    /* v18.26 — carte GPU affichée : noms des terrains en pause ; repris au retour (src/450). */
+    if (npfCarteGpuActive) return;
     if (!airportOperationalLabelLayer) airportOperationalLabelLayer = L.layerGroup().addTo(map);
     const scaleNm = getCurrentNpfScaleNm();
     if (!Number.isFinite(scaleNm) || scaleNm > 2.000001) {
@@ -1090,6 +1092,8 @@ function getNpfOpenAirportPopupOaci() {
 
 function applyNpfAirportMarkerViewWindow() {
     if (!map || !permanentAirportLayer) return;
+    /* v18.26 — carte GPU affichée : marqueurs des terrains en pause ; repris au retour (src/450). */
+    if (npfCarteGpuActive) return;
     scheduleNpfViewWindow(npfAirportViewWindow);
 }
 
@@ -1185,6 +1189,7 @@ function drawPermanentAirportMarkers() {
     });
 
     applyNpfAirportMarkerViewWindow();
+    if (npfCarteGpuActive) prevoirNpfCarteGpuFeu();     // v18.26 : PÉLIC redonnés à la carte GPU (src/450)
 
     /* v16.58 — précharge non bloquante du petit référentiel fréquence pour
      * qu'il soit déjà mémorisé lorsque l'utilisateur atteint l'échelle 2 NM. */

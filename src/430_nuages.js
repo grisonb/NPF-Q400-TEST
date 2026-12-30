@@ -219,7 +219,7 @@ function npfNuagesDessiner() {
     if (npfNuages.moving) { npfNuages.pendingDraw = true; return; }
     npfNuages.pendingDraw = false;
     const etat = npfNuagesEtatChoix();
-    if (!npfNuages.visible || !etat.heure) { npfNuagesRetirer(); npfNuagesMajBarre(); npfNuagesMajBouton(etat); return; }
+    if (!npfNuages.visible || !etat.heure || npfCarteGpuActive) { npfNuagesRetirer(); npfNuagesMajBarre(); npfNuagesMajBouton(etat); return; }
     const cle = etat.info.id + '|' + (etat.doc.reseau || '') + '|' + etat.heure.valide + '|' + (etat.doc.genereA || '');
     npfNuagesMajBarre(); npfNuagesMajBouton(etat);
     if (npfNuages.imageCle === cle && npfNuages.overlay) return;

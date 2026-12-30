@@ -116,7 +116,7 @@ function npfFoudreApply() {
         e.classe = classe;
     });
     npfFoudre.eclairs = garder;
-    if (npfFoudreEnsureLayer()) {
+    if (!npfCarteGpuActive && npfFoudreEnsureLayer()) {     // v18.26 : dessin en pause sous la carte GPU
         /* Les plus anciens d'abord : les récents (vifs) sont dessinés par-dessus. */
         garder.forEach(e => {
             if (e.marker) return;

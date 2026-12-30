@@ -26,6 +26,8 @@ function npfRunwayIntersectsBounds(runway, bounds) {
 
 function drawNpfRunwayMapLayer(force = false) {
     if (!npfRunwayMapLayer || !map) return;
+    /* v18.26 — carte GPU affichée : pistes en pause ; repris au retour (src/450). */
+    if (npfCarteGpuActive) return;
 
     const zoom = Number(map.getZoom());
     if (!Number.isFinite(zoom) || zoom < NPF_RUNWAY_MIN_ZOOM) {

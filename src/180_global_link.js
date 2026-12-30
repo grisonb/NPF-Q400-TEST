@@ -1394,6 +1394,8 @@ function renderGlobalLinkPositions(positions) {
         0,
         allItems.length - npfGlobalLinkOffTotalCount
     );
+    /* v18.26 — carte GPU affichée : positions et compteurs tenus à jour, dessin en pause ; repris au retour (src/450). */
+    if (npfCarteGpuActive) { npfGlobalLinkRenderedCount = 0; npfGlobalLinkSafeSkyMatches = []; updateGlobalLinkButton(); return; }
 
     /*
      * v15.94 — l'option « Afficher trafics non actifs » agit uniquement sur le

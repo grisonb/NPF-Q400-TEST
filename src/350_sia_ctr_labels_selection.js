@@ -2430,7 +2430,11 @@ function getSiaAlwaysSelectableSivCandidates(latlng, existingEntries = []) {
 }
 
 function getSiaHiddenFilteredAirspaceCandidates(latlng, existingEntries = []) {
-    if (siaMapAirspacesVisible) return [];
+    /* v18.26 — carte GPU affichée : les zones ne sont plus dessinées ici, elles sont toutes cherchées dans les données,
+     * avec les mêmes filtres. Zones ponctuelles et lignes : même tolérance (30 et 18 px) que sur la carte actuelle. */
+    const sousGpu = siaMapAirspacesVisible && npfCarteGpuActive;
+    if (siaMapAirspacesVisible && !sousGpu) return [];
+    const marge = sousGpu ? 30 * 360 / (256 * Math.pow(2, map.getZoom())) : 0;
     const dataset = siaDataset;
     if (!dataset || !Array.isArray(dataset.airspaces) || !latlng) return [];
 
@@ -2461,7 +2465,7 @@ function getSiaHiddenFilteredAirspaceCandidates(latlng, existingEntries = []) {
             const maxLng = Number(bounds[2]);
             const maxLat = Number(bounds[3]);
             if ([minLng, minLat, maxLng, maxLat].every(Number.isFinite)) {
-                if (lng < minLng || lng > maxLng || lat < minLat || lat > maxLat) continue;
+                if (lng < minLng - marge || lng > maxLng + marge || lat < minLat - marge || lat > maxLat + marge) continue;
             }
         }
 
@@ -4107,6 +4111,39 @@ function hideSiaDotherIcons() {
     if (siaDotherIconTouchGroup) siaDotherIconTouchGroup.clearLayers();
 }
 
+/* v18.26 — zone de toucher d'une icône AER / VOL / PJE, inchangée, sortie de drawSiaDotherIcons : la carte GPU (src/450)
+ * s'en sert aussi. */
+function creerSiaDotherIconeToucher(entry) {
+    const target = L.circleMarker(entry.latlng, {
+        pane: 'siaIconTouchPane',
+        renderer: siaDotherIconTouchRenderer || undefined,
+        radius: SIA_DOTHER_ICON_DISC_PX / 2 + 3,
+        stroke: false,
+        fill: true,
+        fillColor: '#000000',
+        fillOpacity: 0.002,
+        interactive: true,
+        bubblingMouseEvents: false,
+        keyboard: false,
+        className: 'sia-dother-icon-touch'
+    });
+    target.on('click', event => {
+        try {
+            if (event?.originalEvent) {
+                L.DomEvent.stopPropagation(event.originalEvent);
+                L.DomEvent.preventDefault(event.originalEvent);
+            }
+        } catch (_) {}
+        if (isDrawingMode && event?.latlng) {
+            handleGaarMapClick(event, { fromSiaSurface: true }).catch(() => {});
+            return;
+        }
+        const touchEntry = (siaAirspaceTouchEntries || []).find(candidate => candidate?.item === entry.item);
+        selectSiaCtrTouchLayer(touchEntry?.layer || null, entry.item, entry.latlng, entry.feature.geometry, { directPoint: true });
+    });
+    return target;
+}
+
 function drawSiaDotherIcons() {
     const startedAt = performance.now();
     const pane = ensureSiaIconPane();
@@ -4162,34 +4199,7 @@ function drawSiaDotherIcons() {
             ? getSiaDotherRadioSprite(dpr)
             : getSiaDotherEmojiSprite(entry.icon, dpr, !!SIA_DOTHER_ICONS_FLIPPED[String(entry.item.l || '').toUpperCase()]);
         ctx.drawImage(sprite, p.x - B / 2, p.y - B / 2, B, B);
-        const target = L.circleMarker(entry.latlng, {
-            pane: 'siaIconTouchPane',
-            renderer: siaDotherIconTouchRenderer || undefined,
-            radius: SIA_DOTHER_ICON_DISC_PX / 2 + 3,
-            stroke: false,
-            fill: true,
-            fillColor: '#000000',
-            fillOpacity: 0.002,
-            interactive: true,
-            bubblingMouseEvents: false,
-            keyboard: false,
-            className: 'sia-dother-icon-touch'
-        });
-        target.on('click', event => {
-            try {
-                if (event?.originalEvent) {
-                    L.DomEvent.stopPropagation(event.originalEvent);
-                    L.DomEvent.preventDefault(event.originalEvent);
-                }
-            } catch (_) {}
-            if (isDrawingMode && event?.latlng) {
-                handleGaarMapClick(event, { fromSiaSurface: true }).catch(() => {});
-                return;
-            }
-            const touchEntry = (siaAirspaceTouchEntries || []).find(candidate => candidate?.item === entry.item);
-            selectSiaCtrTouchLayer(touchEntry?.layer || null, entry.item, entry.latlng, entry.feature.geometry, { directPoint: true });
-        });
-        target.addTo(siaDotherIconTouchGroup);
+        creerSiaDotherIconeToucher(entry).addTo(siaDotherIconTouchGroup);
     }
     siaDotherIconStats = { drawn: entries.length, lastMs: Math.round(performance.now() - startedAt) };
 }
@@ -4202,6 +4212,8 @@ function scheduleSiaMapExtras(reason = 'sync') {
         map.on('moveend resize', () => scheduleSiaMapExtras('carte'));
     }
     clearTimeout(siaMapExtrasTimer);
+    /* v18.26 — carte GPU affichée : icônes AER / VOL / PJE en pause ; repris au retour (src/450). */
+    if (npfCarteGpuActive) return;
     siaMapExtrasTimer = setTimeout(() => {
         siaMapExtrasTimer = null;
         if (typeof isNpfMapFingerDown === 'function' && isNpfMapFingerDown()) {

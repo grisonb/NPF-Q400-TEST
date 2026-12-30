@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 30/12/2026
-Version de travail actuelle : TEST v18.25
+Version de travail actuelle : TEST v18.26
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -668,7 +668,10 @@ NON IMPLÉMENTÉ / OUVERT :
   Réglage éteint : carte actuelle identique. À MESURER sur iPad ; POUSSÉE le 30/12/2026 (56f7ac8) ;
 - v18.25 : CARTE GPU (essai), étape 1, vol minimal : feu et sa fenêtre, PÉLIC, traits PÉLIC -> feu (choix par appui), ligne
   rouge, Feu -> BASE, PÉLIC auto, cadrages ; pincements : carte actuelle recalée après le dernier geste, dalles abandonnées
-  non lues, dessins vides libérés ; DIAG : données SIA corrigé, images de plus de 200 ms ; COMMIT LOCAL, NON POUSSÉE ;
+  non lues, dessins vides libérés ; DIAG : données SIA corrigé, images de plus de 200 ms ; POUSSÉE le 30/12/2026 (f5f9e27) ;
+- v18.26 : CARTE GPU (essai), étape 2 : fenêtres terrain, PÉLIC, feu, WP, VRP, plans d'eau, anciens feux, appui long et son
+  menu, sélection de zones ; dessin de la carte actuelle en pause sous la carte GPU ; bande du haut d'iPadOS 26 ;
+  COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2570,6 +2573,68 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.26 — CARTE GPU (ESSAI), ÉTAPE 2 : FENÊTRES ET APPUIS ; CARTE ACTUELLE EN PAUSE ; BANDE DU HAUT iPadOS 26
+Date : 30/12/2026
+Base fonctionnelle : v18.25 (commit f5f9e27, poussée le 30/12/2026). Seule la TEST change : pérenne, RUN, BFG, NAS et VPS
+inchangés. sia.js inchangé (l'AIRAC attend). Moteur de tuiles (src/100), formules et calculs : INCHANGÉS. Fichiers : src/450,
+carte-gpu.js, src/010, 140, 180, 210, 220, 230, 250, 320, 340, 350, 370, 390, 400, 410, 430, index.html, style.css.
+Service worker : sw-v18-26_carte-gpu-appuis.
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- v18.25 poussée le 30/12/2026 (f5f9e27) ; GitHub Pages vérifié (sw.js sw-v18-25_carte-gpu-vol, index.html en appv=v18.25,
+  manifest v18.25, style.css v18.25 ; script.js, carte-gpu.js, sia.js et fichiers du prototype identiques au dépôt).
+- MESURÉ sur iPad (v18.25, DIAG du 30/12 à 16:57) : très fluide, trajet à 59 i/s (médiane), aucune perte du contexte graphique,
+  116 Mo. Dalles blanches en fin de pincement : 5 NM 4,2 en moyenne (8,8 avant), 2 et 1 NM 0, 10 NM 12,3 (36 au plus).
+  Pincements toujours à 36-38 i/s (médiane) à 10, 5 et 2 NM. Deux images lentes : 829 ms (16:38:33) et 1502 ms (16:44:23).
+
+A. FENÊTRES ET APPUIS PORTÉS. Aucune règle recopiée : au lever du doigt, les zones de toucher de l'app sont remises un instant
+  sous le doigt, le navigateur désigne lui-même celle qui répond, et l'appui lui est donné. Mêmes tolérances, mêmes fenêtres.
+- Terrain et PÉLIC (EAU, BASE, PDF, VAC, NOTAM, Go To, MÉTÉO...), feu, anciens feux, WP (dont « Déplacer »), VRP, plans d'eau (3
+  plus proches étiquetés), zones SIA (superposées, SIV, masquées) et leur fiche.
+- Appui long (1,2 s) : Créer Feu, Ajout WP, Sélection Zone, WP perso, Positionner avion (simulation).
+- Sortis du bandeau « Pas encore sur la carte GPU ». Y restent : RTBA, SafeSky, Moyens Nationaux, météo, départements, etc.
+- ÉCART CONSTATÉ, carte actuelle INCHANGÉE : un point D-OTHER recouvert par le dessin des points SIA ne s'ouvre pas au toucher
+  sur la carte actuelle ; il s'ouvre sur la carte GPU. À DÉCIDER.
+- Toujours À DÉCIDER : l'appui au CENTRE du feu choisit un PÉLIC (deux cartes) ; la fenêtre s'ouvre par le bord de la flamme.
+
+B. CARTE ACTUELLE EN PAUSE SOUS LA CARTE GPU
+- En pause : dessin des zones SIA, points, noms et pistes, marqueurs des terrains (sauf ce que la carte GPU relit), départements,
+  communes, RTBA, radar, foudre, vent, nuages, trafic. HT et routes l'étaient déjà (v18.24). Au retour : un seul redessin.
+- Continuent : navette, calculateur, BINGO, positions, positions et compteurs Moyens Nationaux.
+- Lecture SafeSky en pause aussi (ne sert qu'à l'affichage et à la liste des avions suivis) : relue dès le retour.
+- TROUVÉ : trafic animé à CHAQUE image dans la carte cachée ; étiquettes refaites sans arrêt. L'image de 829 ms suivait ce
+  travail. Celle de 1502 ms n'est PAS EXPLIQUÉE (environ 8 ms de travail de l'app à ce moment).
+- Pincements : la carte GPU dessinait 2160 x 2160 points pour 2160 x 1620 visibles (25 % hors écran) : hauteur visible seulement.
+  Contrôle périodique allégé, relecture complète une fois sur quatre.
+- Dalles blanches à 10 NM : surtout un pincement très court (0,32 s, 36 dalles sur 36 à peine demandées), et les noms prenaient
+  des places de lecture au fond. Le fond passe maintenant avant les noms. Nombre de lectures et cache inchangés. À MESURER.
+- DÉFAUT CORRIGÉ (présent en v18.24 et v18.25) : au retour, noms de zones parfois absents (deux redessins qui se suivaient).
+- DIAG : ligne « Carte actuelle en pause ».
+
+C. BANDE FLOUE EN HAUT DE L'ÉCRAN (iPadOS 26), DEUX CARTES
+- Correction W&B v1.51 : bande fixe en haut, toute la largeur, 12 px, couleur pleine limitée au texte (invisible), touchers
+  laissés passer, au-dessus de tout, jamais cachée. La carte reste visible sous l'heure.
+- Page remise en haut après un clavier, une fenêtre ou un menu ; rien pendant une saisie.
+- Effet sur le flou NON VÉRIFIABLE sur PC : À MESURER sur iPad.
+
+D. ESSAIS (faux serveurs ; aucun appel au vrai VPS ni au vrai NAS ; vraies dalles V11, extrait Sud-Est ; Chrome et WebKit)
+- Réglage éteint, v18.25 contre v18.26 au pixel (niveaux 9 et 10) : 0 pixel d'écart ; aucun fichier GPU demandé.
+- Appuis comparés un par un entre les deux cartes (terrains, points, eau, anciens feux, WP, D-OTHER) : même résultat. Boutons de
+  chaque fenêtre : même effet. Appui long 5/5, zones 2/2, « Déplacer » un WP 2/2, trafic inventé 3/3, bande du haut 6/6 (paysage
+  et portrait), sur les deux navigateurs.
+- Aller-retour sans rechargement 6/6 : carte actuelle identique au pixel à une carte rechargée (WebKit : lu 5 s plus tard ; lu
+  tout de suite, un premier essai montrait un écart le temps de finir le dessin).
+- Socle et vol minimal repris : Chrome 16/16 ; WebKit 16/16, 10/10, 13/13 ; feu 3/3, 8/8.
+- Service worker réel 15/15 : mise à jour v18.25 -> v18.26, carte GPU ouverte SERVEUR ARRÊTÉ ; caches de la pérenne intacts.
+- NON-RÉGRESSION : nr126 13/13, cercle 14/14, vent 27/27, barre 25/25, nuages 20/20, radar 17/17, foudre 18/18, Global Link
+  13/13, 8/8, 16/16 ; animation du vent 46/46 (Chrome : 44/46 PC chargé, 46/46 refaite) ; RTBA sans erreur de l'app
+  (WebKit : 2 messages d'adresses Internet coupées par l'essai) ; retour du suivi GPS : mêmes résultats que la v18.25.
+- Essais corrigés (faute de l'essai, pas de l'app) : version servie, serveur non coupé, tolérance du centre (0,15 pixel).
+- Contrôles : script.js reconstruit IDENTIQUE, syntaxe JS OK, manifest JSON OK, sia.js identique.
+
+STATUT : À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE. Retour arrière : réglage éteint, ou annuler le commit.
+
 
 VERSION TEST v18.25 — CARTE GPU (ESSAI), ÉTAPE 1 : VOL MINIMAL (FEU, PÉLIC, TRAITS, LIGNE ROUGE, FEU -> BASE)
 Date : 30/12/2026

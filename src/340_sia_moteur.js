@@ -2157,6 +2157,8 @@ async function waitForBaseMapBeforeSiaRefresh(reason, refreshGeneration) {
 }
 
 function scheduleSiaLayerRefresh(reason = 'unspecified') {
+    /* v18.26 — carte GPU affichée : calque SIA en pause ; repris au retour (src/450). */
+    if (npfCarteGpuActive) return;
     clearTimeout(siaRefreshTimer);
     siaRefreshScheduledReason = String(reason || 'unspecified');
 

@@ -2210,6 +2210,8 @@ function updateTrafficSmoothPositions(timestamp) {
 }
 
 function startTrafficSmoothAnimation() {
+    /* v18.26 — carte GPU affichée : trafic animé à chaque image en pause ; repris au retour (src/450). */
+    if (npfCarteGpuActive) return;
     if (
         !showTrafficLayer
         || !trafficMarkerRegistry.size
@@ -2359,7 +2361,7 @@ function scheduleTrafficMarkerLabelConnector(marker) {
 }
 
 function refreshAllTrafficLabelConnectors() {
-    if (!showTrafficLayer) return;
+    if (!showTrafficLayer || npfCarteGpuActive) return;
     trafficMarkerRegistry.forEach(entry => {
         if (entry?.marker) {
             updateTrafficMarkerLabelConnector(entry.marker);
@@ -3317,6 +3319,8 @@ function renderTrafficAircraft(aircraftList, meta = {}) {
 }
 
 function redrawTrafficLayerFromSnapshot() {
+    /* v18.26 — carte GPU affichée : dessin du trafic en pause ; repris au retour (src/450). */
+    if (npfCarteGpuActive) return;
     if (
         !showTrafficLayer
         || !trafficLayer
@@ -3442,6 +3446,8 @@ function refreshTrafficButtonState(count = null) {
 async function refreshTrafficLayer(options = {}) {
     const { force = false, reason = '' } = options;
     if (!showTrafficLayer || !trafficLayer) return;
+    /* v18.26 — carte GPU affichée : lecture et dessin SafeSky en pause ; repris au retour (src/450). */
+    if (npfCarteGpuActive) return;
 
     const trafficDiagSeq = ++trafficDiagRefreshSeq;
     const trafficDiagStartedAt = (
