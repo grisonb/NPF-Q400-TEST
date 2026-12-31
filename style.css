@@ -1,4 +1,4 @@
-/* NPF_STYLE_BUILD_VERSION: v18.30 */
+/* NPF_STYLE_BUILD_VERSION: v18.31 */
 /* v14.83 — nettoyage des références techniques et limitation des cartouches routiers. */
 /* v14.81 — recherche phonétique nationale élargie aux fragments sur deux lettres. */
 /* v14.80 — Brive conservé uniquement sous LFSL. */
@@ -18889,14 +18889,15 @@ html #map {
    plus de 10 px de haut, sinon WebKit l'ignore. Bandeaux à 6 px du haut de la page : même place à l'écran qu'en v18.28. */
 /* v18.30 — en BAS, rien n'est pris par iPadOS : la page va jusqu'au bord de l'écran, mais la zone du bas n'est plus annoncée (0). La v18.29 la
    croyait retirée de la page : échelle, DIAG, enregistrement et « Survolée » étaient descendus de 20 px, coupés par le bord. Les 20 px de la
-   v18.28 sont remis ici pour tout ce qui est en bas. --npf-depasse-bas (index.html) : partie de la page qui sortirait de l'écran, sinon 0. */
+   v18.28 sont remis ici. --npf-depasse-bas (index.html) : partie de la page qui sortirait de l'écran, sinon 0.
+   v18.31 — pour l'échelle, DIAG et le bouton rond SEULEMENT (--npf-barre-bas) ; « Survolée », la poignée et le reste gardent leur place de la v18.29. */
 html:root.npf-app-installee.npf-sous-barre {
     --npf-barre-haut: 0px;
     --npf-page-sous-barre: 32px;
     --safe-area-top: 6px;
 }
 html:root.npf-app-installee.npf-bas-remonte {
-    --npf-zone-bas: calc(20px + var(--npf-depasse-bas, 0px));
+    --npf-barre-bas: calc(20px + var(--npf-depasse-bas, 0px));
 }
 .npf-sous-barre #npf-fond-barre-haut {
     height: 12px;

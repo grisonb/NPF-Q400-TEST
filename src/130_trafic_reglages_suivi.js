@@ -268,14 +268,25 @@ function sanitizeTrackedTrafficIdentifierEntry(entry) {
     };
 }
 
+/* v18.31 — cette liste était relue, nettoyée et retriée plusieurs fois par avion à chaque passage SafeSky (93 % du temps de la mise à jour).
+ * Elle est gardée tant que l'enregistrement est le même ; chaque appel reçoit des copies, comme avant. */
+let trackedTrafficIdentifiersLus = { texte: null, liste: [] };
+
 function loadTrackedTrafficIdentifiers() {
+    let texte = '[]';
+    try {
+        texte = localStorage.getItem(TRAFFIC_TRACKED_IDENTIFIERS_STORAGE_KEY) || '[]';
+    } catch (_) {}
+    if (texte !== trackedTrafficIdentifiersLus.texte) {
+        trackedTrafficIdentifiersLus = { texte, liste: lireTrackedTrafficIdentifiers(texte) };
+    }
+    return trackedTrafficIdentifiersLus.liste.map(entry => ({ ...entry }));
+}
+
+function lireTrackedTrafficIdentifiers(texte) {
     let parsed = [];
     try {
-        const stored = JSON.parse(
-            localStorage.getItem(
-                TRAFFIC_TRACKED_IDENTIFIERS_STORAGE_KEY
-            ) || '[]'
-        );
+        const stored = JSON.parse(texte);
         parsed = Array.isArray(stored) ? stored : [];
     } catch (_) {
         parsed = [];
@@ -2709,7 +2720,7 @@ async function focusTrafficAircraftResult(
     const key = buildTrafficAircraftKey(aircraft);
     setTimeout(() => {
         try {
-            trafficMarkerRegistry.get(key)?.marker?.openPopup();
+            ouvrirTrafficPopup(trafficMarkerRegistry.get(key)?.marker);
         } catch (_) {}
     }, 300);
 

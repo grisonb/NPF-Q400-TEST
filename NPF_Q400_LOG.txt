@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 31/12/2026
-Version de travail actuelle : TEST v18.30
+Version de travail actuelle : TEST v18.31
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -681,7 +681,9 @@ NON IMPLÉMENTÉ / OUVERT :
 - v18.29 : voile du haut : sur l'iPad, la page commence SOUS la barre d'état (viewport-fit=auto), comme dans Fiche Suivi Vol :
   le voile ne descend plus sur les bandeaux ; ligne DIAG « Voile du haut » ; POUSSÉE le 31/12/2026 (04051e0) ;
 - v18.30 : carte GPU (essai), étapes 4 à 6 : trafic SafeSky, Moyens Nationaux, équipe, météo, RTBA, autres cartes (OACI, IGN,
-  OSM), communes, départements ; boutons du bas de nouveau entiers ; nom des points GAAR touchable ; COMMIT LOCAL, NON POUSSÉE ;
+  OSM), communes, départements ; boutons du bas de nouveau entiers ; nom des points GAAR touchable ; POUSSÉE le 31/12/2026 (9621b32) ;
+- v18.31 : trafic SafeSky, zones drone, Moyens Nationaux et équipe dessinés par la carte GPU (plus aucun élément de page), avion du pilote
+  au-dessus du trafic, liste des avions suivis gardée en mémoire, DIAG « Trafic et mémoire », bas de l'écran ; COMMIT LOCAL, NON POUSSÉE ; À MESURER sur iPad.
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2583,6 +2585,64 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.31 — CARTE GPU (ESSAI) : PLANTAGE AVEC BEAUCOUP DE TRAFIC ; MON AVION AU-DESSUS ; BAS DE L'ÉCRAN ; DIAG « TRAFIC ET MÉMOIRE »
+Date : 31/12/2026
+Base fonctionnelle : v18.30 (commit 9621b32, poussée le 31/12/2026). Seule la TEST change. sia.js, moteur de tuiles (src/100),
+formules et calculs : INCHANGÉS. Fichiers : src/010, 130, 140, 180, 300, 450, 451, carte-gpu.js, style.css.
+Service worker : sw-v18-31_carte-gpu-trafic-memoire-bas.
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- v18.30 poussée le 31/12/2026 (9621b32) ; GitHub Pages vérifié (fichiers identiques au dépôt).
+- MESURÉ sur iPad (v18.30, DIAG 31/12 17:10 et 17:13) : calques, météo et vent « très bien ». Avec beaucoup de trafic SafeSky : l'app rame
+  puis redémarre seule (dernière sauvegarde 17:09:26, relance 17:09:57), sans erreur JS. SafeSky ne rendait alors que 10 à 12 avions.
+- La v18.30 avait remonté TOUS les éléments du bas ; seuls l'échelle, DIAG et le bouton rond devaient l'être.
+
+1. CAUSE
+- PROUVÉ sur PC (faux SafeSky, 0 à 300 avions, carte GPU + vent + départements + HT, écran Retina) : chaque avion était un élément de page
+  posé au-dessus de la carte GPU. Son vecteur vitesse est une image de 560 x 560 points : 300 avions = 1 240 couches, 1 592 Mo d'images
+  (Chrome). Ces éléments étaient refaits à chaque passage et replacés 20 fois par seconde.
+- PROUVÉ : la liste des avions suivis était relue, nettoyée et retriée plusieurs fois par avion (93 % du temps de la mise à jour).
+- ÉCARTÉ : fuite de JavaScript (tas stable), sources ou calques GPU recréés, minuteries en double.
+- SUPPOSÉ : c'est iPadOS qui a fermé la page pour la mémoire (aucune trace possible depuis l'app).
+
+2. CORRECTION (src/140, 180, 300, 451, carte-gpu.js)
+- Une source par type (trafic, moyens, equipe, drones), mise à jour par setData ; les calques ne sont jamais recréés. Au plus 5 mises à jour par
+  seconde, seulement si un avion a bougé de 0,7 point à l'écran ; aucune pendant un geste.
+- Images partagées par type d'appareil, couleur, longueur et virage ; jamais une par avion. Au-delà de 160, celles qui ne servent plus sont retirées.
+- La carte actuelle cachée ne garde plus aucun dessin de trafic ; au retour, tout est reposé aussitôt, sans attendre SafeSky.
+- Appuis : mêmes zones et mêmes niveaux ; l'élément de l'app n'existe que le temps de sa fenêtre.
+- Carte actuelle : dessin des avions INCHANGÉ (288 icônes comparées, texte identique à la v18.30) ; elle profite de la liste gardée.
+- PLAFOND du nombre d'avions : NON IMPLÉMENTÉ, À DÉCIDER par l'utilisateur.
+
+3. MON AVION
+- Toujours au-dessus du trafic, puisque le trafic est maintenant dans la carte. Conséquence : les étiquettes du feu et des WP passent aussi dessus.
+
+4. BAS DE L'ÉCRAN
+- Échelle, DIAG et bouton rond : position v18.30. « Survolée » et la poignée : position v18.29, au point près. La barre météo se cale seule
+  au-dessus d'eux ; le bandeau « Carte GPU » reste au-dessus d'elle.
+
+5. DIAG « TRAFIC ET MÉMOIRE »
+- Une ligne par minute : reçus, dessinés, durée moyenne et max, mémoire estimée (images de l'app et de la carte GPU ; JavaScript non mesurable).
+- État gardé à chaque lecture SafeSky (localStorage npfQ400TestTraficMemoireV1) avec le dernier appui (nom du bouton seulement), et dans la
+  sauvegarde de session : le DIAG suivant montre l'état juste avant un arrêt.
+
+ESSAIS (PC, faux SafeSky, aucun appel aux vrais services)
+- Mémoire du processus de la page sous WebKit (Mo), v18.30 -> v18.31 : sans avion 1334 -> 1361-1516 ; 100 : 1345-1399 -> 1554-1684 ;
+  200 : 1586-1668 -> 1419-1688 ; 300 : 1986-2064 -> 1426-1583. Le chiffre varie de 150 Mo d'un essai à l'autre ; il ne monte plus avec le
+  nombre d'avions. À 100 avions, pas de gain visible sur ce chiffre (mesuré avant la correction de la liste).
+- Mise à jour du trafic, moyenne (WebKit) : 200 : 179 -> 6 ms ; 300 : 292 -> 10 ms. Chrome, 100 : 89 -> 5 ms.
+- Images en 8 s (WebKit) : 100 : 128 -> 289 ; 200 : 29 -> 278 ; 300 : 28 -> 268. Restent des images longues (200 ms au plus sur PC, sans
+  carte graphique sous WebKit).
+- Chrome : tas JS 130 -> 134 Mo de 0 à 300 avions ; éléments de page 1 565 constants (6 765 avant à 300) ; 30 sources, 104 calques constants.
+- Trafic 22/22 (Chrome) et 21/21 (WebKit) ; arrêt brutal 1/1 ; météo 11/11 et 9/9 ; communes et HT 5/5 ; feu 3/3 et 7/7 ; service worker
+  réel 15/15 ; nr130 13/13 ; cercle 14/14 ; Moyens Nationaux 13/13, 8/8, 16/16 sur les deux navigateurs.
+- Appuis : Z 2/2, G 4/4 ; H : mêmes fenêtres sur les deux cartes, série « point » non finie (trop longue) ; L 4/5, même échec sur la v18.30.
+
+LIMITES
+- Rien n'est mesuré sur iPad. Trait vers l'étiquette au pas de 4 points, virage du vecteur au pas de 5 degrés.
+
+STATUT : À MESURER sur iPad (beaucoup de trafic, mon avion, bas de l'écran). COMMIT LOCAL, NON POUSSÉE.
 
 VERSION TEST v18.30 — CARTE GPU (ESSAI), ÉTAPES 4, 5 ET 6 : TRAFIC, MÉTÉO ET RTBA, AUTRES CARTES ; BOUTONS DU BAS ; NOM DES POINTS GAAR
 Date : 31/12/2026

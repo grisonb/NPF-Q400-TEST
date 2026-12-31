@@ -1,5 +1,5 @@
-const SW_VERSION = 'sw-v18-30_carte-gpu-trafic-meteo-cartes';
-const APP_VERSION = 'v18.30';
+const SW_VERSION = 'sw-v18-31_carte-gpu-trafic-memoire-bas';
+const APP_VERSION = 'v18.31';
 const SIA_DATA_REVISION = 'sia-2026-10-29-v02-g15';
 const SIA_DATA_URL = './sia.js';
 /*

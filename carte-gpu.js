@@ -11,7 +11,7 @@
  * - PÉLIC, feu, traits, ligne rouge, Feu -> BASE (v18.25) : tracés, étiquettes et états RELUS dans la carte actuelle par
  *   src/450 (mêmes points, mêmes couleurs, mêmes étiquettes) ; ici, seulement leur dessin.
  */
-const APPV = 'v18.30';
+const APPV = 'v18.31';
 const MAPLIBRE_VERSION = '6.17.0';
 const MAPLIBRE_DOSSIER = 'maplibre-6.17.0';
 const MAX_DALLES_CACHE = 100;
@@ -462,8 +462,9 @@ function rectArrondi(g, x, y, w, h, r) {
     g.closePath();
 }
 /* Boîte étirable (fond + bordure arrondie) pour icon-text-fit : étiquettes des points, terrains, routes, noms de terrains. */
-function ajouterBoite(id, fond, bordure, epaisseur, rayon, ombre = null) {
-    const m = Math.ceil(rayon + epaisseur + 2);
+/* marge : espace entre la bordure et le texte, compris dans l'image (v18.31, étiquettes du trafic). */
+function ajouterBoite(id, fond, bordure, epaisseur, rayon, ombre = null, marge = [0, 0]) {
+    const m = Math.ceil(Math.max(rayon + epaisseur + 2, 1.5 + epaisseur + Math.max(...marge)));
     const w = m * 2 + 4, h = m * 2 + 4;
     const t = toile(w, h);
     if (ombre) { t.g.shadowColor = ombre; t.g.shadowBlur = 3; t.g.shadowOffsetY = 1; }
@@ -473,12 +474,12 @@ function ajouterBoite(id, fond, bordure, epaisseur, rayon, ombre = null) {
     t.g.shadowColor = 'transparent';
     if (epaisseur > 0) { t.g.lineWidth = epaisseur; t.g.strokeStyle = bordure; t.g.stroke(); }
     /* Contenu = tout l'intérieur de la bordure : la boîte entoure le texte comme dans l'app (padding CSS seulement). */
-    const c = Math.ceil(1.5 + epaisseur);
+    const c = Math.ceil(1.5 + epaisseur), [mx, my] = marge;
     map.addImage(id, imageDe(t), {
         pixelRatio: DPR,
         stretchX: [[m * DPR, (w - m) * DPR]],
         stretchY: [[m * DPR, (h - m) * DPR]],
-        content: [c * DPR, c * DPR, (w - c) * DPR, (h - c) * DPR]
+        content: [(c + mx) * DPR, (c + my) * DPR, (w - c - mx) * DPR, (h - c - my) * DPR]
     });
 }
 /* Icônes AER / VOL / PJE (copie du dessin de l'app, src/350 getSiaDotherRadioSprite / getSiaDotherEmojiSprite). */
@@ -1003,8 +1004,81 @@ function texteCouches() {
 /* ---------- Avion et vecteur vitesse : positions, icône et tracé fournis par l'app (mêmes que la carte actuelle) ---------- */
 const VIDE = { type: 'FeatureCollection', features: [] };
 let vecteurCourant = VIDE;
+/* v18.31 — trafic : une source par type, mise à jour d'un bloc ; symbole, vecteur, trait et boîte sont des images partagées (src/451), les textes
+ * sont écrits par la carte. Ordre de la carte actuelle : équipe, Moyens Nationaux, zones drone, SafeSky ; l'avion du pilote (élément HTML) et son
+ * vecteur restent au-dessus de tout. */
+const POLICE_TRAFIC = ['npf black', 'Helvetica Neue', 'Arial', 'sans-serif'];
+const OPACITE = ['coalesce', ['get', 'op'], 1];
+const TOUJOURS = { 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'text-allow-overlap': true, 'text-ignore-placement': true, 'symbol-sort-key': ['get', 'k'] };
+function couchesAvions(couches, sources, id) {
+    const source = 'x-' + id, icone = (nom, champ, angle, plus = {}) => couches.push({ id: source + nom, type: 'symbol', source, filter: ['has', champ], layout: { ...TOUJOURS, 'icon-image': ['get', champ], 'icon-rotate': ['get', angle], ...plus } });
+    sources[source] = { type: 'geojson', data: TRACES[id], maxzoom: 12, buffer: 64 };
+    if (id === 'equipe') couches.push({ id: source + '-rond', type: 'circle', source, paint: { 'circle-radius': 7, 'circle-color': ['get', 'f'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2, 'circle-opacity': OPACITE, 'circle-stroke-opacity': OPACITE } });
+    else {
+        couches.push({ id: source + '-alerte-bord', type: 'circle', source, filter: ['has', 'al'], paint: { 'circle-radius': 23, 'circle-color': 'rgba(220,38,38,.12)', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 8 } });
+        couches.push({ id: source + '-alerte', type: 'circle', source, filter: ['has', 'al'], paint: { 'circle-radius': 25, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#dc2626', 'circle-stroke-width': 4 } });
+        const bas = { 'icon-anchor': 'bottom', 'icon-offset': [0, 8] };
+        if (id === 'trafic') icone('-vecteur', 'v', 'vr', bas);
+        icone('-lien', 't', 'ta', bas);
+    }
+    const lignes = [['get', 'l1'], { 'font-scale': ['get', 'k1'] }, ['get', 'l2'], { 'font-scale': ['get', 'k2'] }];
+    couches.push({
+        id: source + '-etiquette', type: 'symbol', source, filter: ['has', 'b'],
+        layout: {
+            ...TOUJOURS, 'icon-image': ['get', 'b'], 'icon-text-fit': 'both', 'text-font': POLICE_TRAFIC, 'text-size': 12.5, 'text-anchor': ['get', 'a'], 'text-offset': ['get', 'o'], 'text-line-height': 1.05, 'text-max-width': 60, 'text-justify': 'center',
+            'text-field': ['case', ['has', 'tt'], ['format', ...lignes, ['image', ['get', 'tt']], {}], ['format', ...lignes]]
+        },
+        paint: { 'text-color': ['get', 'c'], 'text-opacity': OPACITE, 'icon-opacity': OPACITE }
+    });
+    if (id !== 'equipe') icone('', 'i', 'r');
+}
+/* Cercle rouge « moins de 4 NM » et symboles clignotants : seules des opacités et des rayons changent, sans refaire la source. */
+export function battreAlerte(opacite, taille) {
+    ['x-moyens-alerte', 'x-trafic-alerte'].forEach(id => {
+        if (!map || !map.getLayer(id)) return;
+        [[id, 25], [id + '-bord', 23]].forEach(([c, r]) => {
+            map.setPaintProperty(c, 'circle-radius', r * taille);
+            ['circle-opacity', 'circle-stroke-opacity'].forEach(p => map.setPaintProperty(c, p, opacite * (p === 'circle-stroke-opacity' && c !== id ? 0.8 : 1)));
+        });
+    });
+}
+let clignoteA = 1;
+export function battreSymboles(k) {
+    if (clignoteA === k || !map || !map.getLayer('x-trafic')) return;
+    clignoteA = k;
+    map.setPaintProperty('x-trafic', 'icon-opacity', ['case', ['has', 'bl'], k, 1]);
+}
+/* Images du trafic : dessinées à la première demande, gardées tant qu'elles servent ; au-delà de 160, celles qui ne servent plus partent. */
+const imagesTrafic = new Map();       // nom -> octets
+const IMAGES_TRAFIC_MAX = 160, CALQUES_AVIONS = ['trafic', 'moyens', 'equipe'], CHAMPS_IMAGES = ['i', 'v', 't', 'b', 'tt'];
+function fournirImagesTrafic(id) {
+    TRACES[id].features.forEach(f => CHAMPS_IMAGES.forEach(p => { const nom = f.properties[p]; if (nom && !imagesTrafic.has(nom)) fournirImage(nom); }));
+}
+function rangerImagesTrafic() {
+    if (imagesTrafic.size <= IMAGES_TRAFIC_MAX) return;
+    const utiles = new Set();
+    CALQUES_AVIONS.forEach(id => TRACES[id].features.forEach(f => CHAMPS_IMAGES.forEach(p => { if (f.properties[p]) utiles.add(f.properties[p]); })));
+    imagesTrafic.forEach((o, nom) => { if (!utiles.has(nom)) { if (map.hasImage(nom)) map.removeImage(nom); imagesTrafic.delete(nom); } });
+}
+function fournirImage(nom) {
+    if (map.hasImage(nom)) return;
+    if (/^tb\|/.test(nom)) {
+        const [, fond, bord, ep, rayon, px, py] = nom.split('|');
+        ajouterBoite(nom, fond, bord, Number(ep), Number(rayon), 'rgba(15,23,42,.28)', [Number(px), Number(py)]);
+        imagesTrafic.set(nom, 4096);
+        return;
+    }
+    const image = pont.image(nom, DPR);
+    map.addImage(nom, image, { pixelRatio: DPR });
+    if (!/^vent-/.test(nom)) imagesTrafic.set(nom, image.width * image.height * 4);
+}
+/* v18.31 — ce qui est dessiné sous ce point, dans ces couches (zones drone). */
+export function sous(x, y, couches) { return map ? map.queryRenderedFeatures([x, y], { layers: couches.filter(c => map.getLayer(c)) }).map(f => f.properties) : []; }
+
 function couchesVecteur(couches, sources) {
+    ['equipe', 'moyens'].forEach(id => couchesAvions(couches, sources, id));
     couchesTraces(couches, sources, ['drones']);
+    couchesAvions(couches, sources, 'trafic');
     sources.vecteur = { type: 'geojson', data: vecteurCourant, tolerance: 0, buffer: 64 };
     const ligne = (id, couleur, w, o) => ({ id, type: 'line', source: 'vecteur', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': couleur, 'line-width': w, 'line-opacity': o, 'line-dasharray': [12 / w, 7 / w] } });
     couches.push(ligne('vecteur-bord', '#111827', 9, 0.82));
@@ -1139,7 +1213,7 @@ function majAvion(a) {
 /* ---------- v18.30 — Calques des étapes 4 à 6, fournis par l'app (src/451) : seulement leur dessin ----------
  * Couleur et transparence sont ensemble dans la couleur (rgba) : le clignotement ne change qu'une opacité fixe par couche, sans
  * refaire les tracés. */
-const TRACES = { htCligne: VIDE, departements: VIDE, communes: VIDE, foudre: VIDE, rtbaAVenir: VIDE, rtbaActif: VIDE, drones: VIDE, departementsNoms: VIDE, communesNoms: VIDE, vent: VIDE };
+const TRACES = { htCligne: VIDE, departements: VIDE, communes: VIDE, foudre: VIDE, rtbaAVenir: VIDE, rtbaActif: VIDE, drones: VIDE, departementsNoms: VIDE, communesNoms: VIDE, vent: VIDE, equipe: VIDE, moyens: VIDE, trafic: VIDE };
 const OPACITES = { ht: 1, htCligne: 1, rtbaAVenir: 1 };
 const opaciteDe = id => (OPACITES[id] === undefined ? 1 : OPACITES[id]);
 const tiretsDe = id => { const f = TRACES[id].features.find(x => x.properties.d); return f ? f.properties.d.split(/[ ,]+/).map(v => Number(v) / f.properties.w) : [2, 2]; };
@@ -1192,7 +1266,9 @@ export function majCalque(id, donnees) {
     if (!s) return;
     mesurer(id + ' donnés à la carte (' + TRACES[id].features.length + ')', () => {
         if (map.getLayer('x-' + id + '-tirets') && TRACES[id].features.some(f => f.properties.d)) map.setPaintProperty('x-' + id + '-tirets', 'line-dasharray', tiretsDe(id));
+        if (CALQUES_AVIONS.includes(id)) fournirImagesTrafic(id);       // avant les données : aucun avion ne passe par une image absente
         s.setData(TRACES[id]);
+        if (id === 'trafic') rangerImagesTrafic();
     });
 }
 export function opacite(id, k) {
@@ -1259,6 +1335,7 @@ function memoireCalques() {
         mo += m;
         parts.push(id + ' ' + d.features.length + ' (' + (m < 0.1 ? '< 0,1' : m.toFixed(1).replace('.', ',')) + ' Mo)');
     });
+    if (imagesTrafic.size) { let o = 0; imagesTrafic.forEach(v => { o += v; }); mo += o / 1048576; parts.push('images du trafic ' + imagesTrafic.size + ' (' + (o / 1048576).toFixed(1).replace('.', ',') + ' Mo)'); }
     let brut = 0;
     octetsImages.forEach(o => { brut += o.octets.byteLength; });
     if (brut) { mo += brut / 1048576; parts.push('fichiers météo gardés ' + (brut / 1048576).toFixed(1).replace('.', ',') + ' Mo'); }
@@ -1329,6 +1406,8 @@ function creerCarte() {
     marqueur = null;
     marqueurCle = '';
     htmlPoses.clear();
+    imagesTrafic.clear();
+    clignoteA = 1;
     contextePerduA = 0;
     stylePret = false;
     const m = new bibliotheque.Map({
@@ -1361,7 +1440,7 @@ function creerCarte() {
     /* Événements d'une carte déjà remplacée (reprise après perte du contexte) : ignorés. */
     const sur = (nom, f) => m.on(nom, garde(e => { if (m === map) f(e); }));
     sur('styleimagemissing', e => {
-        if (e && /^vent-/.test(e.id)) { if (!m.hasImage(e.id)) m.addImage(e.id, pont.imageVent(e.id, DPR), { pixelRatio: DPR }); return; }      // v18.30 : barbule dessinée à la demande
+        if (e && /^(vent-|t[bcmstv]\|)/.test(e.id)) { fournirImage(e.id); return; }      // v18.30 : barbule, v18.31 : trafic, dessinés à la demande
         if (e && e.id) noterErreur('image absente : ' + e.id);
     });
     sur('move', e => { pont.mouvement(!(e && e.npfRecentrage)); });
@@ -1509,9 +1588,9 @@ function memoire() {
     });
     /* Images de dalles (256 Ko chacune) + image à l'écran (couleur ×2 et profondeur) ; les tracés ne sont pas comptés. */
     const ecran = canvas.width * canvas.height * 4 * 3 / 1048576;
-    const calques = memoireCalques(), html = pont ? pont.memoireHtml() : { mo: 0, texte: '' };
-    const mo = Math.round(dalles * 0.25 + ecran + calques.mo + html.mo);
-    return { mo, texte: '≈ ' + mo + ' Mo (dalles ' + Math.round(dalles * 0.25) + ' Mo, écran ' + canvas.width + '×' + canvas.height + ' ' + Math.round(ecran) + ' Mo) | ' + parties.join(', ') + ' | calques ≈ ' + Math.round(calques.mo + html.mo) + ' Mo : ' + [calques.texte, html.texte].filter(Boolean).join(', ') + ' | au plus ' + MAX_DALLES_CACHE + ' dalles hors écran par source' };
+    const calques = memoireCalques();
+    const mo = Math.round(dalles * 0.25 + ecran + calques.mo);
+    return { mo, texte: '≈ ' + mo + ' Mo (dalles ' + Math.round(dalles * 0.25) + ' Mo, écran ' + canvas.width + '×' + canvas.height + ' ' + Math.round(ecran) + ' Mo) | ' + parties.join(', ') + ' | calques ≈ ' + Math.round(calques.mo) + ' Mo : ' + calques.texte + ' | au plus ' + MAX_DALLES_CACHE + ' dalles hors écran par source' };
 }
 
 /* ---------- Interface pour l'app ---------- */

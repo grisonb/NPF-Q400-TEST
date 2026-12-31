@@ -1342,6 +1342,34 @@ function purgeGlobalLinkDomArtifacts() {
     } catch (_) {}
 }
 
+/* v18.31 — marqueur et fenêtre d'un appareil : les mêmes sur les deux cartes. */
+function creerGlobalLinkMarqueur(item, safeName, icon) {
+    const marker = L.marker([item.lat, item.lon], {
+        pane: NPF_GLOBAL_LINK_PANE_NAME,
+        icon,
+        keyboard: false,
+        title: item.name
+    });
+    marker.bindPopup(`<div class="global-link-popup"><strong>${safeName}</strong><br>Source : Trafic Moyens Nationaux<br>Position : ${item.lat.toFixed(5)}, ${item.lon.toFixed(5)}<br>Âge : ${escapeGlobalLinkHtml(formatGlobalLinkAge(item.ageSeconds))}<button type="button" class="traffic-popup-own-button global-link-popup-own-button">Définir comme mon avion et masquer</button></div>`);
+    marker.on('popupopen', () => {
+        const popupElement = marker.getPopup()?.getElement?.();
+        const ownButton = popupElement?.querySelector?.('.global-link-popup-own-button');
+        if (!ownButton) return;
+        ownButton.onclick = event => {
+            event.preventDefault();
+            event.stopPropagation();
+            try {
+                setOwnTrafficAircraftCallsign(item.name, {
+                    source: 'GLR'
+                });
+            } catch (error) {
+                console.warn('[GLR] Définition Mon avion impossible:', error);
+            }
+        };
+    });
+    return marker;
+}
+
 function renderGlobalLinkPositions(positions) {
     npfGlobalLinkLastPositions = Array.isArray(positions) ? positions : [];
     const layer = ensureGlobalLinkLayer();
@@ -1354,6 +1382,7 @@ function renderGlobalLinkPositions(positions) {
         npfGlobalLinkOffTotalCount = 0;
         npfGlobalLinkSafeSkyMatches = [];
         updateGlobalLinkButton();
+        if (npfCarteGpuActive) majNpfCarteGpuMoyens([]);
         return;
     }
     const now = Date.now();
@@ -1437,6 +1466,7 @@ function renderGlobalLinkPositions(positions) {
 
     npfGlobalLinkRenderedCount = deduplicatedItems.length;
     const labelLayout = buildGlobalLinkLabelLayout(deduplicatedItems);
+    const pourGpu = [];
     deduplicatedItems.forEach(item => {
         const safeName = escapeGlobalLinkHtml(item.name);
         const placement = labelLayout.get(item.key);
@@ -1449,7 +1479,7 @@ function renderGlobalLinkPositions(positions) {
          * Le trait est ajouté avant le symbole et l'étiquette afin qu'ils
          * restent graphiquement au premier plan, tout en reliant leurs centres.
          */
-        if (labelLatLng && placement) {
+        if (labelLatLng && placement && !npfCarteGpuActive) {
             /*
              * v15.30 — connecteur DOM. Les deux extrémités sont calculées à
              * partir des centres en pixels du trafic et de l'étiquette.
@@ -1521,35 +1551,20 @@ function renderGlobalLinkPositions(positions) {
         const glrProximityAlert = !item.off && isTrafficProximityAlert(item, getTrafficRelativeAltitudeState({
             altitudeFeet: Number.isFinite(glrAltitudeFeet) ? glrAltitudeFeet : undefined
         }));
+        /* v18.31 — carte GPU : mêmes appareils, mêmes places d'étiquettes, dessinés par elle ; aucun élément de page. */
+        if (npfCarteGpuActive) {
+            const p = placement ? map.latLngToContainerPoint([item.lat, item.lon]) : null;
+            pourGpu.push({ item, visuel: glrVisual, alerte: glrProximityAlert, safeName, altitude: formatGlobalLinkAltitudeFeet(item.altitude), altSeule: isGlobalLinkLabelAltOnly(),
+                etiquette: placement ? { dx: placement.point.x - p.x, dy: placement.point.y - p.y, w: placement.width, h: placement.height } : null });
+            return;
+        }
         const symbolIcon = L.divIcon({
             className: 'global-link-aircraft-marker',
             html: `<div class="global-link-aircraft-symbol${item.stale ? ' stale' : ''} glr-type-${escapeGlobalLinkHtml(glrVisual.className)}${glrProximityAlert ? ' traffic-proximity-alert' : ''}">${glrProximityAlert ? '<span class="traffic-proximity-ring" aria-hidden="true"></span>' : ''}<span class="global-link-aircraft-silhouette" aria-label="${escapeGlobalLinkHtml(glrVisual.label)}">${glrSymbolSvg}</span></div>`,
             iconSize: [38,38],
             iconAnchor: [19,19]
         });
-        const marker = L.marker([item.lat, item.lon], {
-            pane: NPF_GLOBAL_LINK_PANE_NAME,
-            icon: symbolIcon,
-            keyboard: false,
-            title: item.name
-        });
-        marker.bindPopup(`<div class="global-link-popup"><strong>${safeName}</strong><br>Source : Trafic Moyens Nationaux<br>Position : ${item.lat.toFixed(5)}, ${item.lon.toFixed(5)}<br>Âge : ${escapeGlobalLinkHtml(formatGlobalLinkAge(item.ageSeconds))}<button type="button" class="traffic-popup-own-button global-link-popup-own-button">Définir comme mon avion et masquer</button></div>`);
-        marker.on('popupopen', () => {
-            const popupElement = marker.getPopup()?.getElement?.();
-            const ownButton = popupElement?.querySelector?.('.global-link-popup-own-button');
-            if (!ownButton) return;
-            ownButton.onclick = event => {
-                event.preventDefault();
-                event.stopPropagation();
-                try {
-                    setOwnTrafficAircraftCallsign(item.name, {
-                        source: 'GLR'
-                    });
-                } catch (error) {
-                    console.warn('[GLR] Définition Mon avion impossible:', error);
-                }
-            };
-        });
+        const marker = creerGlobalLinkMarqueur(item, safeName, symbolIcon);
         marker.addTo(layer);
 
         if (placement && labelLatLng) {
@@ -1584,6 +1599,7 @@ function renderGlobalLinkPositions(positions) {
             labelMarker.addTo(layer);
         }
     });
+    if (npfCarteGpuActive) majNpfCarteGpuMoyens(pourGpu);
     updateGlobalLinkButton();
 }
 
@@ -1792,6 +1808,7 @@ function setGlobalLinkEnabled(enabled, options = {}) {
     if (!npfGlobalLinkEnabled) {
         stopGlobalLinkRefreshTimer();
         if (npfGlobalLinkLayer) npfGlobalLinkLayer.clearLayers();
+        if (npfCarteGpuActive) majNpfCarteGpuMoyens([]);
         purgeGlobalLinkDomArtifacts();
         hideGlobalLinkSessionHint();   // v18.00 — OFF : bandeau retiré, session gardée
         updateGlobalLinkButton();
@@ -1958,6 +1975,7 @@ function initializeGlobalLinkUi() {
         npfGlobalLinkEnabled = false;
         stopGlobalLinkRefreshTimer();
         if (npfGlobalLinkLayer) npfGlobalLinkLayer.clearLayers();
+        if (npfCarteGpuActive) majNpfCarteGpuMoyens([]);
         purgeGlobalLinkDomArtifacts();
         try {
             localStorage.setItem(NPF_GLOBAL_LINK_LAYER_ENABLED_KEY, '0');

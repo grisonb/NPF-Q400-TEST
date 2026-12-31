@@ -712,6 +712,7 @@ function initializeTeamChat() {
         const record = remoteLocationMarkers.get(senderClientId);
         if (record?.marker && map) {
             map.removeLayer(record.marker);
+            npfCarteGpuCalques.equipe.delete(record.marker);       // v18.31
         }
         remoteLocationMarkers.delete(senderClientId);
     };
@@ -886,7 +887,7 @@ function initializeTeamChat() {
             interactive: true
         }).bindPopup(popupHtml);
 
-        marker.addTo(map);
+        if (npfCarteGpuActive) npfCarteGpuCalques.equipe.add(marker); else marker.addTo(map);       // v18.31 : dessinée par la carte GPU
         remoteLocationMarkers.set(payload.senderClientId, {
             marker,
             user,
