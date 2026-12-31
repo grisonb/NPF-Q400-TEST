@@ -775,7 +775,7 @@ function preparerNpfCarteGpuBanc() {
 function appendNpfCarteGpuDiagLines(lines) {
     const S = npfCarteGpu;
     lines.push('');
-    lines.push('################ CARTE GPU (v18.27) ################');
+    lines.push('################ CARTE GPU (v18.28) ################');
     lines.push('Mode de carte : ' + (npfCarteGpuActive ? 'carte GPU (essai)' : 'carte actuelle') + ' | réglage « Carte GPU (essai) » : ' + (isNpfCarteGpuDemandee() ? 'activé' : 'désactivé') + ' | ouvertures : ' + S.ouvertures);
     if (!S.ouvertures) { lines.push('Carte GPU jamais ouverte depuis le lancement : aucun code GPU chargé.'); return; }
     try { lines.push('Mémoire estimée : ' + (S.module && npfCarteGpuActive ? S.module.memoire().texte : 'carte GPU fermée')); } catch (_) {}

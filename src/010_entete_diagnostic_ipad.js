@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.27';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.28';
 
 
 /*
@@ -3341,7 +3341,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.27 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.28 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -4599,6 +4599,7 @@ function buildNpfStartupDiagnosticExportText() {
     lines.push('Date : ' + generatedAt.toLocaleString('fr-FR'));
     lines.push('Build : ' + String(window.NPF_SCRIPT_BUILD_VERSION || NPF_SCRIPT_BUILD_VERSION || '—'));
     try { lines.push(getNpfBandeHautDiagLine()); } catch (_) {}
+    try { lines.push('Recherche d’adresse (dernière) : ' + (npfAdresseDernierEssai || 'aucune depuis l’ouverture')); } catch (_) {}
     try { appendNpfDiagSimulationHeader(lines); } catch (_) {}
     try { appendNpfDiagEconomicHeader(lines); } catch (_) {}
     try { appendNpfDiagLaunchStorageHeader(lines); } catch (_) {}
@@ -5512,7 +5513,8 @@ function getNpfBandeHautDiagLine() {
     const mode = ['standalone', 'fullscreen', 'minimal-ui', 'browser'].find(m => matchMedia('(display-mode: ' + m + ')').matches) || '?';
     return 'Bande du haut : ' + Math.round(r.height) + ' px (haut ' + Math.round(r.top) + ', largeur ' + Math.round(r.width) + ' sur ' + window.innerWidth + ') | ' + (s.display === 'none' || s.visibility !== 'visible' ? 'CACHÉE' : 'visible') + ', ' + s.backgroundColor
         + ' | zone annoncée par iPadOS ' + Math.round(zone) + ' px | app installée : ' + (navigator.standalone === true ? 'oui' : 'non') + ', mode ' + mode
-        + ' | haut de la carte ' + (c ? Math.round(c.getBoundingClientRect().top) : '?') + ' px | fenêtre ' + window.innerWidth + ' × ' + window.innerHeight + ', écran ' + screen.width + ' × ' + screen.height + ' | page décalée de ' + Math.round(window.scrollY) + ' px';
+        + ' | haut de la carte ' + (c ? Math.round(c.getBoundingClientRect().top) : '?') + ' px | fenêtre ' + window.innerWidth + ' × ' + window.innerHeight + ', écran ' + screen.width + ' × ' + screen.height + ' | page décalée de ' + Math.round(window.scrollY) + ' px'
+        + ' | fond de la page (teinte du voile d’iPadOS) ' + getComputedStyle(document.body).backgroundColor;
 }
 
 (function setupNpfMapViewportHeightFix() {

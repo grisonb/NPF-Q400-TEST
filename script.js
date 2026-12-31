@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.27';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.28';
 
 
 /*
@@ -3341,7 +3341,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.27 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.28 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -4599,6 +4599,7 @@ function buildNpfStartupDiagnosticExportText() {
     lines.push('Date : ' + generatedAt.toLocaleString('fr-FR'));
     lines.push('Build : ' + String(window.NPF_SCRIPT_BUILD_VERSION || NPF_SCRIPT_BUILD_VERSION || '—'));
     try { lines.push(getNpfBandeHautDiagLine()); } catch (_) {}
+    try { lines.push('Recherche d’adresse (dernière) : ' + (npfAdresseDernierEssai || 'aucune depuis l’ouverture')); } catch (_) {}
     try { appendNpfDiagSimulationHeader(lines); } catch (_) {}
     try { appendNpfDiagEconomicHeader(lines); } catch (_) {}
     try { appendNpfDiagLaunchStorageHeader(lines); } catch (_) {}
@@ -5512,7 +5513,8 @@ function getNpfBandeHautDiagLine() {
     const mode = ['standalone', 'fullscreen', 'minimal-ui', 'browser'].find(m => matchMedia('(display-mode: ' + m + ')').matches) || '?';
     return 'Bande du haut : ' + Math.round(r.height) + ' px (haut ' + Math.round(r.top) + ', largeur ' + Math.round(r.width) + ' sur ' + window.innerWidth + ') | ' + (s.display === 'none' || s.visibility !== 'visible' ? 'CACHÉE' : 'visible') + ', ' + s.backgroundColor
         + ' | zone annoncée par iPadOS ' + Math.round(zone) + ' px | app installée : ' + (navigator.standalone === true ? 'oui' : 'non') + ', mode ' + mode
-        + ' | haut de la carte ' + (c ? Math.round(c.getBoundingClientRect().top) : '?') + ' px | fenêtre ' + window.innerWidth + ' × ' + window.innerHeight + ', écran ' + screen.width + ' × ' + screen.height + ' | page décalée de ' + Math.round(window.scrollY) + ' px';
+        + ' | haut de la carte ' + (c ? Math.round(c.getBoundingClientRect().top) : '?') + ' px | fenêtre ' + window.innerWidth + ' × ' + window.innerHeight + ', écran ' + screen.width + ' × ' + screen.height + ' | page décalée de ' + Math.round(window.scrollY) + ' px'
+        + ' | fond de la page (teinte du voile d’iPadOS) ' + getComputedStyle(document.body).backgroundColor;
 }
 
 (function setupNpfMapViewportHeightFix() {
@@ -12113,8 +12115,8 @@ function injectNauticalScaleStyle() {
             height: auto !important;
         }
         .npf-two-finger-ruler-mark-value {
-            display: inline-block;
-            min-width: 72px;
+            position: absolute;
+            transform: translate(-50%, -50%);
             font-family: Arial, Helvetica, sans-serif;
             font-size: 18px;
             font-weight: 1000;
@@ -12328,7 +12330,18 @@ function formatTwoFingerRulerMarkKm(value, includeUnit = false) {
     return includeUnit ? `${text} km` : text;
 }
 
-function getTwoFingerRulerOffsetNormal(p1, p2) {
+/* v18.28 — écart entre le trait et le centre d'un groupe de chiffres : la place du texte dans la direction de la règle (demi-largeur
+ * si elle est verticale, demi-hauteur si elle est horizontale), les graduations et 6 px libres. Jamais moins que l'écart d'avant. */
+let twoFingerRulerTextContext = null;
+function getTwoFingerRulerLabelOffset(texts, normal, minimum) {
+    if (!twoFingerRulerTextContext) twoFingerRulerTextContext = document.createElement('canvas').getContext('2d');
+    twoFingerRulerTextContext.font = '900 18px Arial, Helvetica, sans-serif';
+    const width = Math.max(...texts.map(text => twoFingerRulerTextContext.measureText(text).width)) + 4;
+    const height = 22;
+    return Math.max(minimum, Math.abs(normal.x) * width / 2 + Math.abs(normal.y) * height / 2 + 9 + 4 + 6);
+}
+
+function getTwoFingerRulerOffsetNormal(p1, p2, nmTexts, kmTexts) {
     const dx = p2.x - p1.x;
     const dy = p2.y - p1.y;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -12346,8 +12359,8 @@ function getTwoFingerRulerOffsetNormal(p1, p2) {
     const width = Math.max(1, Number(container?.clientWidth || container?.getBoundingClientRect?.().width || 0));
     const height = Math.max(1, Number(container?.clientHeight || container?.getBoundingClientRect?.().height || 0));
     const rulerOffsetPx = 74;
-    const nmLabelOffsetPx = 26;
-    const kmLabelOffsetPx = 42;
+    const nmLabelOffsetPx = getTwoFingerRulerLabelOffset(nmTexts, nA, 26);
+    const kmLabelOffsetPx = getTwoFingerRulerLabelOffset(kmTexts, nA, 42);
     const maxLabelOffsetPx = Math.max(nmLabelOffsetPx, kmLabelOffsetPx);
     const edgeMarginPx = 18;
 
@@ -12413,7 +12426,13 @@ function drawTwoFingerRulerFromTouches(event) {
 
     const nm = meters / 1852;
     const km = meters / 1000;
-    const { normal, rulerOffsetPx, nmLabelOffsetPx, kmLabelOffsetPx } = getTwoFingerRulerOffsetNormal(p1, p2);
+    const fractions = [0, 0.25, 0.5, 0.75, 1];
+    const { normal, rulerOffsetPx, nmLabelOffsetPx, kmLabelOffsetPx } = getTwoFingerRulerOffsetNormal(
+        p1,
+        p2,
+        fractions.map(fraction => formatTwoFingerRulerMarkNm(nm * fraction, fraction === 1)),
+        fractions.map(fraction => formatTwoFingerRulerMarkKm(km * fraction, fraction === 1))
+    );
     const visualOffset = L.point(normal.x * rulerOffsetPx, normal.y * rulerOffsetPx);
     const vp1 = p1.add(visualOffset);
     const vp2 = p2.add(visualOffset);
@@ -12446,7 +12465,6 @@ function drawTwoFingerRulerFromTouches(event) {
     const dx = vp2.x - vp1.x;
     const dy = vp2.y - vp1.y;
     const tickLength = 18;
-    const fractions = [0, 0.25, 0.5, 0.75, 1];
 
     fractions.forEach((fraction) => {
         const px = vp1.x + dx * fraction;
@@ -12496,8 +12514,8 @@ function drawTwoFingerRulerFromTouches(event) {
             icon: L.divIcon({
                 className: 'npf-two-finger-ruler-mark-label',
                 html: `<div class="npf-two-finger-ruler-mark-value nm">${nmValueText}</div>`,
-                iconSize: [108, 28],
-                iconAnchor: [54, 14]
+                iconSize: [0, 0],
+                iconAnchor: [0, 0]
             })
         }).addTo(layer);
 
@@ -12514,8 +12532,8 @@ function drawTwoFingerRulerFromTouches(event) {
             icon: L.divIcon({
                 className: 'npf-two-finger-ruler-mark-label',
                 html: `<div class="npf-two-finger-ruler-mark-value km">${kmValueText}</div>`,
-                iconSize: [108, 28],
-                iconAnchor: [54, 14]
+                iconSize: [0, 0],
+                iconAnchor: [0, 0]
             })
         }).addTo(layer);
     });
@@ -17668,6 +17686,17 @@ function setupEventListeners() {
         const immediateDepartmentSearch = /\s(\d{1,3}|2A|2B)$/i.test(value);
 
         searchInputDebounceTimer = setTimeout(runCommuneSearch, immediateDepartmentSearch ? 0 : 260);
+    });
+
+    /* v18.28 — touche Entrée / Rechercher du clavier : cherche l'adresse tapée (src/217). Elle ne faisait rien. */
+    searchInput.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.isComposing || typeof validerNpfAdresseAuClavier !== 'function') return;
+        event.preventDefault();
+        if (searchInputDebounceTimer) {
+            clearTimeout(searchInputDebounceTimer);
+            runCommuneSearch();
+        }
+        validerNpfAdresseAuClavier();
     });
 
     const showFireHistoryFromSearch = () => {
@@ -37013,6 +37042,8 @@ function drawNpfWaypointRouteLines() {
     if (!waypoints.length) return;
 
     const routePoints = getNpfWaypointRoutePathPoints();
+    /* v18.28 — branche active (celle qui mène au WP actif, guidage en marche) : vert du cercle de 1 NM. */
+    const activeLegId = isNpfWaypointGotoActive() ? getNpfActiveWaypoint()?.id : null;
     for (let i = 0; i < routePoints.length - 1; i += 1) {
         const from = routePoints[i];
         const to = routePoints[i + 1];
@@ -37029,7 +37060,7 @@ function drawNpfWaypointRouteLines() {
         }).addTo(npfWaypointLineLayer);
         L.polyline(latlngs, {
             pane: 'npfWaypointLinePane',
-            color: '#1d4ed8',
+            color: activeLegId && to.id === activeLegId ? '#16a34a' : '#1d4ed8',
             weight: 4,
             opacity: 1,
             interactive: false,
@@ -41075,8 +41106,8 @@ window.formatNpfCoordonnees = formatNpfCoordonnees;
    (repris de NPF-Q400-RUN v1.16, adapté à la France métropolitaine, Corse comprise)
    --------------------------------------------------------------------------
    La recherche de la loupe reste locale (communes, lieux, terrains). Le texte
-   ne part au service d'adresses que sur un toucher de la dernière ligne de la
-   liste, jamais à la frappe. Service : géocodage de la Géoplateforme (IGN),
+   ne part au service d'adresses que sur un toucher de la ligne « Chercher
+   l'adresse » ou sur la touche Entrée (v18.28), jamais à la frappe. Service : géocodage de la Géoplateforme (IGN),
    qui sert la Base Adresse Nationale depuis l'arrêt de api-adresse.data.gouv.fr.
    Envoyé : le texte tapé seulement (jamais la position de l'avion ni de la carte).
    Puis : Créer Feu, WP perso ou Direct to. Hors ligne : message, rien d'autre.
@@ -41091,6 +41122,22 @@ const NPF_ADRESSE_DELAI_MS = 8000;
 const NPF_ADRESSE_ZOOM = 14;
 let npfAdresseSequence = 0;
 let npfAdressePoint = null;
+let npfAdresseDernierEssai = '';   // DIAG : résultat seulement, jamais le texte tapé
+
+/* v18.28 — texte qui ressemble à une adresse : numéro en tête ou mot de voie. */
+function ressembleNpfAdresse(texte) {
+    return /^\d+\s*(bis|ter|quater|[a-d])?[\s,]+\D/i.test(texte)
+        || /(^|\s)(rue|avenue|av|bd|boulevard|chemin|impasse|all[ée]es?|place|quai|route|square|lotissement|traverse|mont[ée]e|sentier)\s/i.test(texte);
+}
+
+/* v18.28 — touche Entrée : adresse cherchée si le texte y ressemble ou si la liste n'a rien d'autre à proposer. */
+function validerNpfAdresseAuClavier() {
+    const ligne = document.querySelector('#results-list .search-result-adresse');
+    const texte = String(document.getElementById('search-input')?.value || '').trim();
+    if (!ligne || (ligne.parentNode.children.length > 1 && !ressembleNpfAdresse(texte))) return;
+    document.getElementById('search-input').blur();
+    ligne.click();
+}
 
 function ajouterNpfAdresseAuxResultats(liste) {
     const texte = String(document.getElementById('search-input')?.value || '').trim();
@@ -41103,7 +41150,9 @@ function ajouterNpfAdresseAuxResultats(liste) {
         event.stopPropagation();
         chercherNpfAdresse(texte.slice(0, NPF_ADRESSE_TEXTE_MAX));
     });
-    liste.appendChild(li);
+    /* v18.28 — en tête quand le texte ressemble à une adresse : en bas de la liste, la ligne était cachée par le clavier. */
+    if (ressembleNpfAdresse(texte)) liste.insertBefore(li, liste.firstChild);
+    else liste.appendChild(li);
     liste.style.display = 'block';
 }
 
@@ -41143,8 +41192,13 @@ async function chercherNpfAdresse(texte) {
     let adresses = null;
     try {
         const reponse = await fetch(`${NPF_ADRESSE_URL}?${parametres}`, { signal: controle.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+        npfAdresseDernierEssai = `réponse HTTP ${reponse.status}`;
         if (reponse.ok) adresses = lireNpfAdresses(await reponse.json());
-    } catch (_) {}
+        if (adresses) npfAdresseDernierEssai += `, ${adresses.length} adresse(s)`;
+    } catch (erreur) {
+        npfAdresseDernierEssai = controle.signal.aborted ? `pas de réponse en ${NPF_ADRESSE_DELAI_MS / 1000} s` : `échec (${erreur?.name || 'erreur'})`;
+    }
+    npfAdresseDernierEssai = `${new Date().toLocaleTimeString('fr-FR')} ${npfAdresseDernierEssai}`;
     clearTimeout(minuterie);
     if (sequence !== npfAdresseSequence) return;
     if (!adresses) {
@@ -75435,7 +75489,7 @@ function preparerNpfCarteGpuBanc() {
 function appendNpfCarteGpuDiagLines(lines) {
     const S = npfCarteGpu;
     lines.push('');
-    lines.push('################ CARTE GPU (v18.27) ################');
+    lines.push('################ CARTE GPU (v18.28) ################');
     lines.push('Mode de carte : ' + (npfCarteGpuActive ? 'carte GPU (essai)' : 'carte actuelle') + ' | réglage « Carte GPU (essai) » : ' + (isNpfCarteGpuDemandee() ? 'activé' : 'désactivé') + ' | ouvertures : ' + S.ouvertures);
     if (!S.ouvertures) { lines.push('Carte GPU jamais ouverte depuis le lancement : aucun code GPU chargé.'); return; }
     try { lines.push('Mémoire estimée : ' + (S.module && npfCarteGpuActive ? S.module.memoire().texte : 'carte GPU fermée')); } catch (_) {}

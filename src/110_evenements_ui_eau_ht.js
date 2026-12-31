@@ -253,6 +253,17 @@ function setupEventListeners() {
         searchInputDebounceTimer = setTimeout(runCommuneSearch, immediateDepartmentSearch ? 0 : 260);
     });
 
+    /* v18.28 — touche Entrée / Rechercher du clavier : cherche l'adresse tapée (src/217). Elle ne faisait rien. */
+    searchInput.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.isComposing || typeof validerNpfAdresseAuClavier !== 'function') return;
+        event.preventDefault();
+        if (searchInputDebounceTimer) {
+            clearTimeout(searchInputDebounceTimer);
+            runCommuneSearch();
+        }
+        validerNpfAdresseAuClavier();
+    });
+
     const showFireHistoryFromSearch = () => {
         /*
          * v14.45 — placement tactile natif du curseur dans la recherche.

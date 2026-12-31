@@ -567,6 +567,8 @@ function drawNpfWaypointRouteLines() {
     if (!waypoints.length) return;
 
     const routePoints = getNpfWaypointRoutePathPoints();
+    /* v18.28 — branche active (celle qui mène au WP actif, guidage en marche) : vert du cercle de 1 NM. */
+    const activeLegId = isNpfWaypointGotoActive() ? getNpfActiveWaypoint()?.id : null;
     for (let i = 0; i < routePoints.length - 1; i += 1) {
         const from = routePoints[i];
         const to = routePoints[i + 1];
@@ -583,7 +585,7 @@ function drawNpfWaypointRouteLines() {
         }).addTo(npfWaypointLineLayer);
         L.polyline(latlngs, {
             pane: 'npfWaypointLinePane',
-            color: '#1d4ed8',
+            color: activeLegId && to.id === activeLegId ? '#16a34a' : '#1d4ed8',
             weight: 4,
             opacity: 1,
             interactive: false,

@@ -1,4 +1,4 @@
-/* NPF_STYLE_BUILD_VERSION: v18.27 */
+/* NPF_STYLE_BUILD_VERSION: v18.28 */
 /* v14.83 — nettoyage des références techniques et limitation des cartouches routiers. */
 /* v14.81 — recherche phonétique nationale élargie aux fragments sur deux lettres. */
 /* v14.80 — Brive conservé uniquement sous LFSL. */
@@ -18870,6 +18870,13 @@ body.npf-calculator-modal-open {
     height: var(--npf-barre-haut);
     background: #0b1220;
     z-index: 2147483647;
+}
+/* v18.28 — sur iPad, iPadOS 26 garde TOUJOURS un voile flou sous l'heure, par-dessus la page. WebKit (WKWebView.mm,
+   _updateTopScrollPocketCaptureColor) lui donne la couleur de la bande fixe du haut s'il l'a relevée, sinon celle du FOND DE LA PAGE. Dans une app plein
+   écran (black-translucent, viewport-fit=cover), il ne la relève pas : le voile prenait notre fond bleu clair. Le fond de la page a donc la couleur
+   de la bande ; il ne se voit pas ailleurs (la carte le recouvre). Ne pas remettre un fond clair. */
+html, body {
+    background: #0b1220 !important;
 }
 html #map {
     top: var(--npf-barre-haut) !important;

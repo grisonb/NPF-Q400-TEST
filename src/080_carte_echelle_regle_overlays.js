@@ -129,8 +129,8 @@ function injectNauticalScaleStyle() {
             height: auto !important;
         }
         .npf-two-finger-ruler-mark-value {
-            display: inline-block;
-            min-width: 72px;
+            position: absolute;
+            transform: translate(-50%, -50%);
             font-family: Arial, Helvetica, sans-serif;
             font-size: 18px;
             font-weight: 1000;
@@ -344,7 +344,18 @@ function formatTwoFingerRulerMarkKm(value, includeUnit = false) {
     return includeUnit ? `${text} km` : text;
 }
 
-function getTwoFingerRulerOffsetNormal(p1, p2) {
+/* v18.28 — écart entre le trait et le centre d'un groupe de chiffres : la place du texte dans la direction de la règle (demi-largeur
+ * si elle est verticale, demi-hauteur si elle est horizontale), les graduations et 6 px libres. Jamais moins que l'écart d'avant. */
+let twoFingerRulerTextContext = null;
+function getTwoFingerRulerLabelOffset(texts, normal, minimum) {
+    if (!twoFingerRulerTextContext) twoFingerRulerTextContext = document.createElement('canvas').getContext('2d');
+    twoFingerRulerTextContext.font = '900 18px Arial, Helvetica, sans-serif';
+    const width = Math.max(...texts.map(text => twoFingerRulerTextContext.measureText(text).width)) + 4;
+    const height = 22;
+    return Math.max(minimum, Math.abs(normal.x) * width / 2 + Math.abs(normal.y) * height / 2 + 9 + 4 + 6);
+}
+
+function getTwoFingerRulerOffsetNormal(p1, p2, nmTexts, kmTexts) {
     const dx = p2.x - p1.x;
     const dy = p2.y - p1.y;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -362,8 +373,8 @@ function getTwoFingerRulerOffsetNormal(p1, p2) {
     const width = Math.max(1, Number(container?.clientWidth || container?.getBoundingClientRect?.().width || 0));
     const height = Math.max(1, Number(container?.clientHeight || container?.getBoundingClientRect?.().height || 0));
     const rulerOffsetPx = 74;
-    const nmLabelOffsetPx = 26;
-    const kmLabelOffsetPx = 42;
+    const nmLabelOffsetPx = getTwoFingerRulerLabelOffset(nmTexts, nA, 26);
+    const kmLabelOffsetPx = getTwoFingerRulerLabelOffset(kmTexts, nA, 42);
     const maxLabelOffsetPx = Math.max(nmLabelOffsetPx, kmLabelOffsetPx);
     const edgeMarginPx = 18;
 
@@ -429,7 +440,13 @@ function drawTwoFingerRulerFromTouches(event) {
 
     const nm = meters / 1852;
     const km = meters / 1000;
-    const { normal, rulerOffsetPx, nmLabelOffsetPx, kmLabelOffsetPx } = getTwoFingerRulerOffsetNormal(p1, p2);
+    const fractions = [0, 0.25, 0.5, 0.75, 1];
+    const { normal, rulerOffsetPx, nmLabelOffsetPx, kmLabelOffsetPx } = getTwoFingerRulerOffsetNormal(
+        p1,
+        p2,
+        fractions.map(fraction => formatTwoFingerRulerMarkNm(nm * fraction, fraction === 1)),
+        fractions.map(fraction => formatTwoFingerRulerMarkKm(km * fraction, fraction === 1))
+    );
     const visualOffset = L.point(normal.x * rulerOffsetPx, normal.y * rulerOffsetPx);
     const vp1 = p1.add(visualOffset);
     const vp2 = p2.add(visualOffset);
@@ -462,7 +479,6 @@ function drawTwoFingerRulerFromTouches(event) {
     const dx = vp2.x - vp1.x;
     const dy = vp2.y - vp1.y;
     const tickLength = 18;
-    const fractions = [0, 0.25, 0.5, 0.75, 1];
 
     fractions.forEach((fraction) => {
         const px = vp1.x + dx * fraction;
@@ -512,8 +528,8 @@ function drawTwoFingerRulerFromTouches(event) {
             icon: L.divIcon({
                 className: 'npf-two-finger-ruler-mark-label',
                 html: `<div class="npf-two-finger-ruler-mark-value nm">${nmValueText}</div>`,
-                iconSize: [108, 28],
-                iconAnchor: [54, 14]
+                iconSize: [0, 0],
+                iconAnchor: [0, 0]
             })
         }).addTo(layer);
 
@@ -530,8 +546,8 @@ function drawTwoFingerRulerFromTouches(event) {
             icon: L.divIcon({
                 className: 'npf-two-finger-ruler-mark-label',
                 html: `<div class="npf-two-finger-ruler-mark-value km">${kmValueText}</div>`,
-                iconSize: [108, 28],
-                iconAnchor: [54, 14]
+                iconSize: [0, 0],
+                iconAnchor: [0, 0]
             })
         }).addTo(layer);
     });

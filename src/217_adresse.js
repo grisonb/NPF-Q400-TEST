@@ -3,8 +3,8 @@
    (repris de NPF-Q400-RUN v1.16, adapté à la France métropolitaine, Corse comprise)
    --------------------------------------------------------------------------
    La recherche de la loupe reste locale (communes, lieux, terrains). Le texte
-   ne part au service d'adresses que sur un toucher de la dernière ligne de la
-   liste, jamais à la frappe. Service : géocodage de la Géoplateforme (IGN),
+   ne part au service d'adresses que sur un toucher de la ligne « Chercher
+   l'adresse » ou sur la touche Entrée (v18.28), jamais à la frappe. Service : géocodage de la Géoplateforme (IGN),
    qui sert la Base Adresse Nationale depuis l'arrêt de api-adresse.data.gouv.fr.
    Envoyé : le texte tapé seulement (jamais la position de l'avion ni de la carte).
    Puis : Créer Feu, WP perso ou Direct to. Hors ligne : message, rien d'autre.
@@ -19,6 +19,22 @@ const NPF_ADRESSE_DELAI_MS = 8000;
 const NPF_ADRESSE_ZOOM = 14;
 let npfAdresseSequence = 0;
 let npfAdressePoint = null;
+let npfAdresseDernierEssai = '';   // DIAG : résultat seulement, jamais le texte tapé
+
+/* v18.28 — texte qui ressemble à une adresse : numéro en tête ou mot de voie. */
+function ressembleNpfAdresse(texte) {
+    return /^\d+\s*(bis|ter|quater|[a-d])?[\s,]+\D/i.test(texte)
+        || /(^|\s)(rue|avenue|av|bd|boulevard|chemin|impasse|all[ée]es?|place|quai|route|square|lotissement|traverse|mont[ée]e|sentier)\s/i.test(texte);
+}
+
+/* v18.28 — touche Entrée : adresse cherchée si le texte y ressemble ou si la liste n'a rien d'autre à proposer. */
+function validerNpfAdresseAuClavier() {
+    const ligne = document.querySelector('#results-list .search-result-adresse');
+    const texte = String(document.getElementById('search-input')?.value || '').trim();
+    if (!ligne || (ligne.parentNode.children.length > 1 && !ressembleNpfAdresse(texte))) return;
+    document.getElementById('search-input').blur();
+    ligne.click();
+}
 
 function ajouterNpfAdresseAuxResultats(liste) {
     const texte = String(document.getElementById('search-input')?.value || '').trim();
@@ -31,7 +47,9 @@ function ajouterNpfAdresseAuxResultats(liste) {
         event.stopPropagation();
         chercherNpfAdresse(texte.slice(0, NPF_ADRESSE_TEXTE_MAX));
     });
-    liste.appendChild(li);
+    /* v18.28 — en tête quand le texte ressemble à une adresse : en bas de la liste, la ligne était cachée par le clavier. */
+    if (ressembleNpfAdresse(texte)) liste.insertBefore(li, liste.firstChild);
+    else liste.appendChild(li);
     liste.style.display = 'block';
 }
 
@@ -71,8 +89,13 @@ async function chercherNpfAdresse(texte) {
     let adresses = null;
     try {
         const reponse = await fetch(`${NPF_ADRESSE_URL}?${parametres}`, { signal: controle.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+        npfAdresseDernierEssai = `réponse HTTP ${reponse.status}`;
         if (reponse.ok) adresses = lireNpfAdresses(await reponse.json());
-    } catch (_) {}
+        if (adresses) npfAdresseDernierEssai += `, ${adresses.length} adresse(s)`;
+    } catch (erreur) {
+        npfAdresseDernierEssai = controle.signal.aborted ? `pas de réponse en ${NPF_ADRESSE_DELAI_MS / 1000} s` : `échec (${erreur?.name || 'erreur'})`;
+    }
+    npfAdresseDernierEssai = `${new Date().toLocaleTimeString('fr-FR')} ${npfAdresseDernierEssai}`;
     clearTimeout(minuterie);
     if (sequence !== npfAdresseSequence) return;
     if (!adresses) {

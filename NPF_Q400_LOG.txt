@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
-Mise à jour : 30/12/2026
-Version de travail actuelle : TEST v18.27
+Mise à jour : 31/12/2026
+Version de travail actuelle : TEST v18.28
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -674,7 +674,10 @@ NON IMPLÉMENTÉ / OUVERT :
   POUSSÉE le 30/12/2026 (dcb9ebe) ;
 - v18.27 : CARTE GPU (essai), étape 3 : règle à deux doigts, circuits GAAR, point d'une adresse, aperçu pendant « Déplacer » ;
   route WP, traits du feu et WP perso vérifiés de bout en bout ; bande PLEINE en haut de l'écran, les deux cartes commencent
-  dessous ; points D-OTHER touchables sur la carte actuelle ; COMMIT LOCAL, NON POUSSÉE ;
+  dessous ; points D-OTHER touchables sur la carte actuelle ; POUSSÉE le 30/12/2026 (93a8b37) ;
+- v18.28 : voile gris du haut (iPadOS 26) : fond de la page de la couleur de la bande ; route WP : branche active verte (deux
+  cartes) ; règle à deux doigts : chiffres jamais contre le trait ; recherche d'adresse : touche Entrée et ligne en tête ;
+  COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2576,6 +2579,72 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.28 — VOILE DU HAUT (iPadOS 26), BRANCHE ACTIVE DE LA ROUTE, RÈGLE À DEUX DOIGTS, RECHERCHE D'ADRESSE
+Date : 31/12/2026
+Base fonctionnelle : v18.27 (commit 93a8b37, poussée le 30/12/2026). Seule la TEST change. sia.js, moteur de tuiles (src/100),
+formules et calculs : INCHANGÉS. Fichiers : src/010, 080, 110, 200, 217, 450 (titre DIAG), index.html, style.css.
+Service worker : sw-v18-28_voile-branche-adresse.
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- v18.27 poussée le 30/12/2026 (93a8b37) ; GitHub Pages vérifié (sw.js sw-v18-27_carte-gpu-navigation ; index.html, manifest.json,
+  style.css, script.js, carte-gpu.js, sia.js et fichiers du prototype identiques au dépôt).
+- MESURÉ sur iPad (v18.27, DIAG du 31/12 à 09:27, après redémarrage) : « Bande du haut : 32 px (haut 0, largeur 1080 sur 1080) |
+  visible, rgb(11, 18, 32) | zone annoncée par iPadOS 32 px | app installée : oui, mode standalone | haut de la carte 32 px |
+  fenêtre 1080 × 810, écran 810 × 1080 | page décalée de 0 px ». À l'écran : pas de bleu nuit, voile gris clair flou d'iPadOS.
+- RÈGLE de Bastien : ne JAMAIS demander de supprimer ou de recréer l'icône, ni rien qui risque d'effacer les cartes hors ligne ou
+  les réglages.
+
+A. VOILE DU HAUT
+- La bande de la v18.27 est bien dessinée ; le voile d'iPadOS passe PAR-DESSUS.
+- CAUSE PROBABLE, lue dans le code public de WebKit (branches safari-7622 et 7624), non prouvée sur l'iPad :
+  . sur iPad le voile n'est jamais retiré (_shouldHideTopScrollPocket : style « hard ») ; il reçoit une couleur
+    (_updateTopScrollPocketCaptureColor) : celle de l'élément fixe relevé en haut, sinon celle du FOND DE LA PAGE ;
+  . l'élément du haut n'est relevé que si iPadOS déclare une zone masquée en haut (sidesRequiringFixedContainerEdges), ce qui n'est
+    pas le cas avec viewport-fit=cover en plein écran (_safeAreaShouldAffectObscuredInsets) : ni la bande invisible (v18.26) ni la
+    bande pleine (v18.27) ne pouvaient agir ;
+  . notre fond de page était bleu très clair (#dff3fb) : la couleur du voile vu sur l'iPad.
+- Fiche Suivi Vol v1.54 (lue seulement) : sa bande, son fond de page et son theme-color ont la MÊME couleur : le voile s'y confond.
+  Elle a aussi apple-mobile-web-app-status-bar-style = default. Ce réglage n'est PAS repris : iPadOS peut ne le lire qu'à la
+  création de l'icône (règle ci-dessus).
+- CORRECTION : fond de html et body = #0b1220 (couleur de la bande), dès le départ ; meta theme-color pareille (l'effet éventuel se
+  limite à la barre de titre de l'app installée sur PC). DIAG : la ligne « Bande du haut » donne aussi le fond de la page.
+- SI LE VOILE RESTE CLAIR sur l'iPad : piste suivante sans toucher à l'icône : À DÉCIDER avec le DIAG et une capture.
+
+B. ROUTE WP : BRANCHE ACTIVE
+- N'A JAMAIS MARCHÉ : depuis la création des routes (v16.09, 31/08/2026), toutes les branches ont la même couleur (#1d4ed8) ;
+  seuls le WP actif et son cercle de 1 NM étaient verts. Ce n'est pas une régression.
+- Guidage en marche : la branche qui mène au WP actif est verte (#16a34a, vert du cercle) ; elle suit au passage au WP suivant.
+  Sans guidage : tout bleu. La carte GPU relit la carte actuelle : même couleur.
+
+C. RÈGLE À DEUX DOIGTS
+- Cause : l'écart au trait était fixe (26 px NM, 42 px km), calculé pour une règle horizontale, et le texte n'était pas centré sur
+  son point (décalé d'environ 18 px vers la gauche).
+- L'écart suit maintenant la largeur du texte et l'orientation, texte centré sur sa graduation. Valeurs et calcul inchangés.
+
+D. RECHERCHE D'ADRESSE
+- Le service IGN (data.geopf.fr) RÉPOND : vérifié le 31/12 avec deux adresses publiques, depuis l'app dans WebKit.
+- DÉFAUTS TROUVÉS dans l'app : la touche Entrée / Rechercher du clavier ne faisait RIEN ; la ligne « Chercher l'adresse » était en bas
+  de la liste, sous les communes, à l'endroit du clavier de l'iPad (« place bellecour » : 9e ligne).
+- Entrée lance la recherche si le texte ressemble à une adresse (numéro en tête, ou rue, avenue, place…) ou si la liste n'a rien
+  d'autre ; la ligne passe alors en tête. Une commune suivie d'Entrée : rien n'est envoyé, liste inchangée.
+- DIAG : « Recherche d'adresse (dernière) » : heure et résultat (HTTP, délai, échec), jamais le texte tapé.
+- Que ce soit bien le cas vu sur l'iPad reste À MESURER (la ligne du DIAG le dira).
+
+E. ESSAIS (aucun appel au vrai VPS ni au vrai NAS)
+- Voile (WebKit, app installée et zone sûre de 40 px simulées) 6/6 : bande et fond de la même couleur au lancement, avec clavier,
+  fenêtre, carte GPU et rotation. Le voile lui-même n'existe pas sur PC : À MESURER sur iPad. Bande v18.27 : 14/14.
+- Branche active 8/8 (Chrome et WebKit) ; route WP complète 4/4.
+- Règle 6/6 : 72 angles, 3 réglages, deux cartes : chiffres toujours à plus de 13 px du milieu du trait ; au doigt 3/3.
+- Adresse 21/21 (faux service, texte tapé), 8/8 (vrai service IGN), fiche et point sur les deux cartes 2/2.
+- Réglage éteint, hors app installée, v18.27 contre v18.28 : 0 pixel d'écart (Chrome et WebKit, niveaux 9 et 10).
+- Service worker réel 15/15 (v18.27 -> v18.28, serveur arrêté, caches de la pérenne intacts) ; nr127 13/13 ; cercle 14/14 ;
+  Trafic Moyens Nationaux
+  13/13, 8/8, 16/16 (Chrome et WebKit) ; carte, fenêtre terrain, retour du suivi GPS et textes « NPF-Q400 » : comme avant.
+- script.js reconstruit IDENTIQUE, syntaxe JS et manifest JSON OK, sia.js identique.
+
+STATUT : À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE. Retour arrière : annuler le commit.
+
 
 VERSION TEST v18.27 — CARTE GPU (ESSAI), ÉTAPE 3 : NAVIGATION WP, RÈGLE, GAAR ; BANDE PLEINE DU HAUT ; POINTS D-OTHER
 Date : 30/12/2026

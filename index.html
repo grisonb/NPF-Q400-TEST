@@ -8,15 +8,15 @@
     <!-- v17.94 — nom « NPF-Q400 TEST » (titre de la fenêtre sur PC, nom sous l'icône de l'iPad, manifest), pour ne pas confondre avec la pérenne. -->
     <title>NPF-Q400 TEST</title>
     <link rel="stylesheet" href="leaflet.css">
-    <link rel="stylesheet" href="style.css?appv=v18.27">
-    <link rel="manifest" href="manifest.json?appv=v18.27">
+    <link rel="stylesheet" href="style.css?appv=v18.28">
+    <link rel="manifest" href="manifest.json?appv=v18.28">
     <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192x192.png?appv=v13.92">
     <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512x512.png?appv=v13.92">
     <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?appv=v13.92">
     <!-- v17.47 — image de lancement iOS sombre, iPad 9e génération (810 × 1080 pt, @2x). -->
     <link rel="apple-touch-startup-image" media="screen and (device-width: 810px) and (device-height: 1080px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="icons/startup-ipad9-portrait.png">
     <link rel="apple-touch-startup-image" media="screen and (device-width: 810px) and (device-height: 1080px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)" href="icons/startup-ipad9-landscape.png">
-    <meta name="theme-color" content="#0b2f6b">
+    <meta name="theme-color" content="#0b1220">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="NPF-Q400 TEST">
@@ -70,7 +70,7 @@
     <div id="app-boot-screen" aria-live="polite">
         <div class="boot-card">
             <div>NPF-Q400 — démarrage…</div>
-            <div class="boot-version">TEST v18.27</div>
+            <div class="boot-version">TEST v18.28</div>
         </div>
     </div>
     <script>
@@ -609,7 +609,7 @@
         <div id="search-section" style="display: none;">
             <div class="controls-container">
                 <div class="search-wrapper">
-                    <input type="text" id="search-input" placeholder="Rechercher une commune ou un OACI..." autocomplete="off">
+                    <input type="text" id="search-input" placeholder="Rechercher une commune ou un OACI..." autocomplete="off" enterkeyhint="search">
                     <span id="clear-search">×</span>
                 </div>
                 <button id="live-gps-button" title="Activer/Désactiver le suivi GPS">🛰️</button>
@@ -665,7 +665,7 @@
             };
         } catch (_) {}
 
-        const APP_VERSION = 'v18.27';
+        const APP_VERSION = 'v18.28';
         const SERVICE_WORKER_URL = `./sw.js?appv=${encodeURIComponent(APP_VERSION)}`;
         const APP_VERSION_STORAGE_KEY = 'appVersion';
         const SW_CONTROLLER_RELOAD_GUARD_KEY = 'swControllerReloadGuard';
@@ -1508,7 +1508,7 @@
     <script src="suncalc.js"></script>
     <script src="jszip.min.js"></script>
     <script src="sia.js?siav=sia-2026-10-29-v02-g15"></script>
-    <script src="script.js?appv=v18.27"></script>
+    <script src="script.js?appv=v18.28"></script>
     
     <div id="fuel-split-modal" class="fuel-split-modal" style="display: none;">
         <div class="fuel-split-modal-content">
