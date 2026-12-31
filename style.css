@@ -1,4 +1,4 @@
-/* NPF_STYLE_BUILD_VERSION: v18.28 */
+/* NPF_STYLE_BUILD_VERSION: v18.29 */
 /* v14.83 — nettoyage des références techniques et limitation des cartouches routiers. */
 /* v14.81 — recherche phonétique nationale élargie aux fragments sur deux lettres. */
 /* v14.80 — Brive conservé uniquement sous LFSL. */
@@ -18880,8 +18880,24 @@ html, body {
 }
 html #map {
     top: var(--npf-barre-haut) !important;
-    height: calc(var(--npf-app-vh) - var(--npf-barre-haut)) !important;
-    min-height: calc(var(--npf-app-vh) - var(--npf-barre-haut)) !important;
+    height: calc(var(--npf-app-vh) - max(var(--npf-barre-haut), var(--npf-page-sous-barre, 0px))) !important;
+    min-height: calc(var(--npf-app-vh) - max(var(--npf-barre-haut), var(--npf-page-sous-barre, 0px))) !important;
+}
+/* v18.29 — page posée par WebKit sous la barre d'état (index.html) : plus aucune marge pour elle, ni pour la zone du bas. La bande reste, invisible (couleur
+   limitée au texte, et il n'y en a pas, comme dans Weight & Balance) : WebKit y lit la couleur de la zone de l'heure. Ne jamais la cacher ni la retirer ;
+   plus de 10 px de haut, sinon WebKit l'ignore. Bandeaux à 6 px du haut de la page : même place à l'écran qu'en v18.28. */
+html:root.npf-app-installee.npf-sous-barre {
+    --npf-barre-haut: 0px;
+    --npf-page-sous-barre: 32px;
+    --npf-barre-bas: 0px;
+    --safe-area-top: 6px;
+}
+.npf-sous-barre #npf-fond-barre-haut {
+    height: 12px;
+    background-color: #0b1220;
+    -webkit-background-clip: text;
+    background-clip: text;
+    pointer-events: none;
 }
 
 /* v17.90 — le bloc de recherche (transparent) ne prend plus le toucher dans ses parties vides : le menu d'appui long,

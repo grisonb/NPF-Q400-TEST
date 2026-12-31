@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 31/12/2026
-Version de travail actuelle : TEST v18.28
+Version de travail actuelle : TEST v18.29
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -677,7 +677,9 @@ NON IMPLÉMENTÉ / OUVERT :
   dessous ; points D-OTHER touchables sur la carte actuelle ; POUSSÉE le 30/12/2026 (93a8b37) ;
 - v18.28 : voile gris du haut (iPadOS 26) : fond de la page de la couleur de la bande ; route WP : branche active verte (deux
   cartes) ; règle à deux doigts : chiffres jamais contre le trait ; recherche d'adresse : touche Entrée et ligne en tête ;
-  COMMIT LOCAL, NON POUSSÉE ;
+  POUSSÉE le 31/12/2026 (60d6eaa) ;
+- v18.29 : voile du haut : sur l'iPad, la page commence SOUS la barre d'état (viewport-fit=auto), comme dans Fiche Suivi Vol :
+  le voile ne descend plus sur les bandeaux ; ligne DIAG « Voile du haut » ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2579,6 +2581,62 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.29 — VOILE DU HAUT (iPadOS 26) : LA PAGE COMMENCE SOUS LA BARRE D'ÉTAT
+Date : 31/12/2026
+Base fonctionnelle : v18.28 (commit 60d6eaa, poussée le 31/12/2026). Seule la TEST change. sia.js, moteur de tuiles (src/100),
+formules et calculs : INCHANGÉS. Fichiers : index.html, style.css, src/010 (DIAG), src/450 (hauteur de la carte GPU).
+Service worker : sw-v18-29_page-sous-la-barre.
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- v18.28 poussée le 31/12/2026 (60d6eaa) ; GitHub Pages vérifié (sw.js sw-v18-28_voile-branche-adresse ; index.html, manifest.json,
+  style.css, script.js, carte-gpu.js, sia.js et fichiers du prototype identiques au dépôt).
+- MESURÉ sur iPad (v18.28, 31/12 à 10:14) : le voile est bleu nuit : cause de la COULEUR (fond de la page) CONFIRMÉE. Mais il
+  descend sur le haut du bandeau BINGO. Fiche Suivi Vol v1.66 et W&B Dash 8 v1.53, même iPad : barres nettes.
+- RÈGLE de Bastien, rappelée : jamais de suppression ni de recréation de l'icône.
+
+1. MESURE SUR LES CAPTURES (couleurs ligne par ligne, 1 px = 0,95 px de capture)
+- TEST : voile plein jusqu'à 28 px environ, puis dégradé jusqu'à 64 px (deux fois la barre d'état de 32 px). Bandeau BINGO : 42 px.
+- Fiche : couleur unie dans la zone de l'heure, rien dessous ; boutons à 38 px de leur couleur exacte.
+
+2. CAUSE (PROBABLE : lue dans le code de WebKit, safari-7622 et 7624, cohérente avec les mesures)
+- Fiche et W&B (viewport-fit=cover aussi, barre d'état « default ») : iPadOS pose leur page sous la barre d'état ; elle n'est donc
+  jamais sous le voile. La taille de leur barre n'y est pour rien (celle de W&B fait 12 px et est invisible).
+- TEST (« black-translucent » et viewport-fit=cover) : la page passe derrière la barre ; WebKit ne relève pas notre bande et
+  iPadOS pose un voile dégradé, plus haut que la barre.
+
+3. CORRECTION, sans toucher à l'icône
+- viewport-fit=auto, posé au démarrage, seulement sur iPad dans l'app de l'écran d'accueil. WebKit laisse alors la barre hors de la
+  page, relève la couleur de #npf-fond-barre-haut et peint la zone de l'heure en couleur UNIE, à la hauteur de la barre. Ce réglage
+  fait partie de la page, relu à chaque ouverture.
+- Classe npf-sous-barre quand la page est vraiment posée dessous (zone du haut annoncée 0 et fenêtre plus basse que l'écran d'au moins
+  20 px) : marges du haut et du bas à 0, bandeaux et boutons du haut à la MÊME place à l'écran qu'en v18.28, bande de 12 px invisible
+  (méthode W&B) gardée pour WebKit. Centre de la carte et carte GPU recalés de 32 px.
+- REPLI : si iPadOS n'applique pas ce réglage, affichage de la v18.28 à l'identique.
+- Effet attendu : les 20 px du bas (trait d'accueil) sortent aussi de la page ; boutons du bas à la même place, « Survolée » et zoom
+  20 px plus haut ; la carte devrait continuer dessous (sinon : bande bleu nuit de 20 px). À MESURER.
+- Téléphones, Safari ordinaire et PC : inchangés.
+- DIAG : ligne « Voile du haut » : page sous ou derrière la barre, viewport-fit, barre à reconnaître (haut, hauteur, couleur, convient
+  ou non), zones annoncées, hauteur prise par iPadOS, place du bandeau BINGO. WebKit ne dit pas à la page ce qu'il a retenu ni la
+  hauteur du voile : c'est SA RÈGLE appliquée à nos éléments, pas une lecture du voile.
+
+4. ESSAIS (faux serveurs ; aucun appel au vrai VPS ni au vrai NAS)
+- iPad simulé (page plus basse de 52 px, zone du haut à 0), Chrome et WebKit : 10/10 : paysage, portrait, deux cartes, fenêtre
+  ouverte, bandeaux et boutons touchables, boutons du bas en place, barre conforme à la règle, repli v18.28.
+- Dans ce placement : route WP complète sur les deux cartes 5/5 ; appuis D-OTHER 10/10, même fenêtre sur les deux cartes.
+- Repli (ancien placement) : bande 14/14.
+- Le voile et la pose sous la barre N'EXISTENT PAS sur PC : À MESURER sur iPad.
+- Réglage éteint, hors app installée, v18.28 contre v18.29 : 0 pixel différent
+  (2 niveaux de zoom, Chrome et WebKit).
+- Service worker réel 15/15 (v18.28 -> v18.29, serveur arrêté, caches de la pérenne intacts) ; nr127 13/13 ; cercle 14/14 ;
+  Moyens Nationaux 13/13, 8/8 et 16/16 sur Chrome et WebKit ; carte, fenêtre terrain,
+  retour du suivi GPS et textes : mêmes résultats que la référence, aux temps de mesure près.
+- Un premier passage de l'essai D-OTHER sous WebKit a été coupé par sa limite de temps (2/2 à ce moment-là) ; relancé seul : 4/4.
+- NON REFAITS : essais météo (rien de modifié dans ces fichiers).
+- script.js reconstruit IDENTIQUE, syntaxe JS et manifest JSON OK, sia.js identique.
+
+STATUT : À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE. Retour arrière : annuler le commit.
+
 
 VERSION TEST v18.28 — VOILE DU HAUT (iPadOS 26), BRANCHE ACTIVE DE LA ROUTE, RÈGLE À DEUX DOIGTS, RECHERCHE D'ADRESSE
 Date : 31/12/2026

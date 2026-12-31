@@ -775,7 +775,7 @@ function preparerNpfCarteGpuBanc() {
 function appendNpfCarteGpuDiagLines(lines) {
     const S = npfCarteGpu;
     lines.push('');
-    lines.push('################ CARTE GPU (v18.28) ################');
+    lines.push('################ CARTE GPU (v18.29) ################');
     lines.push('Mode de carte : ' + (npfCarteGpuActive ? 'carte GPU (essai)' : 'carte actuelle') + ' | réglage « Carte GPU (essai) » : ' + (isNpfCarteGpuDemandee() ? 'activé' : 'désactivé') + ' | ouvertures : ' + S.ouvertures);
     if (!S.ouvertures) { lines.push('Carte GPU jamais ouverte depuis le lancement : aucun code GPU chargé.'); return; }
     try { lines.push('Mémoire estimée : ' + (S.module && npfCarteGpuActive ? S.module.memoire().texte : 'carte GPU fermée')); } catch (_) {}
@@ -917,7 +917,7 @@ async function ouvrirNpfCarteGpu() {
             /* v18.26 — iPad en paysage : la carte actuelle fait 1080 points de haut pour 810 visibles (src/010). La carte GPU ne
              * dessine que la partie visible (un quart de moins) ; la marge garde son centre au même endroit de l'écran. */
             const e = window.screen || {}, cote = innerWidth > innerHeight ? Math.min : Math.max;
-            const visible = Math.max(window.innerHeight || 0, document.documentElement.clientHeight || 0, cote(e.width || 0, e.height || 0));
+            const visible = Math.max(window.innerHeight || 0, document.documentElement.clientHeight || 0, cote(e.width || 0, e.height || 0) - (document.documentElement.classList.contains('npf-sous-barre') ? 32 : 0));      // v18.29 : page sous la barre d'état
             const haut = visible > 0 ? Math.min(r.height, Math.ceil(visible - r.top)) : r.height;
             S.marge = Math.max(0, r.height - haut);
             S.conteneur.style.top = r.top + 'px';        // v18.27 : sous la bande du haut, comme la carte actuelle

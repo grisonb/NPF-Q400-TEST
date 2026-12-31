@@ -5,11 +5,38 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
     <script>/* v17.90 — app installée sur l'écran d'accueil (barre iPadOS du haut, style.css). */ try { const m = t => window.matchMedia('(display-mode: ' + t + ')').matches; if (window.navigator.standalone === true || (navigator.maxTouchPoints > 1 && (m('standalone') || m('fullscreen')))) document.documentElement.classList.add('npf-app-installee'); } catch (_) {}</script>
+    <script>
+        /* v18.29 — iPad, app de l'écran d'accueil : la page commence SOUS la barre d'état, comme dans Fiche Suivi Vol. Avec viewport-fit=cover elle passait
+         * dessous et le voile d'iPadOS descendait jusqu'à 64 px, sur le haut des bandeaux. Avec « auto », WebKit pose la page sous la barre, relève la
+         * couleur de #npf-fond-barre-haut et peint la zone de l'heure en couleur unie, à la hauteur de la barre. Contenu de la page seulement : relu à
+         * chaque ouverture, rien à refaire sur l'icône. Si iPadOS ne suit pas (zone du haut toujours annoncée), affichage de la v18.28. */
+        (function () {
+            const D = document.documentElement, cote = f => f(screen.width || 0, screen.height || 0);
+            if (navigator.standalone !== true || cote(Math.min) < 700) return;
+            const m = document.querySelector('meta[name="viewport"]');
+            m.setAttribute('content', m.getAttribute('content').replace('viewport-fit=cover', 'viewport-fit=auto'));
+            const mesurer = () => {
+                const s = document.createElement('div');
+                s.style.cssText = 'position:fixed;visibility:hidden;width:0;height:env(safe-area-inset-top,0px)';
+                D.appendChild(s);
+                const zone = s.getBoundingClientRect().height;
+                s.remove();
+                const manque = cote(innerWidth > innerHeight ? Math.min : Math.max) - innerHeight;      // hauteur de l'écran prise par iPadOS
+                const sous = zone === 0 && manque >= 20;
+                if (sous === D.classList.contains('npf-sous-barre')) return;
+                D.classList.toggle('npf-sous-barre', sous);
+                window.dispatchEvent(new Event('resize'));
+            };
+            mesurer();
+            ['resize', 'load', 'pageshow', 'orientationchange'].forEach(n => window.addEventListener(n, mesurer));
+            [100, 400, 1000, 2500].forEach(t => setTimeout(mesurer, t));
+        }());
+    </script>
     <!-- v17.94 — nom « NPF-Q400 TEST » (titre de la fenêtre sur PC, nom sous l'icône de l'iPad, manifest), pour ne pas confondre avec la pérenne. -->
     <title>NPF-Q400 TEST</title>
     <link rel="stylesheet" href="leaflet.css">
-    <link rel="stylesheet" href="style.css?appv=v18.28">
-    <link rel="manifest" href="manifest.json?appv=v18.28">
+    <link rel="stylesheet" href="style.css?appv=v18.29">
+    <link rel="manifest" href="manifest.json?appv=v18.29">
     <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192x192.png?appv=v13.92">
     <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512x512.png?appv=v13.92">
     <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?appv=v13.92">
@@ -70,7 +97,7 @@
     <div id="app-boot-screen" aria-live="polite">
         <div class="boot-card">
             <div>NPF-Q400 — démarrage…</div>
-            <div class="boot-version">TEST v18.28</div>
+            <div class="boot-version">TEST v18.29</div>
         </div>
     </div>
     <script>
@@ -665,7 +692,7 @@
             };
         } catch (_) {}
 
-        const APP_VERSION = 'v18.28';
+        const APP_VERSION = 'v18.29';
         const SERVICE_WORKER_URL = `./sw.js?appv=${encodeURIComponent(APP_VERSION)}`;
         const APP_VERSION_STORAGE_KEY = 'appVersion';
         const SW_CONTROLLER_RELOAD_GUARD_KEY = 'swControllerReloadGuard';
@@ -1508,7 +1535,7 @@
     <script src="suncalc.js"></script>
     <script src="jszip.min.js"></script>
     <script src="sia.js?siav=sia-2026-10-29-v02-g15"></script>
-    <script src="script.js?appv=v18.28"></script>
+    <script src="script.js?appv=v18.29"></script>
     
     <div id="fuel-split-modal" class="fuel-split-modal" style="display: none;">
         <div class="fuel-split-modal-content">

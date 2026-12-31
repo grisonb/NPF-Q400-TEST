@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.28';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.29';
 
 
 /*
@@ -3341,7 +3341,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.28 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.29 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -4599,6 +4599,7 @@ function buildNpfStartupDiagnosticExportText() {
     lines.push('Date : ' + generatedAt.toLocaleString('fr-FR'));
     lines.push('Build : ' + String(window.NPF_SCRIPT_BUILD_VERSION || NPF_SCRIPT_BUILD_VERSION || '—'));
     try { lines.push(getNpfBandeHautDiagLine()); } catch (_) {}
+    try { lines.push(getNpfVoileHautDiagLine()); } catch (_) {}
     try { lines.push('Recherche d’adresse (dernière) : ' + (npfAdresseDernierEssai || 'aucune depuis l’ouverture')); } catch (_) {}
     try { appendNpfDiagSimulationHeader(lines); } catch (_) {}
     try { appendNpfDiagEconomicHeader(lines); } catch (_) {}
@@ -5515,6 +5516,27 @@ function getNpfBandeHautDiagLine() {
         + ' | zone annoncée par iPadOS ' + Math.round(zone) + ' px | app installée : ' + (navigator.standalone === true ? 'oui' : 'non') + ', mode ' + mode
         + ' | haut de la carte ' + (c ? Math.round(c.getBoundingClientRect().top) : '?') + ' px | fenêtre ' + window.innerWidth + ' × ' + window.innerHeight + ', écran ' + screen.width + ' × ' + screen.height + ' | page décalée de ' + Math.round(window.scrollY) + ' px'
         + ' | fond de la page (teinte du voile d’iPadOS) ' + getComputedStyle(document.body).backgroundColor;
+}
+/* v18.29 — ce que WebKit doit reconnaître en haut (sa règle : élément fixe, large de 90 % au moins, plus de 10 px de haut, au milieu, à 4 px du bord), et la
+ * place de la page dans l'écran. WebKit ne dit pas à la page ce qu'il a retenu : c'est la même règle, appliquée ici. */
+function getNpfVoileHautDiagLine() {
+    const D = document.documentElement, e = document.getElementById('npf-fond-barre-haut'), pe = e ? e.style.pointerEvents : '';
+    if (e) e.style.pointerEvents = 'auto';
+    let n = document.elementFromPoint(window.innerWidth / 2, 4);
+    if (e) e.style.pointerEvents = pe;
+    while (n && !/^(fixed|sticky)$/.test(getComputedStyle(n).position)) n = n.parentElement;
+    const r = n && n.getBoundingClientRect(), ok = r && r.width >= window.innerWidth * 0.9 && r.height > 10;
+    const sonde = document.createElement('div');
+    sonde.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+    document.body.appendChild(sonde);
+    const s = getComputedStyle(sonde), zones = [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat).join(' / ');
+    sonde.remove();
+    const haut = window.innerWidth > window.innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+    const haute = id => { const b = document.getElementById(id), q = b && b.getBoundingClientRect(); return q && q.height ? Math.round(q.top) + ' px' : 'absent'; };
+    return 'Voile du haut : page ' + (D.classList.contains('npf-sous-barre') ? 'SOUS la barre d’état (voulu)' : 'DERRIÈRE la barre d’état') + ' | viewport-fit '
+        + ((/viewport-fit=(\w+)/.exec(document.querySelector('meta[name="viewport"]').content) || [])[1] || '?') + ' | barre à reconnaître : '
+        + (n ? '#' + (n.id || n.className) + ', haut ' + Math.round(r.top) + ', hauteur ' + Math.round(r.height) + ' px, ' + getComputedStyle(n).backgroundColor + (ok ? ' (convient)' : ' (NE CONVIENT PAS)') : 'AUCUNE')
+        + ' | zones annoncées haut / droite / bas / gauche ' + zones + ' px | hauteur prise par iPadOS ' + (haut - window.innerHeight) + ' px | bandeau BINGO à ' + haute('bingo-map-display') + ' du haut de la page';
 }
 
 (function setupNpfMapViewportHeightFix() {
