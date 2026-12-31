@@ -308,6 +308,15 @@ function initMap() {
         gaarEditTouchRenderer = L.svg({ padding: 0.35, pane: 'gaarEditTouchPane' });
     }
 
+    /* v18.30 — zones de toucher des points GAAR (hors création / modification) : au-dessus du dessin des points SIA (555), qui absorbait
+     * l'appui, et des zones des D-OTHER (560) ; sous les flammes, PÉLIC, terrains, VRP et WP, qui restent prioritaires. */
+    if (map.createPane && !map.getPane('gaarPointTouchPane')) {
+        const pane = map.createPane('gaarPointTouchPane');
+        pane.style.zIndex = '561';
+        pane.style.pointerEvents = 'auto';
+    }
+    if (!gaarPointTouchRenderer && L.svg) gaarPointTouchRenderer = L.svg({ padding: 0.35, pane: 'gaarPointTouchPane' });
+
     if (map.createPane && !map.getPane('npfRunwaysPane')) {
         map.createPane('npfRunwaysPane');
         const runwayPane = map.getPane('npfRunwaysPane');

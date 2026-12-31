@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.29';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.30';
 
 
 /*
@@ -3341,7 +3341,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.29 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.30 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -5532,11 +5532,17 @@ function getNpfVoileHautDiagLine() {
     const s = getComputedStyle(sonde), zones = [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat).join(' / ');
     sonde.remove();
     const haut = window.innerWidth > window.innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+    const echelle = document.getElementById('npf-nautical-scale-fixed'), sb = document.createElement('div');
+    sb.style.cssText = 'position:fixed;visibility:hidden;height:var(--npf-zone-bas)';
+    document.body.appendChild(sb);
+    const bas = { zone: getComputedStyle(sb).height, echelle: echelle ? Math.round(haut - (D.classList.contains('npf-bas-remonte') ? 32 : 0) - echelle.getBoundingClientRect().bottom) : '?' };
+    sb.remove();
     const haute = id => { const b = document.getElementById(id), q = b && b.getBoundingClientRect(); return q && q.height ? Math.round(q.top) + ' px' : 'absent'; };
     return 'Voile du haut : page ' + (D.classList.contains('npf-sous-barre') ? 'SOUS la barre d’état (voulu)' : 'DERRIÈRE la barre d’état') + ' | viewport-fit '
         + ((/viewport-fit=(\w+)/.exec(document.querySelector('meta[name="viewport"]').content) || [])[1] || '?') + ' | barre à reconnaître : '
         + (n ? '#' + (n.id || n.className) + ', haut ' + Math.round(r.top) + ', hauteur ' + Math.round(r.height) + ' px, ' + getComputedStyle(n).backgroundColor + (ok ? ' (convient)' : ' (NE CONVIENT PAS)') : 'AUCUNE')
-        + ' | zones annoncées haut / droite / bas / gauche ' + zones + ' px | hauteur prise par iPadOS ' + (haut - window.innerHeight) + ' px | bandeau BINGO à ' + haute('bingo-map-display') + ' du haut de la page';
+        + ' | zones annoncées haut / droite / bas / gauche ' + zones + ' px | hauteur prise par iPadOS ' + (haut - window.innerHeight) + ' px | bandeau BINGO à ' + haute('bingo-map-display') + ' du haut de la page'
+        + ' | bas : page ' + (D.style.getPropertyValue('--npf-depasse-bas') || '0px') + ' plus bas que l’écran, boutons du bas remontés de ' + bas.zone + ', échelle à ' + bas.echelle + ' px du bord de l’écran';
 }
 
 (function setupNpfMapViewportHeightFix() {

@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 31/12/2026
-Version de travail actuelle : TEST v18.29
+Version de travail actuelle : TEST v18.30
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -679,7 +679,9 @@ NON IMPLÉMENTÉ / OUVERT :
   cartes) ; règle à deux doigts : chiffres jamais contre le trait ; recherche d'adresse : touche Entrée et ligne en tête ;
   POUSSÉE le 31/12/2026 (60d6eaa) ;
 - v18.29 : voile du haut : sur l'iPad, la page commence SOUS la barre d'état (viewport-fit=auto), comme dans Fiche Suivi Vol :
-  le voile ne descend plus sur les bandeaux ; ligne DIAG « Voile du haut » ; COMMIT LOCAL, NON POUSSÉE ;
+  le voile ne descend plus sur les bandeaux ; ligne DIAG « Voile du haut » ; POUSSÉE le 31/12/2026 (04051e0) ;
+- v18.30 : carte GPU (essai), étapes 4 à 6 : trafic SafeSky, Moyens Nationaux, équipe, météo, RTBA, autres cartes (OACI, IGN,
+  OSM), communes, départements ; boutons du bas de nouveau entiers ; nom des points GAAR touchable ; COMMIT LOCAL, NON POUSSÉE ;
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2581,6 +2583,84 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.30 — CARTE GPU (ESSAI), ÉTAPES 4, 5 ET 6 : TRAFIC, MÉTÉO ET RTBA, AUTRES CARTES ; BOUTONS DU BAS ; NOM DES POINTS GAAR
+Date : 31/12/2026
+Base fonctionnelle : v18.29 (commit 04051e0, poussée le 31/12/2026). Seule la TEST change. sia.js, moteur de tuiles (src/100),
+formules et calculs : INCHANGÉS. Fichiers : src/451 (NOUVEAU), 450, 010, 030, 080, 090, 110, 140, 180, 230, 250, 270, 300, 370, 390,
+400, 410, 430, src/ORDER.txt, carte-gpu.js, index.html, style.css.
+Service worker : sw-v18-30_carte-gpu-trafic-meteo-cartes.
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- v18.29 poussée le 31/12/2026 (04051e0) ; GitHub Pages vérifié (sw.js sw-v18-29_page-sous-la-barre ; index.html, manifest.json,
+  style.css, script.js, carte-gpu.js, sia.js et fichiers du prototype identiques au dépôt).
+- MESURÉ sur iPad (v18.29, 31/12 à 10:52) : haut VALIDÉ (bleu nuit uni sous l'heure, bandeau BINGO net). En bas : échelle, DIAG et
+  bouton rond descendus et coupés par le bord de l'écran. Carte GPU aussi fluide que le prototype depuis la v18.26.
+- L'effet annoncé en v18.29 (« 20 px plus haut en bas ») était FAUX.
+
+1. BOUTONS DU BAS (deux cartes, paysage et portrait)
+- Cause : avec viewport-fit=auto la zone du bas n'est plus annoncée (0), alors que la page va jusqu'au bord de l'écran, voire plus bas.
+- Correction : 20 px rendus à tout ce qui est en bas (variable --npf-zone-bas), plus la partie de la page qui dépasse de l'écran
+  (--npf-depasse-bas : 32 + hauteur réelle de la page - hauteur de l'écran). Appliquée dès que la zone du haut est annoncée 0,
+  même si iPadOS annonce une page aussi haute que l'écran. Rien ne change en haut.
+- La hauteur réelle de la page sur l'iPad n'est PAS connue (DIAG v18.29 non relevé) : trois cas prévus. DIAG « Voile du haut » : ajout de « bas : page … px
+  plus bas que l'écran, boutons remontés de …, échelle à … px du bord ».
+
+2. NOM DES POINTS GAAR (carte actuelle)
+- Même cause que les D-OTHER (v18.27) : le dessin des points SIA couvrait le point GAAR. Même correction : zone de toucher invisible
+  au-dessus (pane gaarPointTouchPane).
+
+3. CARTE GPU — PRINCIPE (src/451)
+- Les fonctions de l'app calculent comme avant ; seule la SORTIE du dessin est dirigée vers la carte GPU. Aucune règle recopiée.
+- La carte actuelle cachée reste en pause ; elle reste la référence de vue, d'échelle, de suivi et de calcul.
+
+4. ÉTAPE 4, TRAFIC
+- SafeSky, Moyens Nationaux et équipe : marqueurs HTML de l'app, attachés à la carte GPU pendant les gestes. Lecture SafeSky reprise.
+- Zones drone SafeSky dessinées par la carte GPU ; appui, fenêtre, liste suivie et recherche : ceux de l'app.
+- DIAG : temps de mise en place par image, et à plus de 50 éléments.
+
+5. ÉTAPE 5, MÉTÉO ET RTBA
+- RADAR, NUAGES, FOUDRE, VENT, RTBA dessinés DANS la carte GPU : ils suivent le doigt. Barbules préparées sur trois écrans.
+- Particules : au sol seulement, garde GPS 50 kt existante ; arrêtées pendant un geste, reprises après.
+- La carte actuelle n'est pas modifiée sur ce point (vents figés pendant son zoom : inchangé).
+
+6. ÉTAPE 6, AUTRES CARTES ET CALQUES
+- OACI 1/1 000 000, OACI 1/500 000 (dalles z11 refaites depuis la dalle parente), IGN et OSM importés, OSM en ligne : dalles lues par
+  les fonctions de l'app. Passage d'une carte à l'autre sans quitter la carte GPU. Réglage « Carte GPU (essai) » plus jamais refusé.
+- OACI : zones invisibles mais touchables ; HT et Routes selon la règle existante de l'app.
+- Communes, départements, clignotement des HT. Le bandeau ne dit plus « Pas encore sur la carte GPU ».
+
+7. MÉMOIRE (estimations du DIAG, PC, écran 1180 × 820)
+- Sans météo ni trafic : 41 Mo. Tout allumé, 66 avions : 50 Mo, dont 7 Mo de calques (départements 2,0 ; SafeSky 1,7 ; radar 1,4 ;
+  vent 1,3 ; le reste 0,3 ou moins chacun). DIAG : part de chaque calque. Sur l'iPad, l'écran Retina ajoute environ 30 Mo.
+
+8. ESSAIS (faux serveurs ; aucun appel au vrai VPS, au vrai NAS, au vrai SafeSky ni à Météo-France)
+- Trafic : Chrome 12/12, WebKit 10/10. Pendant glissement, pincement et écartement (Chrome ; glissement seul sous WebKit) :
+  écart maximal de 1,1 px.
+- Météo et RTBA : Chrome 11/11, WebKit 9/9. Autres cartes : 11/11 et 11/11. Communes, départements, HT : 5/5 et 5/5.
+- Boutons du bas : 12/12 et 12/12 (paysage et portrait, deux cartes, trois hauteurs de page) ; échelle, DIAG et bouton rond à 20 px
+  du bord au moins, comme en v18.28.
+- Points GAAR : v18.29 rien, v18.30 fenêtre du point ; deux cartes, 4/4 et 4/4.
+- Étapes 1 à 3 rejouées : feu, PÉLIC et ligne rouge 3/3, 7/7 et 2/2, route WP 4/4, WP actif 2/2, déplacement 2/2, appui long 5/5, règle 2/2,
+  zones 2/2, D-OTHER 4/4, points SIA 27 appuis
+  par niveau, mêmes fenêtres. Terrains au zoom 11 : mêmes fenêtres, KO du critère (hauteur du bandeau WP de l'essai) IDENTIQUE en v18.29.
+- Réglage éteint, v18.29 contre v18.30 : 0 pixel différent (2 zooms, Chrome et WebKit).
+- Service worker réel 15/15 (v18.29 -> v18.30, hors ligne, caches de la pérenne intacts) ; nr130 13/13 ; cercle 14/14 ; Moyens
+  Nationaux 13/13, 8/8, 16/16 ; carte, fenêtre terrain, retour du suivi GPS, textes : comme en v18.29.
+- Météo de la carte actuelle, Chrome et WebKit : vent animé 46/46, vent 27/27, barre 25/25, nuages 20/20, radar
+  17/17, foudre 18/18 ; RTBA : mêmes verdicts que la v18.27 (41 et 39).
+- Processeur ralenti ×6 (PC, sans carte graphique) : image médiane de 43 à 65 ms sans calque, 68 à 92 ms tout allumé avec 66 avions, dont
+  4 ms en moyenne pour le trafic. À MESURER sur iPad.
+- script.js reconstruit IDENTIQUE, syntaxe JS et manifest JSON OK, sia.js identique.
+
+9. LIMITES CONNUES
+- Sur la carte GPU, mon avion passe SOUS les icônes du trafic (au-dessus sur la carte actuelle).
+- Grand dézoom d'un seul geste : communes et barbules hors de la zone préparée arrivent à la fin du geste.
+- Noms de zones placés autrement que sur la carte actuelle (depuis la v18.24).
+- Étape 7 (données SIA fabriquées par l'app) : NON IMPLÉMENTÉ, l'AIRAC attend.
+
+STATUT : À MESURER sur iPad ; COMMIT LOCAL, NON POUSSÉE. Retour arrière : annuler le commit, ou toucher « Carte actuelle ».
+
 
 VERSION TEST v18.29 — VOILE DU HAUT (iPadOS 26) : LA PAGE COMMENCE SOUS LA BARRE D'ÉTAT
 Date : 31/12/2026

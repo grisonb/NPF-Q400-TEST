@@ -65,7 +65,7 @@ function injectNauticalScaleStyle() {
             position: fixed !important;
             /* v15.12 : dégagée de la colonne FdS / GAAR / SafeSky. */
             left: calc(env(safe-area-inset-left, 0px) + 125px) !important;
-            bottom: calc(env(safe-area-inset-bottom, 0px) + 0px) !important;
+            bottom: calc(var(--npf-zone-bas) + 0px) !important;
             z-index: 1350 !important;
             background: rgba(255, 255, 255, 0.95);
             border: 2px solid rgba(0, 67, 112, 0.86);

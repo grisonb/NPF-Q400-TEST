@@ -2159,6 +2159,7 @@ function updateTrafficSmoothPositions(timestamp) {
     ) {
         trafficSmoothAnimationLastAt = timestamp;
         const now = Date.now();
+        const mesureGpu = npfCarteGpuActive ? performance.now() : 0;      // v18.30 : mesure pour le DIAG
 
         trafficMarkerRegistry.forEach(entry => {
             const marker = entry?.marker;
@@ -2201,6 +2202,7 @@ function updateTrafficSmoothPositions(timestamp) {
                  */
             } catch (_) {}
         });
+        if (mesureGpu) noterNpfCarteGpuTrafic('mouvement', performance.now() - mesureGpu, trafficMarkerRegistry.size);
     }
 
     trafficSmoothAnimationFrame =
@@ -2210,8 +2212,6 @@ function updateTrafficSmoothPositions(timestamp) {
 }
 
 function startTrafficSmoothAnimation() {
-    /* v18.26 — carte GPU affichée : trafic animé à chaque image en pause ; repris au retour (src/450). */
-    if (npfCarteGpuActive) return;
     if (
         !showTrafficLayer
         || !trafficMarkerRegistry.size
@@ -2361,7 +2361,7 @@ function scheduleTrafficMarkerLabelConnector(marker) {
 }
 
 function refreshAllTrafficLabelConnectors() {
-    if (!showTrafficLayer || npfCarteGpuActive) return;
+    if (!showTrafficLayer) return;
     trafficMarkerRegistry.forEach(entry => {
         if (entry?.marker) {
             updateTrafficMarkerLabelConnector(entry.marker);
@@ -3319,8 +3319,6 @@ function renderTrafficAircraft(aircraftList, meta = {}) {
 }
 
 function redrawTrafficLayerFromSnapshot() {
-    /* v18.26 — carte GPU affichée : dessin du trafic en pause ; repris au retour (src/450). */
-    if (npfCarteGpuActive) return;
     if (
         !showTrafficLayer
         || !trafficLayer
@@ -3446,8 +3444,6 @@ function refreshTrafficButtonState(count = null) {
 async function refreshTrafficLayer(options = {}) {
     const { force = false, reason = '' } = options;
     if (!showTrafficLayer || !trafficLayer) return;
-    /* v18.26 — carte GPU affichée : lecture et dessin SafeSky en pause ; repris au retour (src/450). */
-    if (npfCarteGpuActive) return;
 
     const trafficDiagSeq = ++trafficDiagRefreshSeq;
     const trafficDiagStartedAt = (

@@ -827,6 +827,7 @@ let isDrawingMode = false;
 const manualCircuitColors = ['#ff00ff', '#00ffff', '#ff8c00', '#00ff00', '#ff1493'];
 let gaarLayer = null;
 let gaarEditTouchRenderer = null;
+let gaarPointTouchRenderer = null;
 let db; // Variable pour la connexion à la base de données IndexedDB
 let offlineDbOpenPromise = null;
 const OFFLINE_DB_NAME = 'OfflineTilesDB_v13_70_clean';

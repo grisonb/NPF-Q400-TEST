@@ -144,7 +144,7 @@ async function toggleDepartmentsLayer(shouldShow) {
 
     if (areDepartmentsVisible) {
         departmentsLayerGroup.addTo(map);
-        departmentsLabelsLayer.addTo(map);
+        if (!npfCarteGpuActive) departmentsLabelsLayer.addTo(map);      // v18.30 : codes écrits par la carte GPU (src/451)
         updateDepartmentsLayerAppearance();
     } else {
         map.removeLayer(departmentsLayerGroup);
@@ -248,8 +248,6 @@ function buildCommuneNameIcon(communeName) {
 let communesLayerAppearanceRefreshTimer = null;
 
 function scheduleCommunesLayerAppearanceRefresh(delayMs = 260) {
-    /* v18.26 — carte GPU affichée : communes en pause ; repris au retour (src/450). */
-    if (npfCarteGpuActive) return;
     if (communesLayerAppearanceRefreshTimer) {
         clearTimeout(communesLayerAppearanceRefreshTimer);
     }
@@ -291,7 +289,7 @@ function updateCommunesLayerAppearance() {
         communesLayerGroup.addTo(map);
     }
 
-    if (!map.hasLayer(communesLabelsLayer)) {
+    if (!map.hasLayer(communesLabelsLayer) && !npfCarteGpuActive) {      // v18.30 : noms écrits par la carte GPU (src/451)
         communesLabelsLayer.addTo(map);
     }
 
@@ -499,6 +497,7 @@ function renderVisibleCommuneLabels() {
             keyboard: false
         }));
     }
+    if (npfCarteGpuActive) prevoirNpfCarteGpuCalque('communesNoms');      // v18.30
 }
 
 

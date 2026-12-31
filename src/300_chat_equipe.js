@@ -56,7 +56,7 @@ function setupChatKeyboardSafeArea() {
         );
 
         if (keyboardOffset > 40 && document.activeElement === messageInput) {
-            chatPanel.style.bottom = `calc(10px + env(safe-area-inset-bottom) + ${keyboardOffset}px)`;
+            chatPanel.style.bottom = `calc(10px + var(--npf-zone-bas) + ${keyboardOffset}px)`;
             chatPanel.style.maxHeight = `calc(100dvh - 20px - ${keyboardOffset}px)`;
 
             setTimeout(() => {

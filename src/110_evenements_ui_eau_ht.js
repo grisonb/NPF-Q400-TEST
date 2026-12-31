@@ -2438,6 +2438,7 @@ function saveNpfHtBlinkSettings() {
 }
 
 function isNpfHtBlinkHtDisplayed() {
+    if (npfCarteGpuActive) return isNpfCarteGpuHtVisible();       // v18.30 : lignes HT dessinées par la carte GPU (src/450)
     try {
         return !!(
             map
@@ -2493,6 +2494,7 @@ function clearNpfHtBlinkLayer() {
 function setNpfHtBlinkHtCanvasDimmed(dimmed) {
     if (npfHtBlinkHtCanvasDimmed === !!dimmed) return;
     npfHtBlinkHtCanvasDimmed = !!dimmed;
+    if (npfCarteGpuActive) { opaciteNpfCarteGpu('ht', dimmed ? 0.2 : 1); return; }       // v18.30
     try {
         const canvas = highVoltageLinesRenderer?._container;
         if (canvas) canvas.style.opacity = dimmed ? '0.2' : '';
@@ -2500,6 +2502,7 @@ function setNpfHtBlinkHtCanvasDimmed(dimmed) {
 }
 
 function setNpfHtBlinkLayerVisible(visible) {
+    if (npfCarteGpuActive) { opaciteNpfCarteGpu('htCligne', visible ? 1 : 0); return; }       // v18.30
     try {
         const canvas = npfHtBlinkRenderer?._container;
         if (canvas) canvas.style.opacity = visible ? '1' : '0';

@@ -1,4 +1,4 @@
-/* NPF_STYLE_BUILD_VERSION: v18.29 */
+/* NPF_STYLE_BUILD_VERSION: v18.30 */
 /* v14.83 — nettoyage des références techniques et limitation des cartouches routiers. */
 /* v14.81 — recherche phonétique nationale élargie aux fragments sur deux lettres. */
 /* v14.80 — Brive conservé uniquement sous LFSL. */
@@ -20,6 +20,7 @@
     /* v17.90 — hauteur de la barre iPadOS (heure, batterie…) : la page passe dessous (black-translucent + viewport-fit=cover,
        meta inchangée). Toute la marge du haut de l'app part de cette variable (repris de la RUN v1.14). */
     --npf-barre-haut: env(safe-area-inset-top, 0px);
+    --npf-zone-bas: env(safe-area-inset-bottom, 0px);      /* v18.30 — zone du bas annoncée par le système */
     --safe-area-top: max(22px, calc(var(--npf-barre-haut) + 6px)); /* Marge supérieure pour les appareils mobiles */
 }
 
@@ -255,7 +256,7 @@ body.npf-main-search-open #ui-overlay {
     border: 1px solid var(--border-color);
     border-radius: 0;
     box-shadow: var(--shadow);
-    padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+    padding: 12px 12px calc(12px + var(--npf-zone-bas));
     display: none;
     flex-direction: column;
     gap: 10px;
@@ -1011,7 +1012,7 @@ body.npf-main-search-open #ui-overlay {
 
 .chat-send-row {
     background: inherit;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--npf-zone-bas);
 }
 
 #chat-message-input {
@@ -1770,14 +1771,14 @@ body.fuel-keyboard-open .fuel-split-hint {
     overflow: hidden !important;
     align-items: center !important;
     justify-content: center !important;
-    padding: max(10px, var(--npf-barre-haut)) 10px max(10px, env(safe-area-inset-bottom)) !important;
+    padding: max(10px, var(--npf-barre-haut)) 10px max(10px, var(--npf-zone-bas)) !important;
     box-sizing: border-box !important;
 }
 
 #offline-map-modal .main-container {
     width: min(640px, calc(100vw - 20px)) !important;
-    height: calc(100dvh - max(20px, var(--npf-barre-haut)) - max(20px, env(safe-area-inset-bottom))) !important;
-    max-height: calc(100dvh - max(20px, var(--npf-barre-haut)) - max(20px, env(safe-area-inset-bottom))) !important;
+    height: calc(100dvh - max(20px, var(--npf-barre-haut)) - max(20px, var(--npf-zone-bas))) !important;
+    max-height: calc(100dvh - max(20px, var(--npf-barre-haut)) - max(20px, var(--npf-zone-bas))) !important;
     min-height: 0 !important;
     display: flex !important;
     flex-direction: column !important;
@@ -2321,7 +2322,7 @@ body.fuel-keyboard-open .fuel-split-hint {
     #nearest-commune-display {
         left: 54px !important;
         right: 10px !important;
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 42px) !important;
+        bottom: calc(var(--npf-zone-bas) + 42px) !important;
         max-width: none !important;
         width: auto !important;
         min-height: 0 !important;
@@ -3651,13 +3652,13 @@ body {
     width: 100vw;
     height: 100vh;
     height: 100dvh;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-bottom: var(--npf-zone-bas);
     box-sizing: border-box;
 }
 
 /* Le contrôle Leaflet bas-gauche reste au-dessus de la zone du geste iPad. */
 .leaflet-bottom.leaflet-left {
-    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    bottom: max(10px, var(--npf-zone-bas));
 }
 
 /* v11.87 — iPad/PWA : la carte déborde derrière la zone du geste bas.
@@ -3683,11 +3684,11 @@ body {
     top: 0 !important;
     left: 0 !important;
     right: 0 !important;
-    bottom: calc(-1 * env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(-1 * var(--npf-zone-bas)) !important;
     width: 100vw !important;
     height: auto !important;
-    min-height: calc(100vh + env(safe-area-inset-bottom, 0px)) !important;
-    min-height: calc(100dvh + env(safe-area-inset-bottom, 0px)) !important;
+    min-height: calc(100vh + var(--npf-zone-bas)) !important;
+    min-height: calc(100dvh + var(--npf-zone-bas)) !important;
     padding-bottom: 0 !important;
     margin-bottom: 0 !important;
     box-sizing: border-box !important;
@@ -3700,7 +3701,7 @@ body {
 
 /* Garder les contrôles utilisables au-dessus de l'indicateur de geste iPad. */
 .leaflet-bottom.leaflet-left {
-    bottom: max(12px, calc(env(safe-area-inset-bottom, 0px) + 6px)) !important;
+    bottom: max(12px, calc(var(--npf-zone-bas) + 6px)) !important;
 }
 
 /* v11.88 — chat iPad : éviter les suggestions de connexion sur le champ message */
@@ -5743,7 +5744,7 @@ body {
 .rlt-mass-modal:focus-within {
     align-items: flex-start !important;
     padding-top: max(12px, calc(var(--npf-barre-haut) + 12px)) !important;
-    padding-bottom: max(42vh, calc(env(safe-area-inset-bottom, 0px) + 180px)) !important;
+    padding-bottom: max(42vh, calc(var(--npf-zone-bas) + 180px)) !important;
 }
 
 .rlt-mass-modal:focus-within .rlt-mass-modal-content {
@@ -6543,7 +6544,7 @@ body {
     #nearest-commune-display {
         left: auto !important;
         right: calc(env(safe-area-inset-right, 0px) + 18px) !important;
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 18px) !important;
+        bottom: calc(var(--npf-zone-bas) + 18px) !important;
         max-width: min(540px, calc(100vw - 230px)) !important;
     }
 }
@@ -6589,7 +6590,7 @@ body {
     z-index: 1600 !important;
     left: auto !important;
     right: calc(env(safe-area-inset-right, 0px) + 130px) !important;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 18px) !important;
+    bottom: calc(var(--npf-zone-bas) + 18px) !important;
     width: auto !important;
     max-width: min(560px, calc(100vw - 260px)) !important;
     min-width: 260px !important;
@@ -6636,7 +6637,7 @@ body {
     #nearest-commune-display {
         left: 76px !important;
         right: 88px !important;
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 12px) !important;
+        bottom: calc(var(--npf-zone-bas) + 12px) !important;
         max-width: none !important;
         min-width: 0 !important;
         padding: 8px 12px !important;
@@ -6701,7 +6702,7 @@ body {
     left: auto !important;
     top: auto !important;
     right: calc(env(safe-area-inset-right, 0px) + 16px) !important;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 16px) !important;
+    bottom: calc(var(--npf-zone-bas) + 16px) !important;
     width: auto !important;
     min-width: 250px !important;
     max-width: min(560px, calc(100vw - 34px)) !important;
@@ -6766,7 +6767,7 @@ body:not(.app-ready) #nearest-commune-display {
     #nearest-commune-display {
         left: 10px !important;
         right: 10px !important;
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 10px) !important;
+        bottom: calc(var(--npf-zone-bas) + 10px) !important;
         min-width: 0 !important;
         max-width: none !important;
         min-height: 38px !important;
@@ -6787,7 +6788,7 @@ body:not(.app-ready) #nearest-commune-display {
 #nearest-commune-display {
     left: 14px !important;
     right: auto !important;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 14px) !important;
+    bottom: calc(var(--npf-zone-bas) + 14px) !important;
     min-width: 360px !important;
     max-width: min(560px, calc(100vw - 150px)) !important;
     min-height: 54px !important;
@@ -6804,7 +6805,7 @@ body:not(.app-ready) #nearest-commune-display {
     left: 14px !important;
     right: auto !important;
     top: auto !important;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 82px) !important;
+    bottom: calc(var(--npf-zone-bas) + 82px) !important;
     max-width: min(520px, calc(100vw - 28px)) !important;
     padding: 10px 14px !important;
     border-radius: 16px !important;
@@ -6849,7 +6850,7 @@ body:not(.app-ready) #nearest-commune-display {
     #nearest-commune-display {
         left: 10px !important;
         right: auto !important;
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 10px) !important;
+        bottom: calc(var(--npf-zone-bas) + 10px) !important;
         min-width: 0 !important;
         max-width: calc(100vw - 108px) !important;
         min-height: 42px !important;
@@ -6864,7 +6865,7 @@ body:not(.app-ready) #nearest-commune-display {
 
     .traffic-status-display {
         left: 10px !important;
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 66px) !important;
+        bottom: calc(var(--npf-zone-bas) + 66px) !important;
         max-width: calc(100vw - 20px) !important;
         padding: 8px 10px !important;
         font-size: 12px !important;
@@ -6878,7 +6879,7 @@ body:not(.app-ready) #nearest-commune-display {
 #nearest-commune-display {
     left: auto !important;
     right: calc(env(safe-area-inset-right, 0px) + 116px) !important;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 14px) !important;
+    bottom: calc(var(--npf-zone-bas) + 14px) !important;
     min-width: 360px !important;
     max-width: min(560px, calc(100vw - 140px)) !important;
     min-height: 54px !important;
@@ -7056,7 +7057,7 @@ body:not(.app-ready) #nearest-commune-display {
     #nearest-commune-display {
         left: auto !important;
         right: calc(env(safe-area-inset-right, 0px) + 96px) !important;
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 10px) !important;
+        bottom: calc(var(--npf-zone-bas) + 10px) !important;
         min-width: 0 !important;
         max-width: calc(100vw - 116px) !important;
         min-height: 42px !important;
@@ -7477,7 +7478,7 @@ body:not(.app-ready) #nearest-commune-display {
     display: flex;
     align-items: stretch;
     justify-content: center;
-    padding: calc(var(--npf-barre-haut) + 12px) 12px calc(env(safe-area-inset-bottom, 0px) + 12px);
+    padding: calc(var(--npf-barre-haut) + 12px) 12px calc(var(--npf-zone-bas) + 12px);
     box-sizing: border-box;
 }
 
@@ -7533,7 +7534,7 @@ body:not(.app-ready) #nearest-commune-display {
 
 @media (max-width: 760px) {
     #bloc-fuel-export-overlay {
-        padding: calc(var(--npf-barre-haut) + 6px) 6px calc(env(safe-area-inset-bottom, 0px) + 6px);
+        padding: calc(var(--npf-barre-haut) + 6px) 6px calc(var(--npf-zone-bas) + 6px);
     }
 
     .bloc-fuel-export-toolbar {
@@ -10026,7 +10027,7 @@ body.gaar-point-search-open .gaar-editing-banner {
     z-index: 2147483500;
     align-items: center;
     justify-content: center;
-    padding: max(18px, var(--npf-barre-haut)) 18px max(18px, env(safe-area-inset-bottom));
+    padding: max(18px, var(--npf-barre-haut)) 18px max(18px, var(--npf-zone-bas));
     box-sizing: border-box;
     background: rgba(6, 24, 43, .58);
     backdrop-filter: blur(5px);
@@ -11748,7 +11749,7 @@ body.gaar-point-search-open .gaar-editing-banner {
 #named-places-offline-status {
     position: fixed;
     left: max(12px, env(safe-area-inset-left));
-    bottom: max(12px, env(safe-area-inset-bottom));
+    bottom: max(12px, var(--npf-zone-bas));
     z-index: 12000;
     max-width: min(520px, calc(100vw - 24px));
     padding: 9px 12px;
@@ -12304,7 +12305,7 @@ body.gaar-point-search-open .gaar-editing-banner {
 }
 .quick-offline-map-modal {
     position: fixed; inset: 0; z-index: 2147483550; align-items: center; justify-content: center;
-    padding: max(18px, var(--npf-barre-haut)) 18px max(18px, env(safe-area-inset-bottom)); box-sizing: border-box;
+    padding: max(18px, var(--npf-barre-haut)) 18px max(18px, var(--npf-zone-bas)); box-sizing: border-box;
     background: rgba(6,24,43,.58); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px);
 }
 .quick-offline-map-modal-content {
@@ -12477,7 +12478,7 @@ body.gaar-point-search-open .gaar-editing-banner {
     z-index: 2147483600;
     align-items: center;
     justify-content: center;
-    padding: max(18px, var(--npf-barre-haut)) 18px max(18px, env(safe-area-inset-bottom));
+    padding: max(18px, var(--npf-barre-haut)) 18px max(18px, var(--npf-zone-bas));
     box-sizing: border-box;
     background: rgba(6,24,43,.62);
     backdrop-filter: blur(5px);
@@ -12608,7 +12609,7 @@ body.gaar-point-search-open .gaar-editing-banner {
     z-index: 2147483610;
     align-items: center;
     justify-content: center;
-    padding: max(18px, var(--npf-barre-haut)) 18px max(18px, env(safe-area-inset-bottom));
+    padding: max(18px, var(--npf-barre-haut)) 18px max(18px, var(--npf-zone-bas));
     box-sizing: border-box;
     background: rgba(6,24,43,.62);
     backdrop-filter: blur(5px);
@@ -13906,7 +13907,7 @@ body.gaar-point-search-open .gaar-editing-banner {
     z-index: 2147483560;
     align-items: center;
     justify-content: center;
-    padding: max(18px, var(--npf-barre-haut)) 18px max(18px, env(safe-area-inset-bottom));
+    padding: max(18px, var(--npf-barre-haut)) 18px max(18px, var(--npf-zone-bas));
     box-sizing: border-box;
     background: rgba(6,24,43,.58);
     backdrop-filter: blur(5px);
@@ -14331,7 +14332,7 @@ body.gaar-point-search-open .gaar-editing-banner {
     padding:
         calc(16px + var(--npf-barre-haut))
         calc(16px + env(safe-area-inset-right))
-        calc(16px + env(safe-area-inset-bottom))
+        calc(16px + var(--npf-zone-bas))
         calc(16px + env(safe-area-inset-left));
     box-sizing: border-box;
     background: rgba(0, 0, 0, 0.48);
@@ -14721,7 +14722,7 @@ body.gaar-point-search-open .gaar-editing-banner {
     padding:
         max(16px, var(--npf-barre-haut))
         max(14px, env(safe-area-inset-right))
-        max(16px, env(safe-area-inset-bottom))
+        max(16px, var(--npf-zone-bas))
         max(14px, env(safe-area-inset-left));
     background: rgba(8, 20, 36, .58);
     backdrop-filter: blur(4px);
@@ -15616,7 +15617,7 @@ body.gaar-point-search-open .gaar-editing-banner {
     position: fixed;
     left: max(58px, calc(env(safe-area-inset-left) + 58px));
     right: max(8px, env(safe-area-inset-right));
-    bottom: max(8px, env(safe-area-inset-bottom));
+    bottom: max(8px, var(--npf-zone-bas));
     height: min(35dvh, 360px);
     max-height: calc(100dvh - 16px);
     /*
@@ -15752,14 +15753,14 @@ body.gaar-point-search-open .gaar-editing-banner {
     border-right: 0;
     border-bottom: 0;
     border-radius: 12px 12px 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--npf-zone-bas);
 }
 
 /* Poignée située dans la page, juste au-dessus de la zone réservée à iPadOS. */
 .sia-profile-swipe-handle {
     position: fixed;
     left: 50%;
-    bottom: max(5px, calc(env(safe-area-inset-bottom) + 4px));
+    bottom: max(5px, calc(var(--npf-zone-bas) + 4px));
     transform: translateX(-50%);
     z-index: 1495;
     width: 118px;
@@ -16982,7 +16983,7 @@ body.pelic-notams-modal-open {
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
-    padding: max(12px, var(--npf-barre-haut)) 12px max(12px, env(safe-area-inset-bottom));
+    padding: max(12px, var(--npf-barre-haut)) 12px max(12px, var(--npf-zone-bas));
     background: rgba(6,24,43,.68);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
@@ -17272,7 +17273,7 @@ body.pelic-notams-modal-open {
     }
     .pelic-notams-modal-card {
         width: 100%;
-        max-height: calc(100dvh - max(14px, var(--npf-barre-haut)) - max(14px, env(safe-area-inset-bottom)));
+        max-height: calc(100dvh - max(14px, var(--npf-barre-haut)) - max(14px, var(--npf-zone-bas)));
     }
     .pelic-notams-modal-prefilters {
         align-items: stretch;
@@ -17722,7 +17723,7 @@ body.npf-waypoint-search-open {
     left: var(--npf-diag-left, calc(env(safe-area-inset-left, 0px) + 265px)) !important;
     right: auto !important;
     top: auto !important;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 0px) !important;
+    bottom: calc(var(--npf-zone-bas) + 0px) !important;
     transform: none !important;
     z-index: 1800 !important;
     width: 64px !important;
@@ -18110,7 +18111,7 @@ body.npf-calculator-modal-open {
     left: calc(var(--npf-diag-left, calc(env(safe-area-inset-left, 0px) + 265px)) + 74px) !important;
     right: auto !important;
     top: auto !important;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 0px) !important;
+    bottom: calc(var(--npf-zone-bas) + 0px) !important;
     transform: none !important;
     z-index: 1800 !important;
     width: 64px !important;
@@ -18883,14 +18884,19 @@ html #map {
     height: calc(var(--npf-app-vh) - max(var(--npf-barre-haut), var(--npf-page-sous-barre, 0px))) !important;
     min-height: calc(var(--npf-app-vh) - max(var(--npf-barre-haut), var(--npf-page-sous-barre, 0px))) !important;
 }
-/* v18.29 — page posée par WebKit sous la barre d'état (index.html) : plus aucune marge pour elle, ni pour la zone du bas. La bande reste, invisible (couleur
+/* v18.29 — page posée par WebKit sous la barre d'état (index.html) : plus aucune marge pour elle. La bande reste, invisible (couleur
    limitée au texte, et il n'y en a pas, comme dans Weight & Balance) : WebKit y lit la couleur de la zone de l'heure. Ne jamais la cacher ni la retirer ;
    plus de 10 px de haut, sinon WebKit l'ignore. Bandeaux à 6 px du haut de la page : même place à l'écran qu'en v18.28. */
+/* v18.30 — en BAS, rien n'est pris par iPadOS : la page va jusqu'au bord de l'écran, mais la zone du bas n'est plus annoncée (0). La v18.29 la
+   croyait retirée de la page : échelle, DIAG, enregistrement et « Survolée » étaient descendus de 20 px, coupés par le bord. Les 20 px de la
+   v18.28 sont remis ici pour tout ce qui est en bas. --npf-depasse-bas (index.html) : partie de la page qui sortirait de l'écran, sinon 0. */
 html:root.npf-app-installee.npf-sous-barre {
     --npf-barre-haut: 0px;
     --npf-page-sous-barre: 32px;
-    --npf-barre-bas: 0px;
     --safe-area-top: 6px;
+}
+html:root.npf-app-installee.npf-bas-remonte {
+    --npf-zone-bas: calc(20px + var(--npf-depasse-bas, 0px));
 }
 .npf-sous-barre #npf-fond-barre-haut {
     height: 12px;
@@ -18996,16 +19002,16 @@ html:root.npf-app-installee.npf-sous-barre {
 
 /* ==========================================================================
    v17.93 — BAS DE L'ÉCRAN EN APP INSTALLÉE (R54) : échelle, DIAG et Enregistrement étaient placés exactement sur la
-   zone sûre du bas annoncée par le système (env(safe-area-inset-bottom) + 0 px, src/080 et plus haut), inchangés de la
+   zone sûre du bas annoncée par le système (var(--npf-zone-bas) + 0 px, src/080 et plus haut), inchangés de la
    v17.89 à la v17.92. En app installée, l'iPad n'annonce pas sa zone (0 px), comme pour la barre du haut (v17.90) : ils
    touchaient le bas de l'écran. App installée : au moins 20 px (leur place quand la zone était annoncée). Safari :
    inchangé. Seuls ces trois éléments bougent.
    ========================================================================== */
-:root { --npf-barre-bas: env(safe-area-inset-bottom, 0px); }
+:root { --npf-barre-bas: var(--npf-zone-bas); }
 @media (display-mode: standalone) {
-    :root { --npf-barre-bas: max(env(safe-area-inset-bottom, 0px), 20px); }
+    :root { --npf-barre-bas: max(var(--npf-zone-bas), 20px); }
 }
-:root.npf-app-installee { --npf-barre-bas: max(env(safe-area-inset-bottom, 0px), 20px); }
+:root.npf-app-installee { --npf-barre-bas: max(var(--npf-zone-bas), 20px); }
 #npf-nautical-scale-fixed.npf-nautical-scale { bottom: var(--npf-barre-bas) !important; }
 #npf-startup-diag-button.npf-startup-diag-button { bottom: var(--npf-barre-bas) !important; }
 #yul-trace-button.npf-trace-record-button { bottom: var(--npf-barre-bas) !important; }
@@ -19459,7 +19465,7 @@ body.npf-meteo-modal-open {
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
-    padding: max(12px, var(--npf-barre-haut)) 12px max(12px, env(safe-area-inset-bottom));
+    padding: max(12px, var(--npf-barre-haut)) 12px max(12px, var(--npf-zone-bas));
     background: rgba(6, 24, 43, .68);
 }
 .npf-meteo-modal[hidden] {
@@ -19641,7 +19647,7 @@ body.npf-meteo-modal-open {
 .npf-radar-legende {
     position: fixed;
     left: 50%;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 80px);
+    bottom: calc(var(--npf-zone-bas) + 80px);
     transform: translateX(-50%);
     z-index: 1000;
     width: min(92vw, 380px);
@@ -19773,7 +19779,7 @@ body.npf-meteo-modal-open {
 .npf-foudre-legende {
     position: fixed;
     left: 50%;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 80px);
+    bottom: calc(var(--npf-zone-bas) + 80px);
     transform: translateX(-50%);
     z-index: 1000;
     width: min(92vw, 380px);
@@ -19946,7 +19952,7 @@ body.npf-meteo-modal-open {
 .npf-vent-legende {
     position: fixed;
     left: 50%;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 80px);
+    bottom: calc(var(--npf-zone-bas) + 80px);
     transform: translateX(-50%);
     z-index: 1000;
     width: min(92vw, 380px);
@@ -20031,7 +20037,7 @@ body.npf-meteo-modal-open {
 .npf-meteo-barre {
     position: fixed;
     left: 50%;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 80px);
+    bottom: calc(var(--npf-zone-bas) + 80px);
     z-index: 1000;
     display: flex;
     justify-content: center;

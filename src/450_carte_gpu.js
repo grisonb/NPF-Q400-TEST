@@ -14,6 +14,7 @@
    pour rien (terrains, noms, pistes, trafic, météo…) est retiré d'elle pendant ce temps et y revient au retour.
    v18.27 — étape 3 : règle à deux doigts (celle de src/080, affichée au-dessus de la carte GPU), circuits GAAR, point d'une
    adresse trouvée, aperçu pendant « Déplacer » : relus comme le reste.
+   v18.30 — étapes 4 à 6 : trafic, météo, RTBA, communes, départements, clignotement HT et toutes les cartes (src/451).
    ========================================================================== */
 
 const NPF_CARTE_GPU_CLE = 'npfCarteGpuEssaiV1';                 // '1' = carte GPU demandée
@@ -63,10 +64,6 @@ function noterNpfCarteGpu(texte) {
     npfCarteGpu.messages.push(new Date().toLocaleTimeString('fr-FR') + ' ' + texte);
     while (npfCarteGpu.messages.length > 30) npfCarteGpu.messages.shift();
 }
-function isNpfCarteGpuPossible() {
-    try { return !!offlineTilesMode && Array.isArray(activeOfflinePacks) && activeOfflinePacks.length > 0 && isNpfOfflinePackSelection(); } catch (_) { return false; }
-}
-
 /* ---------- Messages, bandeau (créés seulement au premier usage) ---------- */
 function installerNpfCarteGpuStyle() {
     if (document.getElementById('npf-carte-gpu-style')) return;
@@ -75,10 +72,12 @@ function installerNpfCarteGpuStyle() {
     style.textContent = `
         #npf-carte-gpu { position: fixed; top: 0; left: 0; z-index: 0; overflow: hidden; background: #eef2f5; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
         html.npf-carte-gpu-active #map, html.npf-carte-gpu-active #map.leaflet-container { background: transparent !important; pointer-events: none !important; }
-        html.npf-carte-gpu-active #map .leaflet-map-pane > :not(.leaflet-popup-pane):not(.leaflet-npfWaypointMove-pane):not(.leaflet-npfTwoFingerRuler-pane), html.npf-carte-gpu-active #map .leaflet-map-pane > :not(.leaflet-popup-pane):not(.leaflet-npfWaypointMove-pane):not(.leaflet-npfTwoFingerRuler-pane) * { visibility: hidden !important; pointer-events: none !important; }
+        html.npf-carte-gpu-active #map .leaflet-map-pane > :not(.leaflet-popup-pane):not(.leaflet-npfWaypointMove-pane):not(.leaflet-npfTwoFingerRuler-pane):not(.leaflet-traffic-pane):not(.leaflet-npfGlobalLink-pane):not(.leaflet-npfGlobalLinkConnector-pane), html.npf-carte-gpu-active #map .leaflet-map-pane > :not(.leaflet-popup-pane):not(.leaflet-npfWaypointMove-pane):not(.leaflet-npfTwoFingerRuler-pane):not(.leaflet-traffic-pane):not(.leaflet-npfGlobalLink-pane):not(.leaflet-npfGlobalLinkConnector-pane) * { visibility: hidden !important; pointer-events: none !important; }
         html.npf-carte-gpu-active #map .leaflet-npfWaypointMove-pane { pointer-events: none !important; }
+        html.npf-carte-gpu-active #map .leaflet-traffic-pane *, html.npf-carte-gpu-active #map .leaflet-npfGlobalLink-pane *, html.npf-carte-gpu-active #map .leaflet-npfGlobalLinkConnector-pane * { pointer-events: none !important; }
+        html.npf-carte-gpu-active #map#map#map .leaflet-marker-pane > .chat-location-marker, html.npf-carte-gpu-active #map#map#map .leaflet-marker-pane > .chat-location-marker * { visibility: visible !important; }
         html.npf-carte-gpu-active #map .leaflet-popup-pane > .leaflet-popup, html.npf-carte-gpu-active #map .leaflet-npfWaypointMove-pane > * { pointer-events: auto; }
-        #npf-carte-gpu-bandeau { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 136px); transform: translateX(-50%); z-index: 990; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 270px); padding: 6px 6px 6px 12px; border-radius: 12px; border: 2px solid #b45309; background: rgba(255, 247, 224, 0.95); color: #111827; font: 700 14px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; box-shadow: 0 2px 8px rgba(0,0,0,.25); pointer-events: none; }
+        #npf-carte-gpu-bandeau { position: fixed; left: 50%; bottom: calc(var(--npf-zone-bas) + 136px); transform: translateX(-50%); z-index: 990; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 270px); padding: 6px 6px 6px 12px; border-radius: 12px; border: 2px solid #b45309; background: rgba(255, 247, 224, 0.95); color: #111827; font: 700 14px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; box-shadow: 0 2px 8px rgba(0,0,0,.25); pointer-events: none; }
         .npf-carte-gpu-bouton { flex: 0 0 auto; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 9px; background: #0b5ed7; color: #fff; font: 800 15px/1.1 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; pointer-events: auto; touch-action: manipulation; cursor: pointer; }
         .npf-carte-gpu-bouton.secondaire { background: #e5e7eb; color: #111827; }
         #npf-carte-gpu-message { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 18%); transform: translateX(-50%); z-index: 2147483000; width: max-content; max-width: min(520px, calc(100vw - 40px)); padding: 14px 16px; border-radius: 14px; border: 2px solid #b45309; background: #fff; color: #111827; font: 700 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
@@ -120,29 +119,8 @@ function afficherNpfCarteGpuMessage(texte, { dureeMs = 9000, boutons = null } = 
     if (dureeMs > 0) npfCarteGpu.minuterieMessage = setTimeout(fermerNpfCarteGpuMessage, dureeMs);
 }
 const npfCarteGpuBoutonRetour = () => ({ texte: 'Carte actuelle', action: () => quitterNpfCarteGpu() });
-function annoncerNpfCarteGpuAbsent(nom, { dureeMs = 0, boutonsPlus = [] } = {}) {
-    afficherNpfCarteGpuMessage(`${nom} : pas encore sur la carte GPU. Reviens à la carte actuelle pour l’utiliser.`, {
-        dureeMs, boutons: [npfCarteGpuBoutonRetour(), ...boutonsPlus, { texte: 'Rester ici', secondaire: true }]
-    });
-}
 
-/* ---------- Bandeau « Pas encore sur la carte GPU » : calques réellement allumés ---------- */
-function listerNpfCarteGpuManquants() {
-    const liste = [];
-    const si = (test, nom) => { try { if (test()) liste.push(nom); } catch (_) {} };
-    si(() => npfRtba.visible && npfRtba.layers.size > 0, 'RTBA');
-    si(() => showTrafficLayer, 'SafeSky');
-    si(() => npfGlobalLinkEnabled, 'Moyens Nationaux');
-    si(() => !!map.getPane('markerPane').querySelector('.chat-location-marker'), 'équipe');
-    si(() => npfRadar.visible, 'radar');
-    si(() => npfFoudre.visible, 'foudre');
-    si(() => npfVent.visible, 'vent');
-    si(() => npfNuages.visible, 'nuages');
-    si(() => areDepartmentsVisible, 'départements');
-    si(() => areCommunesVisible, 'communes');
-    si(() => showHighVoltageLinesLayer && npfHtBlinkSettings.enabled, 'clignotement HT');
-    return liste;
-}
+/* ---------- Bandeau ---------- */
 function majNpfCarteGpuBandeau() {
     let bandeau = document.getElementById('npf-carte-gpu-bandeau');
     if (npfCarteGpu.etat !== 'active') { bandeau?.remove(); return; }
@@ -163,41 +141,9 @@ function majNpfCarteGpuBandeau() {
         bandeau.append(texte, bouton);
         document.body.appendChild(bandeau);
     }
-    const manquants = listerNpfCarteGpuManquants();
-    const texte = manquants.length ? 'Pas encore sur la carte GPU : ' + manquants.join(', ') : 'Carte GPU (essai)';
+    const texte = 'Carte GPU (essai)';
     if (bandeau.firstChild.textContent !== texte) bandeau.firstChild.textContent = texte;
 }
-
-/* ---------- Boutons des fonctions pas encore portées : message clair au lieu d'un calque invisible ---------- */
-const NPF_CARTE_GPU_BOUTONS = [
-    ['#departments-layer-button', 'Départements', () => areDepartmentsVisible],
-    ['#communes-layer-button', 'Communes', () => areCommunesVisible],
-    ['#traffic-layer-button', 'SafeSky', () => showTrafficLayer],
-    ['#global-link-layer-button', 'Moyens Nationaux', () => npfGlobalLinkEnabled],
-    ['#sia-filter-rtba', 'RTBA', () => npfRtba.visible],
-    ['#sia-filter-radar', 'Radar de pluie', () => npfRadar.visible],
-    ['#sia-filter-foudre', 'Foudre', () => npfFoudre.visible],
-    ['#sia-filter-vent', 'Vent', () => npfVent.visible],
-    ['#sia-filter-nuages', 'Nuages', () => npfNuages.visible]
-];
-/* Un calque déjà allumé peut être éteint normalement ; seul l'allumage est arrêté ici. */
-function intercepterNpfCarteGpuBouton(event) {
-    if (npfCarteGpu.etat !== 'active' || !event.target?.closest) return;
-    for (const [selecteur, nom, allume] of NPF_CARTE_GPU_BOUTONS) {
-        if (!event.target.closest(selecteur)) continue;
-        let on = false;
-        try { on = !!allume(); } catch (_) {}
-        if (on) return;
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-        if (event.type === 'click') {
-            event.preventDefault();
-            annoncerNpfCarteGpuAbsent(nom);
-        }
-        return;
-    }
-}
-const NPF_CARTE_GPU_EVENEMENTS_BOUTON = ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'mouseup', 'contextmenu', 'click'];
 
 /* ---------- Gestes du pilote : mêmes états que ceux posés par la carte actuelle (src/260) ---------- */
 function gesteNpfCarteGpuDebut() {
@@ -318,6 +264,7 @@ function suivreNpfCarteGpuVue() {
     /* La carte actuelle vient de bouger d'elle-même (cadrage, suivi) : la vue du dernier geste n'a plus à lui être rendue. */
     clearTimeout(S.minuterieVue);
     S.vueEnAttente = null;
+    rendreNpfCarteGpuHtml();
     try {
         const c = map.getCenter(), vue = c.lat + '|' + c.lng + '|' + map.getZoom();
         if (vue === S.vueDonnee) return;        // « move » puis « moveend » d'un même recentrage : une seule fois
@@ -345,6 +292,7 @@ function poserNpfCarteGpuVue() {
     S.vueEnAttente = null;
     npfCarteGpuVueRecue = true;
     try { map.setView([v.lat, v.lng], v.zoom, { animate: false }); } finally { npfCarteGpuVueRecue = false; }
+    rendreNpfCarteGpuHtml();
     placerNpfCarteGpuFenetre();
 }
 /* Toute couche de fond posée pendant le mode GPU (reprise, changement de carte) est mise de côté : aucune dalle en double. */
@@ -360,6 +308,7 @@ function ecarterNpfCarteGpuFond(couche) {
     } else if (baseTileLayer === couche) {
         npfCarteGpu.fond = couche;
         baseTileLayer = null;
+        if (npfCarteGpu.etat === 'active') npfCarteGpu.module.changerFond().catch(erreurNpfCarteGpu);      // v18.30 : autre carte choisie
     }
     try { map.removeLayer(couche); } catch (_) {}
 }
@@ -468,7 +417,7 @@ function lireNpfCarteGpuEau() {
 function lireNpfCarteGpuFormes() {
     const couches = gaarLayer ? gaarLayer.getLayers() : [];
     if (npfAdressePoint && npfAdressePoint._map) couches.push(npfAdressePoint);
-    return couches.filter(c => c instanceof L.Path && c.options.pane !== 'gaarEditTouchPane').map((c, k) => {
+    return couches.filter(c => c instanceof L.Path && !/^gaar\w+TouchPane$/.test(c.options.pane)).map((c, k) => {
         const o = c.options, p = { k, c: o.color, w: o.weight, o: o.opacity };
         if (c instanceof L.CircleMarker) { const q = c.getLatLng(); return { type: 'Feature', properties: { ...p, r: o.radius, fc: o.fillColor, fo: o.fillOpacity }, geometry: { type: 'Point', coordinates: [q.lng, q.lat] } }; }
         const ferme = c instanceof L.Polygon, points = (ferme ? c.getLatLngs()[0] : c.getLatLngs()).map(q => [q.lng, q.lat]);
@@ -547,7 +496,7 @@ function prevoirNpfCarteGpuFeu(event) {
             npfCarteGpu.poignee = event.type === 'layeradd' ? c : null;
             map.getPane('npfWaypointMovePane').style.transform = '';
         }
-        if (npfCarteGpu.isoles.includes(c) || c === userMarker || c.options.pane === TWO_FINGER_RULER_PANE_NAME) return;
+        if (npfCarteGpu.isoles.includes(c) || c === userMarker || c.options.pane === TWO_FINGER_RULER_PANE_NAME || trierNpfCarteGpuCouche(c)) return;
         if (!userToTargetLayer.hasLayer(c)) npfCarteGpuRougeSeul = false;
     } else npfCarteGpuRougeSeul = false;
     if (npfCarteGpuFeuPrevu) return;
@@ -640,33 +589,17 @@ function pauserNpfCarteGpuCouches() {
     const S = npfCarteGpu, tenter = f => { try { f(); } catch (e) { console.warn('Pause de la carte actuelle :', e); } };
     const retirer = (couche, remettre = () => true) => { if (!couche || !map.hasLayer(couche)) return; map.removeLayer(couche); S.pause.push([couche, remettre]); };
     S.pause = [];
-    tenter(() => { trafficRefreshGeneration += 1; stopTrafficSmoothAnimation(); retirer(trafficLayer, () => showTrafficLayer); });
-    tenter(() => renderGlobalLinkPositions(npfGlobalLinkLastPositions));
-    [[permanentAirportLayer], [airportOperationalLabelLayer], [npfRunwayMapLayer],
-        [departmentsLayerGroup, () => areDepartmentsVisible], [departmentsLabelsLayer, () => areDepartmentsVisible],
-        [communesLayerGroup, () => areCommunesVisible], [communesLabelsLayer, () => areCommunesVisible]].forEach(([c, r]) => tenter(() => retirer(c, r)));
-    tenter(() => npfRtbaClearLayers());
-    tenter(() => { if (npfFoudre.visible) npfFoudreRemoveAll(); });
-    tenter(() => { if (npfRadar.visible) npfRadarApply(); });
-    tenter(() => { if (npfVent.visible) npfVentDessiner(); });
-    tenter(() => { if (npfNuages.visible) npfNuagesDessiner(); });
+    [permanentAirportLayer, airportOperationalLabelLayer, npfRunwayMapLayer].forEach(c => tenter(() => retirer(c)));
+    allumerNpfCarteGpuCalques(tenter);
 }
 function reprendreNpfCarteGpuCouches() {
     const S = npfCarteGpu, tenter = f => { try { f(); } catch (e) { console.warn('Reprise de la carte actuelle :', e); } };
+    eteindreNpfCarteGpuCalques(tenter);
     S.isoles.splice(0).forEach(c => tenter(() => { if (siaLayerGroup && siaLayerGroup.hasLayer(c)) siaLayerGroup.removeLayer(c); else if (c._map) map.removeLayer(c); }));
     S.pause.splice(0).forEach(([couche, remettre]) => tenter(() => { if (remettre() && !map.hasLayer(couche)) couche.addTo(map); }));
     tenter(applyNpfAirportMarkerViewWindow);
     tenter(() => scheduleAirportOperationalLabelsRefresh(0));
     tenter(() => drawNpfRunwayMapLayer(false));
-    tenter(() => { if (areDepartmentsVisible) updateDepartmentsLayerAppearance(); });
-    tenter(() => { if (areCommunesVisible) scheduleCommunesLayerAppearanceRefresh(0); });
-    tenter(() => npfRtbaRender());
-    tenter(() => { if (npfRadar.visible) npfRadarApply(); });
-    tenter(() => { if (npfFoudre.visible) npfFoudreApply(); });
-    tenter(() => { if (npfVent.visible) npfVentDessiner(); });
-    tenter(() => { if (npfNuages.visible) npfNuagesDessiner(); });
-    tenter(() => { if (npfGlobalLinkEnabled) renderGlobalLinkPositions(npfGlobalLinkLastPositions); });
-    tenter(() => { if (showTrafficLayer) { redrawTrafficLayerFromSnapshot(); refreshTrafficLayer({ force: true, reason: 'retour-carte-actuelle' }).catch(() => {}); } });
 }
 
 /* ---------- v18.25 — Mémoire : dessins (canvas) vides de la carte actuelle ----------
@@ -775,13 +708,14 @@ function preparerNpfCarteGpuBanc() {
 function appendNpfCarteGpuDiagLines(lines) {
     const S = npfCarteGpu;
     lines.push('');
-    lines.push('################ CARTE GPU (v18.29) ################');
+    lines.push('################ CARTE GPU (v18.30) ################');
     lines.push('Mode de carte : ' + (npfCarteGpuActive ? 'carte GPU (essai)' : 'carte actuelle') + ' | réglage « Carte GPU (essai) » : ' + (isNpfCarteGpuDemandee() ? 'activé' : 'désactivé') + ' | ouvertures : ' + S.ouvertures);
     if (!S.ouvertures) { lines.push('Carte GPU jamais ouverte depuis le lancement : aucun code GPU chargé.'); return; }
     try { lines.push('Mémoire estimée : ' + (S.module && npfCarteGpuActive ? S.module.memoire().texte : 'carte GPU fermée')); } catch (_) {}
     lines.push('Contexte graphique : ' + S.pertes + ' perte(s), ' + S.reprises + ' reprise(s)');
     lines.push('Retours automatiques : ' + S.retours.length + (S.retours.length ? ' | ' + S.retours.map(r => new Date(r.a).toLocaleTimeString('fr-FR') + ' ' + r.raison).join(' ; ') : ''));
-    if (npfCarteGpuActive) lines.push('Pas encore sur la carte GPU : ' + (listerNpfCarteGpuManquants().join(', ') || 'rien'));
+    if (npfCarteGpuActive) lines.push('Fond : ' + fondNpfCarteGpu().nom + ' | calques : ' + (texteNpfCarteGpuCalques() || 'aucun'));
+    try { appendNpfCarteGpuTraficLines(lines); } catch (_) {}
     try {
         const m = S.module;
         if (m) {
@@ -823,12 +757,14 @@ function ticNpfCarteGpu() {
     const S = npfCarteGpu;
     if (S.etat !== 'active' || !S.module) return;
     try {
-        if (!isNpfCarteGpuPossible()) {
-            quitterNpfCarteGpu({ raison: 'autre carte choisie', message: 'Carte GPU fermée : elle ne marche qu’avec la carte NPF-Q400.' });
-            return;
-        }
         /* v18.25 — doigt posé : seule la surveillance continue, le reste attend la fin du geste. */
         const geste = S.rapide && isNpfMapFingerDown();
+        /* v18.30 — geste fini sans vue rendue : la carte actuelle est recalée, trafic et météo reprennent. */
+        if (npfCarteGpuCalques.html.liste && !S.rapide && !S.vueEnAttente && !S.module.enGeste() && performance.now() - S.dernierMouvement > 1000) {
+            const v = S.module.etat();
+            S.vueEnAttente = { lat: v.centre.lat, lng: v.centre.lng, zoom: v.zoom + 1 };
+            poserNpfCarteGpuVue();
+        }
         if (S.banc && S.banc.trajetEnCours()) lancerNpfCarteGpuImages();
         if (!geste) S.module.majReglages().catch(erreurNpfCarteGpu);
         if (!geste && showHighVoltageLinesLayer && S.ht < 3) {
@@ -847,7 +783,7 @@ function ticNpfCarteGpu() {
         if (document.visibilityState !== 'visible') return;
         const e = S.module.etat(), t = performance.now();
         S.figeeTics = e.figee ? S.figeeTics + 1 : 0;
-        if (!e.vide) {
+        if (!e.vide || e.changement) {
             S.videDepuis = 0;
             S.videTics = 0;
             S.recree = false;
@@ -875,10 +811,6 @@ function ticNpfCarteGpu() {
 async function ouvrirNpfCarteGpu() {
     const S = npfCarteGpu;
     if (S.etat !== 'eteinte' || !map) return false;
-    if (!isNpfCarteGpuPossible()) {
-        afficherNpfCarteGpuMessage('Carte GPU refusée : la carte affichée n’est pas la carte NPF-Q400 hors ligne. Choisis d’abord la carte NPF-Q400.', { dureeMs: 0 });
-        return false;
-    }
     const essai = ++S.essai;
     const encore = () => S.essai === essai && S.etat === 'ouverture';
     S.etat = 'ouverture';
@@ -942,11 +874,18 @@ async function ouvrirNpfCarteGpu() {
             conteneur: S.conteneur,
             revisionSia: String(window.NPF_SIA_DATA_REVISION || ''),
             vue: () => { const c = map.getCenter(); return { lat: c.lat, lng: c.lng, zoom: map.getZoom(), zoomMin: map.getMinZoom(), zoomMax: map.getMaxZoom() }; },
-            ht: () => showHighVoltageLinesLayer,
-            routes: () => showRoadOverlayLayer,
+            /* Lignes HT et Routes : carte NPF-Q400 et OSM en ligne seulement (règle de l'app, src/110). */
+            ht: () => showHighVoltageLinesLayer && isNpfHeavyOverlayBaseMapAllowed(),
+            routes: () => showRoadOverlayLayer && isNpfHeavyOverlayBaseMapAllowed(),
+            fond: fondNpfCarteGpu,
+            lireDalle: lireNpfCarteGpuDalle,
+            zonesInvisibles: () => isCurrentOfflineOaciMap(),
+            imageVent: imageNpfCarteGpuVent,
+            memoireHtml: memoireNpfCarteGpuHtml,
+            texteCalques: texteNpfCarteGpuCalques,
             vueDuPilote: recevoirNpfCarteGpuVue,
             marge: () => S.marge || 0,
-            mouvement: () => { S.dernierMouvement = performance.now(); if (S.fenetre || S.poignee) placerNpfCarteGpuFenetre(); },
+            mouvement: pilote => { S.dernierMouvement = performance.now(); if (S.fenetre || S.poignee) placerNpfCarteGpuFenetre(); if (pilote) suivreNpfCarteGpuHtml(); },
             zoomCommence: () => { cancelTwoFingerRulerTimer(); if (!twoFingerRulerActive) twoFingerRulerStartPoints = null; },     // règle v17.11 (src/090) : un pincement reconnu ne devient jamais la règle
             stylePelic: () => S.stylePelic || (S.stylePelic = lireNpfCarteGpuStylePelic()),
             appui: appuiNpfCarteGpu,
@@ -1001,7 +940,6 @@ async function ouvrirNpfCarteGpu() {
     map.on('popupclose', surNpfCarteGpuPopupFermee);
     map.on('layeradd', surNpfCarteGpuCouche);
     map.on('popupopen', surNpfCarteGpuPopup);
-    NPF_CARTE_GPU_EVENEMENTS_BOUTON.forEach(t => document.addEventListener(t, intercepterNpfCarteGpuBouton, true));
     document.addEventListener('visibilitychange', surNpfCarteGpuVisibilite);
     /* Mémoire : dalles et calques désormais dessinés par la carte GPU libérés dans la carte actuelle. */
     try { map.closePopup(); } catch (_) {}
@@ -1074,7 +1012,6 @@ async function quitterNpfCarteGpu({ auto = false, raison = '', message = '' } = 
         map.off('popupclose', surNpfCarteGpuPopupFermee);
         delete map.getBoundsZoom;
         S.vueEnAttente = null;
-        NPF_CARTE_GPU_EVENEMENTS_BOUTON.forEach(t => document.removeEventListener(t, intercepterNpfCarteGpuBouton, true));
         document.removeEventListener('visibilitychange', surNpfCarteGpuVisibilite);
         map.options.zoomSnap = S.snapAvant;
         /* Les dalles de la carte actuelle n'existent qu'aux niveaux entiers : niveau le plus proche. */

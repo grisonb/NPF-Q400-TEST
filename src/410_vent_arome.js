@@ -261,14 +261,20 @@ function npfVentTracer(trait, plein, x, y, ux, uy, n5) {
     }
 }
 
+/* Une barbule sur combien, pour garder l'écart minimal à l'écran (dx, dy : écart en pixels entre deux points de la grille). */
+function npfVentPas(dx, dy) {
+    return [Math.max(1, Math.ceil(NPF_VENT_ECART_PX / dx)), Math.max(1, Math.ceil(NPF_VENT_ECART_PX / dy))];
+}
+
 /* Dessin complet (jamais pendant un geste : reporté à la fin). */
 function npfVentDessiner() {
     if (npfVent.moving) { npfVent.pendingDraw = true; return; }
     npfVent.pendingDraw = false;
     const etat = npfVentEtatNiveau();
     npfVent.heureAffichee = etat.heure ? new Date(etat.heure.valide) : null;
-    if (!npfVent.visible || !etat.heure || npfCarteGpuActive) {     // v18.26 : dessin en pause sous la carte GPU, légende à jour
+    if (!npfVent.visible || !etat.heure) {
         npfVentRetirerCouche();
+        if (npfCarteGpuActive) majNpfCarteGpuVent(null);
         npfVentMajLegende(etat); npfVentMajBouton(etat);
         return;
     }
@@ -278,6 +284,7 @@ function npfVentDessiner() {
     if (typeof npfVentAnimActive === 'function' && npfVentAnimActive()) {   // v18.20 : particules à la place des barbules (src/440)
         npfVent.barbules = 0;
         npfVentAnimPreparer(etat, canvas);
+        if (npfCarteGpuActive) { majNpfCarteGpuVent(null); poserNpfCarteGpuParticules(canvas); }     // v18.30 (src/450)
         npfVentMajLegende(etat); npfVentMajBouton(etat);
         return;
     }
@@ -285,6 +292,14 @@ function npfVentDessiner() {
     const doc = etat.doc;
     const g = doc.grille;
     const dec = npfVentDecoder(doc, etat.heure);
+    if (npfCarteGpuActive) {        // v18.30 : mêmes barbules, dessinées par la carte GPU : elles suivent le doigt (src/450)
+        npfVentRetirerCouche();
+        majNpfCarteGpuVent(etat, dec);
+        npfVent.dessins += 1;
+        npfVent.drawMs = Math.round(performance.now() - t0);
+        npfVentMajLegende(etat); npfVentMajBouton(etat);
+        return;
+    }
     const taille = map.getSize();
     const mx = Math.round(taille.x * NPF_VENT_MARGE), my = Math.round(taille.y * NPF_VENT_MARGE);
     const W = taille.x + 2 * mx, H = taille.y + 2 * my;
@@ -305,8 +320,7 @@ function npfVentDessiner() {
     for (let j = 0; j < g.nj; j += 1) ys[j] = map.latLngToContainerPoint([g.nord - j * g.pas, lonMil]).y + my;
     const dx = Math.abs(xs[1] - xs[0]) || 1;
     const dy = Math.abs(ys[Math.floor(g.nj / 2)] - ys[Math.floor(g.nj / 2) - 1]) || 1;
-    const si = Math.max(1, Math.ceil(NPF_VENT_ECART_PX / dx));
-    const sj = Math.max(1, Math.ceil(NPF_VENT_ECART_PX / dy));
+    const [si, sj] = npfVentPas(dx, dy);
     npfVent.pas = Math.max(si, sj);
     /* Barbules regroupées par couleur : un tracé par couleur (et un halo sombre commun) pour toutes. */
     const traits = NPF_VENT_CLASSES.map(() => new Path2D());

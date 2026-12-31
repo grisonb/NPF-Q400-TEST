@@ -1394,8 +1394,6 @@ function renderGlobalLinkPositions(positions) {
         0,
         allItems.length - npfGlobalLinkOffTotalCount
     );
-    /* v18.26 — carte GPU affichée : positions et compteurs tenus à jour, dessin en pause ; repris au retour (src/450). */
-    if (npfCarteGpuActive) { npfGlobalLinkRenderedCount = 0; npfGlobalLinkSafeSkyMatches = []; updateGlobalLinkButton(); return; }
 
     /*
      * v15.94 — l'option « Afficher trafics non actifs » agit uniquement sur le
@@ -1501,6 +1499,7 @@ function renderGlobalLinkPositions(positions) {
                      * connecteur derrière le contenu cartographique.
                      */
                     pane: NPF_GLOBAL_LINK_CONNECTOR_PANE_NAME,
+                    npfAncre: [item.lat, item.lon],       // v18.30 : reste attaché à l'avion pendant un pincement (src/450)
                     icon: connectorIcon,
                     interactive: false,
                     keyboard: false,
@@ -1569,6 +1568,7 @@ function renderGlobalLinkPositions(positions) {
             });
             const labelMarker = L.marker(labelLatLng, {
                 pane: NPF_GLOBAL_LINK_PANE_NAME,
+                npfAncre: [item.lat, item.lon],
                 icon: labelIcon,
                 interactive: true,
                 bubblingMouseEvents: false,

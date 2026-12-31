@@ -1225,13 +1225,23 @@ function redrawGaarCircuits() {
                 fillOpacity: 0.85
             }).addTo(gaarLayer);
 
-            ['mousedown', 'touchstart', 'pointerdown'].forEach(type => {
-                marker.on(type, (event) => {
+            /* v18.30 — hors création / modification : zone de toucher invisible au-dessus des points SIA, qui absorbaient l'appui (nom du
+             * point jamais affiché quand ils sont dessinés). Même réponse que le point lui-même. */
+            const cibles = [marker];
+            if (!isDrawingMode && gaarPointTouchRenderer) {
+                cibles.push(L.circleMarker([point.lat, point.lng], {
+                    pane: 'gaarPointTouchPane', renderer: gaarPointTouchRenderer, radius: 14, stroke: false, opacity: 0,
+                    fill: true, fillColor: circuit.color, fillOpacity: 0.002, bubblingMouseEvents: false
+                }).addTo(gaarLayer));
+            }
+
+            ['mousedown', 'touchstart', 'pointerdown'].forEach(type => cibles.forEach(cible => {
+                cible.on(type, (event) => {
                     stopGaarUiEvent(event, { preventDefault: false, durationMs: 900 });
                 });
-            });
+            }));
 
-            marker.on('click', (event) => {
+            cibles.forEach(cible => cible.on('click', (event) => {
                 stopGaarUiEvent(event, { durationMs: 900 });
 
                 if (isDrawingMode) {
@@ -1258,7 +1268,7 @@ function redrawGaarCircuits() {
                             .openOn(map);
                     }
                 } catch (_) {}
-            });
+            }));
 
             if (isDrawingMode) {
                 marker.bindTooltip(escapeHtml(getGaarPointDisplayName(point)), {

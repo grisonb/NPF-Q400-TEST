@@ -115,7 +115,7 @@ function npfRadarApply() {
     npfRadar.pendingApply = false;
     if (!npfRadar.visible) { npfRadarStop(); npfRadarRemoveOverlay(); npfRadarUpdateLegend(); npfRadarUpdateButton(); return; }
     const latest = npfRadarLatestUsable();
-    if (latest < 0 || npfCarteGpuActive) { npfRadarStop(); npfRadarRemoveOverlay(); }     // v18.26 : dessin en pause sous la carte GPU
+    if (latest < 0) { npfRadarStop(); npfRadarRemoveOverlay(); }
     else if (!npfRadar.playing) npfRadarShow(latest);
     npfRadarUpdateLegend();
     npfRadarUpdateButton();

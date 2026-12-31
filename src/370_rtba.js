@@ -504,6 +504,7 @@ function npfRtbaEnsurePanes() {
 
 function npfRtbaApplyVisibility() {
     if (!map) return;
+    if (npfCarteGpuActive) majNpfCarteGpuRtba();       // v18.30 (src/451)
     ['npfRtbaAVenirPane', 'npfRtbaActifPane'].forEach(name => {
         const pane = map.getPane(name);
         if (pane) pane.style.display = npfRtba.visible ? '' : 'none';
@@ -525,8 +526,7 @@ function npfRtbaClearLayers() {
 /* Statuts à l'heure « nowMs » ; la carte n'est touchée que si un secteur apparaît, disparaît ou change de statut. */
 function npfRtbaRender() {
     if (!npfRtba.installed || !map) return;
-    /* v18.26 — carte GPU affichée : dessin en pause, repris au retour (src/450). */
-    if (npfRtba.moving || npfCarteGpuActive) { npfRtba.pendingRender = true; return; }
+    if (npfRtba.moving) { npfRtba.pendingRender = true; return; }
     npfRtba.pendingRender = false;
     const t0 = performance.now();
     const nowMs = Date.now();
@@ -811,14 +811,15 @@ function npfRtbaOtherTargetAt(clientX, clientY, containerPoint) {
         }
     } catch (_) {}
     try {
-        const stack = typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(clientX, clientY) : [];
+        const stack = npfCarteGpuActive ? pileNpfCarteGpu(clientX, clientY)      // v18.30 : éléments de la carte actuelle, masquée (src/450)
+            : typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(clientX, clientY) : [];
         for (const el of stack) {
             if (!el || !el.closest) continue;
             if (el.closest('.leaflet-popup, .leaflet-marker-icon, .leaflet-control, button, input, select, textarea, a, .modal, [role="dialog"]')) return 'élément';
             if (el.matches && el.matches('path.leaflet-interactive')) {
                 const pane = el.closest('.leaflet-pane');
                 const z = pane ? Number(getComputedStyle(pane).zIndex) : NaN;
-                const touchPane = pane && ['npfPelicRouteTouchPane', 'npfTouchPane', 'siaCtrTouchPane', 'siaDotherPointTouchPane', 'siaPointTouchPane'].some(name => map.getPane(name) === pane);
+                const touchPane = pane && ['npfPelicRouteTouchPane', 'npfTouchPane', 'siaCtrTouchPane', 'siaDotherPointTouchPane', 'gaarPointTouchPane', 'siaPointTouchPane'].some(name => map.getPane(name) === pane);
                 if (!Number.isFinite(z) || z >= 600 || touchPane) return 'symbole';
             }
         }
@@ -845,7 +846,7 @@ function npfRtbaInstallTouch() {
     });
     map.on('click', event => {
         try {
-            if (!npfRtba.visible || !npfRtba.shown.length || !event || !event.latlng || npfCarteGpuActive) return;
+            if (!npfRtba.visible || !npfRtba.shown.length || !event || !event.latlng) return;
             if (typeof isDrawingMode !== 'undefined' && isDrawingMode) return;
             const longPress = window.__npfFireLongPressTouchState;
             if (longPress && Date.now() < Number(longPress.suppressSyntheticClickUntil || 0)) return;
