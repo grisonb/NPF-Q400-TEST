@@ -723,7 +723,7 @@ function preparerNpfCarteGpuBanc() {
 function appendNpfCarteGpuDiagLines(lines) {
     const S = npfCarteGpu;
     lines.push('');
-    lines.push('################ CARTE GPU (v18.31) ################');
+    lines.push('################ CARTE GPU (v18.32) ################');
     lines.push('Mode de carte : ' + (npfCarteGpuActive ? 'carte GPU (essai)' : 'carte actuelle') + ' | réglage « Carte GPU (essai) » : ' + (isNpfCarteGpuDemandee() ? 'activé' : 'désactivé') + ' | ouvertures : ' + S.ouvertures);
     if (!S.ouvertures) { lines.push('Carte GPU jamais ouverte depuis le lancement : aucun code GPU chargé.'); return; }
     try { lines.push('Mémoire estimée : ' + (S.module && npfCarteGpuActive ? S.module.memoire().texte : 'carte GPU fermée')); } catch (_) {}
@@ -734,6 +734,7 @@ function appendNpfCarteGpuDiagLines(lines) {
     try {
         const m = S.module;
         if (m) {
+            lines.push(texteNpfCarteGpuSia());
             const j = m.journal, d = m.donneesSia(), t = j.lectures.durees.slice().sort((a, b) => a - b);
             lines.push('Données SIA : carte GPU ' + (d.gpu || 'absentes') + ' | app ' + (window.NPF_SIA_DATA_REVISION || '?') + (d.absentes ? ' | zones et points SIA non affichés sur la carte GPU' : d.conforme ? ' | identiques' : ' | ⚠ DIFFÉRENTES : zones et points SIA non affichés sur la carte GPU'));
             lines.push('Lectures : fond ' + j.lectures.fond + ', noms ' + j.lectures.noms + ' | abandonnées avant lecture ' + j.lectures.abandonnees + ' | absentes ' + j.lectures.absentes + ' | erreurs ' + j.lectures.erreurs + (t.length ? ' | médiane ' + Math.round(t[t.length >> 1]) + ' ms' : ''));
@@ -823,6 +824,13 @@ function ticNpfCarteGpu() {
     } catch (erreur) { erreurNpfCarteGpu(erreur); }
 }
 
+/* v18.32 — rechargement ou départ voulu de la page (mise à jour, bouton MAJ, changement de carte) : l'événement « pagehide » n'existe pas quand iPadOS
+ * arrête l'app. L'ouverture en cours n'est alors plus comptée comme interrompue. */
+window.addEventListener('pagehide', () => { try { localStorage.removeItem(NPF_CARTE_GPU_LANCEMENT_CLE); } catch (_) {} });
+window.addEventListener('pageshow', event => {
+    if (event.persisted && (npfCarteGpu.etat === 'ouverture' || npfCarteGpu.afficheeA)) try { localStorage.setItem(NPF_CARTE_GPU_LANCEMENT_CLE, String(Date.now())); } catch (_) {}
+});
+
 /* ---------- Aller ---------- */
 async function ouvrirNpfCarteGpu() {
     const S = npfCarteGpu;
@@ -889,6 +897,7 @@ async function ouvrirNpfCarteGpu() {
         await module.ouvrir({
             conteneur: S.conteneur,
             revisionSia: String(window.NPF_SIA_DATA_REVISION || ''),
+            donneesSia: fournirNpfCarteGpuSia,        // v18.32 (src/452)
             vue: () => { const c = map.getCenter(); return { lat: c.lat, lng: c.lng, zoom: map.getZoom(), zoomMin: map.getMinZoom(), zoomMax: map.getMaxZoom() }; },
             /* Lignes HT et Routes : carte NPF-Q400 et OSM en ligne seulement (règle de l'app, src/110). */
             ht: () => showHighVoltageLinesLayer && isNpfHeavyOverlayBaseMapAllowed(),
@@ -1050,6 +1059,7 @@ async function quitterNpfCarteGpu({ auto = false, raison = '', message = '' } = 
     }
     document.documentElement.classList.remove('npf-carte-gpu-active');
     tenter(() => S.module && S.module.fermer());
+    tenter(libererNpfCarteGpuSia);
     tenter(() => S.observateur && S.observateur.disconnect());
     window.removeEventListener('resize', S.cadrer);
     tenter(() => S.conteneur && S.conteneur.remove());
@@ -1096,7 +1106,14 @@ function ajouterNpfCarteGpuLigne(liste) {
 (function demarrerNpfCarteGpuSiDemandee() {
     if (!isNpfCarteGpuDemandee()) return;
     let interrompue = false;
-    try { interrompue = !!localStorage.getItem(NPF_CARTE_GPU_LANCEMENT_CLE); } catch (_) {}
+    try {
+        const depuis = Number(localStorage.getItem(NPF_CARTE_GPU_LANCEMENT_CLE)) || 0;
+        /* v18.32 — rechargement voulu par la version précédente (sans « pagehide » ci-dessus) : l'heure de l'adresse est plus récente que l'ouverture. Après un
+         * vrai arrêt, l'adresse n'a pas d'heure, ou une heure plus ancienne. */
+        const voulu = Number(window.__npfRechargementVoulu) || 0;
+        interrompue = depuis > 0 && voulu < depuis;
+        if (depuis && !interrompue) localStorage.removeItem(NPF_CARTE_GPU_LANCEMENT_CLE);
+    } catch (_) {}
     if (interrompue) {
         /* L'app s'est arrêtée pendant l'ouverture de la carte GPU : pas de seconde tentative toute seule. */
         try { localStorage.setItem(NPF_CARTE_GPU_CLE, '0'); localStorage.removeItem(NPF_CARTE_GPU_LANCEMENT_CLE); } catch (_) {}

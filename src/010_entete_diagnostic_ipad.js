@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.31';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.32';
 
 
 /*
@@ -3343,7 +3343,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.31 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.32 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }

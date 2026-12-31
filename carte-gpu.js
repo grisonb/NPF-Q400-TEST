@@ -1,5 +1,5 @@
 /*
- * NPF-Q400 TEST v18.30 — CARTE GPU (essai), étape 1 : socle (v18.24) et vol minimal (v18.25 : feu, PÉLIC, traits, ligne
+ * NPF-Q400 TEST v18.32 — CARTE GPU (essai), étape 1 : socle (v18.24) et vol minimal (v18.25 : feu, PÉLIC, traits, ligne
  * rouge, Feu -> BASE).
  * - Module chargé SEULEMENT quand la « Carte GPU (essai) » est activée (src/450_carte_gpu.js : fenêtre de choix de carte).
  * - Vit DANS index.html, sous la carte actuelle (Leaflet) : celle-ci reste la référence (position, échelle, suivi, calculs) ;
@@ -11,7 +11,7 @@
  * - PÉLIC, feu, traits, ligne rouge, Feu -> BASE (v18.25) : tracés, étiquettes et états RELUS dans la carte actuelle par
  *   src/450 (mêmes points, mêmes couleurs, mêmes étiquettes) ; ici, seulement leur dessin.
  */
-const APPV = 'v18.31';
+const APPV = 'v18.32';
 const MAPLIBRE_VERSION = '6.17.0';
 const MAPLIBRE_DOSSIER = 'maplibre-6.17.0';
 const MAX_DALLES_CACHE = 100;
@@ -23,9 +23,7 @@ const NOMS_ZOOM_MIN = 8;
 const NOMS_ZOOM_MAX = 13;
 const HT_URL = 'lignes_ht_rte_simplifiees.geojson';
 const HT_MASQUEES_NM = 50;
-const DONNEES_URL = 'prototype-carte-donnees.json';
-const ZONES_URL = 'prototype-carte-zones.geojson';
-const POINTS_URL = 'prototype-carte-points.geojson';
+let ZONES_URL = '', POINTS_URL = '';      // v18.32 : données SIA fabriquées par l'app (src/452), fichiers en mémoire
 /* Calque Routier : mêmes noms que l'app (src/030), lus en lecture seule par un fil de calcul à part. */
 const ROUTES_DESCRIPTION_CLE = 'npfRoadOverlayManifestV1';
 /* Polices : celles de l'appareil (mêmes familles que la carte actuelle) ; « npf black » ne sert qu'à demander la graisse 900. */
@@ -315,10 +313,10 @@ async function preparerFond() {
         SOURCES.fond.push({ db, nom, packs: noms, prefixes, ext: /\.jpe?g/i.test(exemple) ? 'jpg' : 'png' });
     }
     if (!SOURCES.fond.length) return { ok: false, message: 'La base de la carte NPF-Q400 est absente ou illisible.' };
-    const zMin = Number.parseInt(lireLocal('offlineTilesMinZoom') || '', 10);
-    const zMax = Number.parseInt(lireLocal('offlineTilesMaxZoom') || '', 10);
-    if (Number.isFinite(zMin)) SOURCES.fondMin = Math.max(0, Math.min(13, zMin));
-    if (Number.isFinite(zMax)) SOURCES.fondMax = Math.max(SOURCES.fondMin, Math.min(13, zMax));
+    /* v18.32 — mêmes bornes que la couche de dalles de la carte actuelle. Avant : 7 au moins quand l'app n'avait pas enregistré de minimum, alors que
+     * la carte installée contient ses propres dalles pour 50 NM et 100 NM (zooms 6 et 5) : fond perdu à ces échelles. */
+    SOURCES.fondMin = Math.max(0, Math.min(13, f.min));
+    SOURCES.fondMax = Math.max(SOURCES.fondMin, Math.min(13, f.max));
     SOURCES.avecNoms = packs.every(p => p.calqueNoms === true);
     if (SOURCES.avecNoms) {
         SOURCES.noms = await ouvrirSiPresente(NOMS_DB);
@@ -636,7 +634,7 @@ function preparerImages() {
     ajouterTerrain('terrain-ajoute', true, 22);
 }
 
-/* ---------- Couches SIA, terrains, pistes (données du PC + préférences de l'utilisateur) ---------- */
+/* ---------- Couches SIA, terrains, pistes (données de l'app, src/452 + préférences de l'utilisateur) ---------- */
 const TYPE_PT = ['get', 'g'];
 function filtreSia() {
     return ['in', ['get', 'f'], ['literal', PREFS.cles]];
@@ -729,7 +727,7 @@ function construireCouches(couches, sources) {
 
     /* Zones SIA (z440) : voiles P / D, bordures intérieures, contours, noms. */
     if (PREFS.zones && PREFS.cles.length) {
-        sources.zones = { type: 'geojson', data: new URL(ZONES_URL + '?appv=' + APPV, location.href).href, filter: ['all', filtreSia(), filtreFl115()], maxzoom: 12, tolerance: 0.375, buffer: 128 };
+        sources.zones = { type: 'geojson', data: ZONES_URL, filter: ['all', filtreSia(), filtreFl115()], maxzoom: 12, tolerance: 0.375, buffer: 128 };
         couches.push({ id: 'zones-voiles', type: 'fill', source: 'zones', filter: ['has', 'v'], layout: { visibility: 'none' }, paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['get', 'v'], 'fill-antialias': false } });
         const bd = R.bordure || { decalagePx: 7, largeurPx: 12, opacite: 0.22 };
         couches.push({ id: 'zones-bordures', type: 'line', source: 'zones', filter: ['all', ['has', 'bd'], ['!=', ['geometry-type'], 'Point']], layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': bd.largeurPx, 'line-offset': bd.decalagePx, 'line-opacity': bd.opacite } });
@@ -778,7 +776,7 @@ function construireCouches(couches, sources) {
         ['==', TYPE_PT, 'icone'], ['all', filtreSia(), filtreFl115(), PREFS.zones && !PREFS.invisibles],
         ['in', TYPE_PT, ['literal', ['terrain', 'point']]], filtreSia(),
         true];
-    sources.points = { type: 'geojson', data: new URL(POINTS_URL + '?appv=' + APPV, location.href).href, filter: filtrePoints, maxzoom: 12, buffer: 64 };
+    sources.points = { type: 'geojson', data: POINTS_URL, filter: filtrePoints, maxzoom: 12, buffer: 64 };
     const icones = Object.keys(DONNEES.icones || {});
     couchesRougeWp(couches, sources);
     couches.push({ id: 'sia-icones', type: 'symbol', source: 'points', filter: ['==', TYPE_PT, 'icone'], layout: { visibility: 'none', 'icon-image': ['concat', 'icone-', ['get', 'ic']], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
@@ -1606,16 +1604,16 @@ export async function ouvrir(p) {
     fondRevision += 1;
     const prep = await preparerBases();
     if (!prep.ok) throw new Error(prep.message);
-    if (!DONNEES || DONNEES.absentes) {
-        try {
-            const r = await fetch(DONNEES_URL + '?appv=' + APPV);
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            DONNEES = await r.json();
-        } catch (e) {
-            noterErreur('données SIA : ' + (e && e.message || e));
-            DONNEES = { regles: {}, styles: {}, index: [], indexPoints: [], icones: {}, iconesRetournees: {}, comptes: {}, absentes: true };
-            afficherMessage('Données SIA de la carte GPU absentes (ouvre une fois l’app en Wi‑Fi) : zones, VRP et terrains non affichés.');
-        }
+    let sia = null;
+    try { sia = await p.donneesSia(); } catch (e) { noterErreur('données SIA : ' + (e && e.message || e)); }
+    if (pont !== p) return;
+    if (sia) {
+        DONNEES = sia.donnees;
+        ZONES_URL = sia.zones;
+        POINTS_URL = sia.points;
+    } else {
+        DONNEES = { regles: {}, styles: {}, index: [], indexPoints: [], icones: {}, iconesRetournees: {}, comptes: {}, absentes: true };
+        afficherMessage('Données SIA de la carte GPU non fabriquées : zones, points VFR et terrains NON affichés sur la carte GPU. La carte actuelle les affiche.');
     }
     if (!siaConforme()) afficherMessage('Données SIA de la carte GPU différentes de celles de l’app : zones et points SIA NON affichés sur la carte GPU.');
     lirePreferences(DONNEES);

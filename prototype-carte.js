@@ -1,5 +1,5 @@
 /*
- * NPF-Q400 TEST v18.31 (inchangé depuis la v18.13 ; trajet de comparaison LFTW, route magnétique 360,0°, 250 kt, 8000 ft ; reste inchangé depuis la v18.04) — PROTOTYPE de carte MapLibre GL JS (module de prototype-carte.html, page à part).
+ * NPF-Q400 TEST v18.32 (inchangé depuis la v18.13 ; trajet de comparaison LFTW, route magnétique 360,0°, 250 kt, 8000 ft ; reste inchangé depuis la v18.04) — PROTOTYPE de carte MapLibre GL JS (module de prototype-carte.html, page à part).
  * - Chargé SEULEMENT quand on ouvre la page (bouton « Prototype carte GPU » du DIAG) ; la carte NPF-Q400 n'est pas touchée.
  * - MapLibre GL JS 6.17.0 en copie locale (dossier maplibre-6.17.0) ; aucune requête vers un serveur extérieur ;
  *   textes dessinés sur l'appareil avec ses propres polices (aucun fichier de police, aucun serveur).
@@ -512,7 +512,7 @@ function npfBancTextePosition(volSimuleS, lat, lon, depart, declinaison) {
 /* ==== BANC CARTE GPU — FIN DU CODE COMMUN ==== */
 
 /* ==================== PROTOTYPE ==================== */
-const APPV = 'v18.31';
+const APPV = 'v18.32';
 const MAPLIBRE_VERSION = '6.17.0';
 const MAPLIBRE_DOSSIER = 'maplibre-6.17.0';
 /*
@@ -1034,6 +1034,8 @@ function lirePreferences(donnees) {
     PREFS.pelicAjoutes = ensemble('custom_pelican_airports');
     PREFS.ht = lireLocal('showHighVoltageLinesLayer') === 'true';
     PREFS.routes = lireLocal('showRoadOverlayLayer') === 'true';
+    /* v18.32 — données préparées sur PC d'une autre révision SIA que l'app (adresse, src/360) : zones et points SIA non affichés. */
+    if (!donnees.absentes && donnees.sia !== params.get('sia')) { PREFS.cles = []; PREFS.zones = false; PREFS.vrp = false; }
 }
 
 /* ---------- Banc et carte ---------- */
@@ -1923,6 +1925,7 @@ async function demarrer() {
     }
     marquer('donnees');
     lirePreferences(DONNEES);
+    if (!DONNEES.absentes && DONNEES.sia !== params.get('sia')) afficherMessage('Zones et points SIA non affichés : ce prototype n’a pas la révision SIA de l’app. Utilise la « Carte GPU (essai) » de l’app.', true, 12000);
     ETAT.ht = PREFS.ht;
     ETAT.routes = PREFS.routes;
     majBoutonsCouches();

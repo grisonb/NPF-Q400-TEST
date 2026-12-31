@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 31/12/2026
-Version de travail actuelle : TEST v18.31
+Version de travail actuelle : TEST v18.32
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -683,7 +683,9 @@ NON IMPLÉMENTÉ / OUVERT :
 - v18.30 : carte GPU (essai), étapes 4 à 6 : trafic SafeSky, Moyens Nationaux, équipe, météo, RTBA, autres cartes (OACI, IGN,
   OSM), communes, départements ; boutons du bas de nouveau entiers ; nom des points GAAR touchable ; POUSSÉE le 31/12/2026 (9621b32) ;
 - v18.31 : trafic SafeSky, zones drone, Moyens Nationaux et équipe dessinés par la carte GPU (plus aucun élément de page), avion du pilote
-  au-dessus du trafic, liste des avions suivis gardée en mémoire, DIAG « Trafic et mémoire », bas de l'écran ; COMMIT LOCAL, NON POUSSÉE ; À MESURER sur iPad.
+  au-dessus du trafic, liste des avions suivis gardée en mémoire, DIAG « Trafic et mémoire », bas de l'écran ; POUSSÉE le 31/12/2026 (8475e49) ; trafic et bas de l'écran VALIDÉS sur iPad.
+- v18.32 : AIRAC 13/26 ; données SIA de la carte GPU fabriquées par l'app et gardées (src/452) ; fond de la carte GPU à 50 et 100 NM ;
+  une mise à jour n'est plus prise pour un plantage. COMMIT LOCAL, NON POUSSÉE ; À MESURER sur iPad.
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2585,6 +2587,78 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.32 — AIRAC 13/26 ; DONNÉES SIA DE LA CARTE GPU FABRIQUÉES PAR L'APP (ÉTAPE 7) ; FOND À 50 ET 100 NM ; FAUX PLANTAGE À LA MISE À JOUR
+Date : 31/12/2026
+Base fonctionnelle : v18.31 (commit 8475e49, poussée le 31/12/2026). Seule la TEST change. Moteur de tuiles (src/100), formules et calculs :
+INCHANGÉS. sia.js : REMPLACÉ (AIRAC 13/26). Fichiers : src/452 (NOUVEAU), 010, 020, 330, 340, 360, 450, src/ORDER.txt, carte-gpu.js, sia.js,
+prototype-carte.js, index.html, sw.js, numéros de version.
+Service worker : sw-v18-32_carte-gpu-donnees-sia-airac-1326. Révision SIA : sia-2026-12-24-v01-g15.
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- v18.31 poussée le 31/12/2026 (8475e49) ; GitHub Pages vérifié (11 fichiers identiques au dépôt).
+- MESURÉ sur iPad (v18.31, DIAG 31/12 18:17) : 416 avions SafeSky, mises à jour de 4 à 13 ms, aucun plantage, carte « super fluide » ;
+  « Survolée » et la poignée revenues à leur place : VALIDÉ. Plafond d'avions (150 proposés) : À DÉCIDER.
+- Même DIAG : fond perdu à 50 NM et 100 NM sur la carte GPU ; « app arrêtée pendant l'ouverture précédente » annoncé à 18:15:15, juste
+  après la mise à jour v18.30 -> v18.31, et carte GPU désactivée à tort.
+
+1. FOND À 50 ET 100 NM (carte-gpu.js)
+- PROUVÉ : la carte V11 contient ses propres dalles jusqu'aux plus petites échelles ; la carte actuelle les affiche. La carte GPU s'arrêtait au
+  zoom 7 quand l'app n'avait pas enregistré de minimum. Son zoom étant continu, « 50 NM » reste écrit de 6 à 7 : le fond disparaissait sous 6,5.
+- Correction : mêmes bornes que la couche de dalles de la carte actuelle. Les autres cartes les prenaient déjà. Noms des communes : à partir du
+  zoom 8 sur les deux cartes, INCHANGÉ.
+- Lectures à ces échelles : 30 dalles au plus à l'écran ; mémoire estimée 18 à 21 Mo (25 Mo à 20 NM).
+
+2. FAUX PLANTAGE (src/450, index.html)
+- Un départ voulu de la page (événement « pagehide ») retire la marque d'ouverture en cours ; un arrêt par iPadOS n'envoie pas cet événement.
+- Pour la mise à jour depuis une version sans cette règle : l'heure écrite dans l'adresse par le rechargement (swrefresh, swctl, ts, resetdb)
+  est comparée à celle de l'ouverture. Plus récente : voulu. Absente ou plus ancienne : vrai arrêt, détecté comme avant.
+
+3. BANDEAU « PAS ENCORE SUR LA CARTE GPU »
+- Retiré en v18.30 parce que tout est porté. Vérifié calque par calque sur la carte actuelle : rien ne manque.
+
+4. ÉTAPE 7 : DONNÉES SIA DE LA CARTE GPU (src/452)
+- L'app fabrique zones, voiles, contours, bordures, noms, points VFR, icônes et terrains SIA avec ses propres fonctions, à partir de sia.js.
+  Une seule fois par révision (ou si les règles de dessin changent), par tranches de 10 ms dans le fil principal : les règles de couleur et de
+  texte y sont, les recopier dans un autre fil aurait créé un double à entretenir. Gardées dans la base npfQ400TestCarteGpuSiaV1.
+- Terrains de l'app, pistes, fréquences et styles : relus à chaque ouverture.
+- COMPARAISON OBJET PAR OBJET, AIRAC 11/26, avec les fichiers du PC (sia-2026-10-29-v02-g15), faite AVANT le passage au 13/26 : 8 902 zones et
+  noms, 4 311 points et pistes, index, styles, règles, icônes. Chrome : 0 écart. WebKit : 1 écart, le nom « VOL 6330 » écrit de l'autre côté de
+  sa ligne ; cette zone est un aller-retour sans surface, elle n'a pas de côté intérieur. Accepté.
+- Échec : dernière version gardée de la même révision ; sinon ni zones ni points, et un message. Jamais une autre révision.
+- DIAG « CARTE GPU » : révision, origine, date, durée, mémoire.
+- Fichiers prototype-carte-donnees.json, -zones.geojson, -points.geojson : la carte GPU ne s'en sert PLUS. GARDÉS, car la page à part
+  « Prototype carte GPU » (DIAG) les lit encore. Ils sont restés au 11/26 : elle n'affiche donc plus ni zones ni points SIA, et le dit.
+
+5. AIRAC 13/26 DU 24/12/2026
+- sia.js régénéré par generateur-sia depuis export_xml_bd_sia_2026-12-24-v01.zip. Mêmes règles. 4 387 zones, 727 terrains, 1 578 points.
+  Tables radio (src/020) reportées ; SIV BIARRITZ 126.525 -> 126.530, CHAMBERY 1 et 2 123.700 -> 123.705 (src/340), signalés par le convertisseur.
+- Zones ajoutées : P 87 NARBONNE MALVESI, PRN 731 SAINTE-VICTOIRE, AER 9986 à 9989, SUR 966. Retirées : AER 9534, AER 9724, une délégation
+  LONDRES. Plancher de la TMA MONTPELLIER 17 : FL055 -> 3500 ft ; R 570 : plafond 200 -> 500 ft. VRP de Valence refaits. Liste complète :
+  generateur-sia/sortie/comparaison_1126_1326/LISTE_CHANGEMENTS_24-12.txt.
+- Pas d'eAIP du 24/12 : fréquences CTR NON recontrôlées avec lui. 34 VRP sans aérodrome dans le fichier SIA gardent le terrain trouvé dans
+  l'eAIP du 01/10 (même nom, même position). LU-NW, LU-SE, LU-E : sans aérodrome chez le SIA, donc blancs. À REVOIR avec un eAIP.
+- INPN : la couche des parcs a changé de nom chez l'IGN, convertisseur adapté ; 12 contours de réserves retouchés (0,3 NM au plus), 2 réserves
+  passées d'un point à leur vrai contour (SIXT-FER-A-CHEVAL - PASSY, SEINE CHAMPENOISE).
+
+ESSAIS (PC, aucun appel aux vrais services)
+- Fond à 20, 50, 100 et 200 NM sur la carte NPF-Q400, zooms intermédiaires compris : même image que la carte actuelle. OACI 1/1 000 000 et
+  1/500 000, IGN, OSM : 4/4.
+- Redémarrages (WebKit) 4/4 : rechargement voulu, mise à jour lancée par la v18.31, vrai arrêt sans heure, vrai arrêt avec ancienne heure.
+- Données SIA fabriquées, relues, échec, autre révision, contenu 13/26 : 8/8 Chrome et 8/8 WebKit. Fabrication 0,4 s (Chrome), 0,8 à 1 s
+  (WebKit), écran jamais retenu plus de 10 ms ; relecture 12 à 94 ms ; 4,0 Mo gardés. « Vérifier / initialiser » : À jour, AIRAC 13/26.
+- Trafic 22/22 et 21/21 ; météo 11/11 et 9/9 ; communes et HT 5/5 ; arrêt brutal 1/1 ; autres cartes 11/11 ; cercle 14/14 ; nr130 13/13.
+  Carte actuelle, fenêtres, retour automatique, FdS, GAAR, mise à jour : mêmes réponses que la v18.31.
+- Service worker réel 15/15 (carte GPU ouverte hors ligne après la mise à jour) ; Moyens Nationaux 13/13, 8/8, 16/16 sur les deux navigateurs ;
+  feu 3/3, 7/7, 8/8, 2/2 ; appuis : terrains 28 et D-OTHER 20, même fenêtre sur les deux cartes ; Z 2/2, G 4/4.
+- Non refaits : appuis série « point » (trop longue) et L (même échec connu depuis la v18.30).
+
+LIMITES
+- Rien n'est mesuré sur iPad. La première ouverture de la carte GPU après cette mise à jour est plus longue (fabrication : 0,3 à 1 s sur PC).
+- Si les zones SIA sont masquées, cette première ouverture charge quand même le jeu SIA complet, une fois.
+
+STATUT : À MESURER sur iPad (50 et 100 NM, mise à jour sans faux plantage, zones 13/26, durée de fabrication dans le DIAG). COMMIT LOCAL, NON POUSSÉE.
+
 
 VERSION TEST v18.31 — CARTE GPU (ESSAI) : PLANTAGE AVEC BEAUCOUP DE TRAFIC ; MON AVION AU-DESSUS ; BAS DE L'ÉCRAN ; DIAG « TRAFIC ET MÉMOIRE »
 Date : 31/12/2026

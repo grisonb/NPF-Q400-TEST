@@ -1,5 +1,5 @@
 // =========================================================================
-// v15.48 — DONNÉES AÉRONAUTIQUES SIA (v17.71 : AIRAC 11/26 du 29/10/2026, métropole seule, sia.js régénéré par generateur-sia)
+// v15.48 — DONNÉES AÉRONAUTIQUES SIA (v18.32 : AIRAC 13/26 du 24/12/2026, métropole seule, sia.js régénéré par generateur-sia)
 // Première phase TEST : données AIXM optimisées embarquées, stockage IndexedDB,
 // filtres indépendants par appui long sur le bouton de changement de carte.
 // =========================================================================
@@ -14,18 +14,18 @@ const SIA_HIDE_ABOVE_FL115_PREF_KEY = '__npfHideAirspacesAboveFL115';
 const SIA_HIDE_ABOVE_FL115_FEET = 11500;
 const SIA_EMBEDDED_FALLBACK_META = Object.freeze({
     source: 'SIA',
-    airac: '11/26',
-    effectiveDate: '2026-10-29',
-    datasetVersion: '02',
-    generatedFrom: 'AIXM4.5_all_FR_OM_2026-10-29.xml',
-    airspaces: 4383,
-    ahp: 725,
-    dpnNonIfr: 1574,
-    excludedDpnIfr: 2380,
-    geometryDirectAbd: 4451,
-    geometryDerivedAdg: 597,
-    npfDatasetRevision: '2026-10-29-v02-g15',
-    vrpFrenchDescriptions: 867,
+    airac: '13/26',
+    effectiveDate: '2026-12-24',
+    datasetVersion: '01',
+    generatedFrom: 'AIXM4.5_all_FR_OM_2026-12-24.xml',
+    airspaces: 4387,
+    ahp: 727,
+    dpnNonIfr: 1578,
+    excludedDpnIfr: 2381,
+    geometryDirectAbd: 4456,
+    geometryDerivedAdg: 595,
+    npfDatasetRevision: '2026-12-24-v01-g15',
+    vrpFrenchDescriptions: 870,
     ctrServiceRelations: true,
     frequencySupplementarySource: 'XML_SIA',
     frequencySupplementaryFlags: 243,
@@ -33,19 +33,19 @@ const SIA_EMBEDDED_FALLBACK_META = Object.freeze({
     tmaServiceRelations: 363,
     tmaServiceAirspaces: 336,
     tmaServiceRows: 362,
-    tmaFrequencyRows: 1828,
+    tmaFrequencyRows: 1852,
     technicalTmaUnionParents: 41,
     geometryArcSource: 'AIXM_4.5_Avx',
-    geometryArcBoundariesDetected: 596,
-    geometryArcBoundariesCorrected: 596,
-    geometryArcAirspacesCorrected: 419,
+    geometryArcBoundariesDetected: 594,
+    geometryArcBoundariesCorrected: 594,
+    geometryArcAirspacesCorrected: 418,
     sivFrequencySource: 'XML_SIA_FIS',
     sivFrequencyAirspaces: 112,
     sivPreferredFrequencyAirspaces: 54,
     sivMarseilleSectorSource: 'XML_SIA_Volume_Activite',
     prohibitedNameSource: 'XML_SIA_NomUsuel',
-    prohibitedAirspaces: 106,
-    prohibitedOfficialNames: 106
+    prohibitedAirspaces: 107,
+    prohibitedOfficialNames: 107
 });
 const SIA_EMBEDDED_RESOURCE = (
     window.NPF_SIA_EMBEDDED

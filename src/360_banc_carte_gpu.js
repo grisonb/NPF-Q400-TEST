@@ -660,6 +660,7 @@ function appendNpfBancCarteGpuSection(lines) {
 function openNpfPrototypeCarteGpu() {
     const p = new URLSearchParams();
     p.set('appv', String(window.APP_VERSION || ''));
+    p.set('sia', String(window.NPF_SIA_DATA_REVISION || ''));      // v18.32 : le prototype n'affiche pas les zones d'une autre révision
     try {
         const c = map.getCenter();
         p.set('lat', c.lat.toFixed(5));
