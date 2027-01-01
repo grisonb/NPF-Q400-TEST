@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
-Mise à jour : 31/12/2026
-Version de travail actuelle : TEST v18.32
+Mise à jour : 01/01/2027
+Version de travail actuelle : TEST v18.33
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -685,7 +685,11 @@ NON IMPLÉMENTÉ / OUVERT :
 - v18.31 : trafic SafeSky, zones drone, Moyens Nationaux et équipe dessinés par la carte GPU (plus aucun élément de page), avion du pilote
   au-dessus du trafic, liste des avions suivis gardée en mémoire, DIAG « Trafic et mémoire », bas de l'écran ; POUSSÉE le 31/12/2026 (8475e49) ; trafic et bas de l'écran VALIDÉS sur iPad.
 - v18.32 : AIRAC 13/26 ; données SIA de la carte GPU fabriquées par l'app et gardées (src/452) ; fond de la carte GPU à 50 et 100 NM ;
-  une mise à jour n'est plus prise pour un plantage. COMMIT LOCAL, NON POUSSÉE ; À MESURER sur iPad.
+  une mise à jour n'est plus prise pour un plantage. POUSSÉE le 31/12/2026 (423580e) ; PLANTAGES EN BOUCLE sur iPad le 01/01/2027 (carte actuelle,
+  380 avions SafeSky) : défaut ancien, corrigé en v18.33.
+- v18.33 : carte actuelle : image de chaque avion SafeSky limitée à son vecteur (1 984 Mo -> 75 Mo pour 400 avions) ; SafeSky éteint reste éteint ;
+  plus de rendu du trafic à chaque commune ; mode allégé après une ouverture ratée et trace de chaque ouverture (src/025) ; données SIA de la carte
+  GPU jamais fabriquées pendant l'ouverture. COMMIT LOCAL, NON POUSSÉE ; À MESURER sur iPad.
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2587,6 +2591,68 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.33 — PLANTAGES EN BOUCLE AVEC BEAUCOUP D'AVIONS SAFESKY SUR LA CARTE ACTUELLE ; BOUTON SAFESKY ; MODE ALLÉGÉ ; TRACE DES OUVERTURES
+Date : 01/01/2027
+Base fonctionnelle : v18.32 (commit 423580e, poussée le 31/12/2026). Seule la TEST change. sia.js, formules, calculs et moteur de tuiles :
+INCHANGÉS (dans src/100, seules les minuteries de démarrage des calques HT, Routes et trafic changent).
+Fichiers : src/025 (NOUVEAU), 010, 030, 100, 140, 150, 450, 452, src/ORDER.txt, carte-gpu.js, numéros de version.
+Service worker : sw-v18-33_ouverture-protegee-trafic-leger.
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- v18.32 poussée le 31/12/2026 (423580e) ; GitHub Pages vérifié (11 fichiers identiques au dépôt).
+- iPad, 01/01/2027 (DIAG 19:30:42) : 5 lancements en 2 min 36 s, puis « Un problème récurrent est survenu ». Carte GPU désactivée, 377 à 380 avions.
+  Couper SafeSky ne changeait rien ; avec « seulement les avions suivis », plus de plantage.
+- Fond à 50 et 100 NM, zones 13/26, durée de fabrication : toujours À MESURER sur iPad. Trois VRP de Valence sans aérodrome (LU-NW, LU-SE, LU-E) et
+  fréquences CTR : À REVOIR avec un eAIP.
+
+1. CAUSE
+- Sur la carte actuelle, chaque avion portait une image de 560 x 560 points pour son vecteur vitesse (4,8 Mo sur l'écran Retina). Mesure Chrome des images
+  gardées, 0 / 100 / 200 / 300 / 400 avions : 422 / 918 / 1414 / 1910 / 2406 Mo, IDENTIQUE en v18.30, v18.31 et v18.32. Défaut présent depuis
+  l'ajout de ce vecteur (août 2026, code déjà là en v14.79). La v18.31 ne l'avait supprimé que sur la carte GPU, et l'avait écrit.
+- Pourquoi maintenant : le 31/12 au soir, au démarrage, SafeSky recevait 0 avion ; les 360 à 417 avions sont arrivés après un changement de filtre, carte GPU
+  affichée. Le 01/01, carte GPU désactivée : la carte actuelle a dû porter 380 avions pour la première fois.
+- Heure de l'arrêt : le trafic est posé sur la carte environ 10 s après « Couches annexes programmées » ; pour la session arrêtée entre 19:30:32 et
+  19:30:36, cela tombe vers 19:30:34.
+- La raison pour laquelle la carte GPU était désactivée n'est pas dans le DIAG : NON PROUVÉE.
+- sia.js 13/26, service worker, rechargement voulu, minuteries : écartés (même mémoire et mêmes rendus v18.31 / v18.32, aucune boucle de rechargement).
+
+2. CORRECTIONS
+- Vecteur : image limitée au tracé (6 665 points carrés en moyenne au lieu de 313 600). 422 / 441 / 459 / 478 / 497 Mo pour 0 à 400 avions : +75 Mo au lieu de
+  +1 984. Comparaison de 28 avions (vitesses, caps, virages) : 28 pixels différents sur 3,9 millions (Chrome), 15 (WebKit), invisibles.
+- Bouton SafeSky : au démarrage, une minuterie rallumait SafeSky 10 s plus tard et enregistrait « allumé », même après un appui pour l'éteindre (reproduit).
+  Elle respecte maintenant le bouton ; même garde pour les lignes HT et les Routes. Éteindre retire tous les avions aussitôt et reste éteint ensuite.
+- Plus de lecture ni de rendu du trafic à chaque commune affichée : SafeSky suit son rythme normal (5 s).
+- MODE ALLÉGÉ (src/025) après une ouverture ratée : SafeSky limité aux avions suivis, carte GPU non ouverte ; après deux de suite, lignes HT et Routes masquées
+  aussi. Message avec « Réglage normal ». Les réglages gardés ne changent pas, les zones SIA restent affichées. Ouverture réussie = 60 s à l'écran ; page
+  quittée, arrière-plan ou mise à jour : pas un plantage.
+- TRACE : à chaque étape de l'ouverture puis chaque minute, avions, éléments Leaflet et mémoire estimée, images du trafic comprises ; le dernier arrêt est dans
+  le DIAG (« Ouverture protégée », « Dernier arrêt de l'app à l'écran »).
+- ÉTAPE 7 : en v18.32, les données SIA étaient fabriquées PENDANT l'ouverture de la carte GPU. Maintenant : carte GPU affichée d'abord (terrains, pistes),
+  message « pas encore affichés », fabrication 20 s au moins après le lancement, en pause pendant les gestes, par morceaux gardés, avec reprise.
+
+3. PÉRENNE v2026.69 (lecture seule, NON MODIFIÉE) : mêmes défauts (image de 560 points, rallumage de SafeSky, rendu à chaque commune). À DÉCIDER.
+4. PLAFOND D'AVIONS sur la carte actuelle (150 plus proches, suivis et en alerte toujours gardés) : NON IMPLÉMENTÉ, À DÉCIDER si l'iPad le demande.
+
+ESSAIS (PC, aucun appel aux vrais services)
+- Mémoire de la page WebKit, carte actuelle, 400 avions, sur 20 s : v18.32 1 331 -> 1 590 Mo ; v18.33 1 129 -> 1 140 Mo. Premier dessin de 400 avions :
+  0,4 à 0,5 s sous Chrome, avant comme après ; sous WebKit 0,9 s (v18.33) contre 1,0 à 3,6 s (v18.30 à v18.32), mesure très variable.
+- SafeSky éteint 5 s après le lancement : rallumé à 12 s en v18.32, reste éteint en v18.33 (26 s suivies), et au lancement suivant.
+- Mode allégé 9/9 (WebKit) ; vrai arrêt de la page, une puis deux fois 2/2 (Chrome). Étape 7 : 9/9 Chrome et 9/9 WebKit, reprise identique à l'octet près.
+- Service worker réel 15/15 (mise à jour v18.32 -> v18.33, hors ligne) ; Moyens Nationaux 13/13, 8/8, 16/16 sur les deux navigateurs ; cercle 14/14 ; nr130 13/13.
+- Carte GPU : trafic 22/22 et 21/21 ; fond 20 à 200 NM 4/4 et 4/4 ; météo 9/9 ; autres cartes 11/11 ; communes et HT 5/5 ; redémarrages 4/4 ; feu 3/3, 7/7 ;
+  radar 17/17, foudre 18/18. Bas de l'écran 1/1. AIRAC affiché : 13/26 du 24/12/2026.
+- Appuis : D-OTHER 20 et terrains 32, même résultat sur les deux cartes. L'essai « terrains, zoom 11 » sort KO (aucune fenêtre ouverte aux 4 points choisis,
+  sur aucune des deux cartes) : même KO en v18.31 et v18.32, critère de l'essai à revoir, pas une régression.
+
+LIMITES
+- Rien n'est mesuré sur iPad. WebKit sur PC ne garde pas les images comme l'iPad : sa mémoire totale ne montre pas le gain, qui est mesuré image par image
+  sous Chrome.
+- 400 avions sur la carte actuelle restent lents à animer sous WebKit sur PC (1 à 2 images par seconde, comme en v18.32) : fluidité À MESURER sur iPad.
+- Un arrêt après les 60 premières secondes est tracé dans le DIAG, mais ne déclenche pas le mode allégé.
+
+STATUT : À MESURER sur iPad. COMMIT LOCAL, NON POUSSÉE.
+
 
 VERSION TEST v18.32 — AIRAC 13/26 ; DONNÉES SIA DE LA CARTE GPU FABRIQUÉES PAR L'APP (ÉTAPE 7) ; FOND À 50 ET 100 NM ; FAUX PLANTAGE À LA MISE À JOUR
 Date : 31/12/2026

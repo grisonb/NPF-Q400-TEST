@@ -1,5 +1,5 @@
 /*
- * NPF-Q400 TEST v18.32 — CARTE GPU (essai), étape 1 : socle (v18.24) et vol minimal (v18.25 : feu, PÉLIC, traits, ligne
+ * NPF-Q400 TEST v18.33 — CARTE GPU (essai), étape 1 : socle (v18.24) et vol minimal (v18.25 : feu, PÉLIC, traits, ligne
  * rouge, Feu -> BASE).
  * - Module chargé SEULEMENT quand la « Carte GPU (essai) » est activée (src/450_carte_gpu.js : fenêtre de choix de carte).
  * - Vit DANS index.html, sous la carte actuelle (Leaflet) : celle-ci reste la référence (position, échelle, suivi, calculs) ;
@@ -11,7 +11,7 @@
  * - PÉLIC, feu, traits, ligne rouge, Feu -> BASE (v18.25) : tracés, étiquettes et états RELUS dans la carte actuelle par
  *   src/450 (mêmes points, mêmes couleurs, mêmes étiquettes) ; ici, seulement leur dessin.
  */
-const APPV = 'v18.32';
+const APPV = 'v18.33';
 const MAPLIBRE_VERSION = '6.17.0';
 const MAPLIBRE_DOSSIER = 'maplibre-6.17.0';
 const MAX_DALLES_CACHE = 100;
@@ -1642,6 +1642,21 @@ export async function majReglages() {
     if (r === revisionPrefs) return;
     revisionPrefs = r;
     mesurer('zones et points SIA refaits', () => {
+        const compo = composer();
+        reposer('zones', compo);
+        reposer('points', compo);
+        majSelonEchelle(true);
+    });
+}
+/* v18.33 — zones et points SIA arrivés après l'ouverture (src/452) : posés sur place, sans refaire la carte. */
+export function remplacerSia(sia) {
+    DONNEES = sia.donnees;
+    ZONES_URL = sia.zones;
+    POINTS_URL = sia.points;
+    lirePreferences(DONNEES);
+    revisionPrefs = JSON.stringify(PREFS);
+    if (!map || !stylePret || contextePerduA) return;
+    mesurer('zones et points SIA posés', () => {
         const compo = composer();
         reposer('zones', compo);
         reposer('points', compo);

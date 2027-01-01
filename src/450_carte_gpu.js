@@ -723,7 +723,7 @@ function preparerNpfCarteGpuBanc() {
 function appendNpfCarteGpuDiagLines(lines) {
     const S = npfCarteGpu;
     lines.push('');
-    lines.push('################ CARTE GPU (v18.32) ################');
+    lines.push('################ CARTE GPU (v18.33) ################');
     lines.push('Mode de carte : ' + (npfCarteGpuActive ? 'carte GPU (essai)' : 'carte actuelle') + ' | réglage « Carte GPU (essai) » : ' + (isNpfCarteGpuDemandee() ? 'activé' : 'désactivé') + ' | ouvertures : ' + S.ouvertures);
     if (!S.ouvertures) { lines.push('Carte GPU jamais ouverte depuis le lancement : aucun code GPU chargé.'); return; }
     try { lines.push('Mémoire estimée : ' + (S.module && npfCarteGpuActive ? S.module.memoire().texte : 'carte GPU fermée')); } catch (_) {}
@@ -909,7 +909,7 @@ async function ouvrirNpfCarteGpu() {
             texteCalques: texteNpfCarteGpuCalques,
             vueDuPilote: recevoirNpfCarteGpuVue,
             marge: () => S.marge || 0,
-            mouvement: pilote => { S.dernierMouvement = performance.now(); if (S.fenetre || S.poignee) placerNpfCarteGpuFenetre(); if (pilote) suspendreNpfCarteGpuTrafic(); },
+            mouvement: pilote => { S.dernierMouvement = performance.now(); if (pilote) S.dernierGeste = S.dernierMouvement; if (S.fenetre || S.poignee) placerNpfCarteGpuFenetre(); if (pilote) suspendreNpfCarteGpuTrafic(); },
             zoomCommence: () => { cancelTwoFingerRulerTimer(); if (!twoFingerRulerActive) twoFingerRulerStartPoints = null; },     // règle v17.11 (src/090) : un pincement reconnu ne devient jamais la règle
             stylePelic: () => S.stylePelic || (S.stylePelic = lireNpfCarteGpuStylePelic()),
             appui: appuiNpfCarteGpu,
@@ -997,6 +997,8 @@ async function ouvrirNpfCarteGpu() {
     fermerNpfCarteGpuMessage();
     majNpfCarteGpuBandeau();
     noterNpfCarteGpu('carte GPU affichée');
+    npfOuverture.etape('carte GPU affichée');
+    if (npfCarteGpuSia.aFabriquer) preparerNpfCarteGpuSia();        // v18.33 (src/452) : jamais pendant l'ouverture
     if (S.messageOuverture) { afficherNpfCarteGpuMessage(S.messageOuverture, { dureeMs: 12000 }); S.messageOuverture = ''; }
     return true;
 }
@@ -1118,9 +1120,10 @@ function ajouterNpfCarteGpuLigne(liste) {
         /* L'app s'est arrêtée pendant l'ouverture de la carte GPU : pas de seconde tentative toute seule. */
         try { localStorage.setItem(NPF_CARTE_GPU_CLE, '0'); localStorage.removeItem(NPF_CARTE_GPU_LANCEMENT_CLE); } catch (_) {}
         npfCarteGpu.retours.push({ a: Date.now(), raison: 'app arrêtée pendant l’ouverture précédente' });
-        setTimeout(() => afficherNpfCarteGpuMessage('Carte GPU désactivée : l’app s’est arrêtée pendant sa dernière ouverture.', { dureeMs: 15000 }), 3000);
+        if (!npfOuverture.allegee) setTimeout(() => afficherNpfCarteGpuMessage('Carte GPU désactivée : l’app s’est arrêtée pendant sa dernière ouverture.', { dureeMs: 15000 }), 3000);
         return;
     }
+    if (npfOuverture.allegee) return;        // v18.33 (src/025) : réglage gardé, ouverte par « Réglage normal » ou par la fenêtre de choix de carte
     /* Démarrage de l'app inchangé : la carte actuelle s'affiche d'abord, puis la carte GPU prend le relais. */
     let parti = false;
     const partir = () => { if (parti) return; parti = true; setTimeout(() => ouvrirNpfCarteGpu(), 1500); };

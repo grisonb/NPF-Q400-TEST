@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.32';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.33';
 
 
 /*
@@ -487,6 +487,7 @@ const NPF_STARTUP_DIAGNOSTIC = (() => {
 
 window.NPF_STARTUP_DIAGNOSTIC = NPF_STARTUP_DIAGNOSTIC;
 function npfStartupDiagMark(key, label, detail = '') {
+    try { window.npfOuverture.etape(label); } catch (_) {}       // v18.33 (src/025)
     return NPF_STARTUP_DIAGNOSTIC.mark(key, label, detail);
 }
 function npfStartupDiagHasMark(key) {
@@ -3343,7 +3344,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.32 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.33 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -4849,6 +4850,7 @@ function buildNpfStartupDiagnosticExportText() {
         + (runtime.glrLastError ? ' (' + runtime.glrLastError + ')' : '')
     );
     try { appendNpfTraficMemoireLines(lines); } catch (_) {}       // v18.31
+    try { npfOuverture.lignes(lines); } catch (_) {}       // v18.33
     const restoredDiag = runtime.diagRestoredSession;
     if (restoredDiag) {
         lines.push(
@@ -6045,6 +6047,98 @@ const SIA_OFFICIAL_AIRPORT_RADIO_META = Object.freeze({"source":"SIA officiel �
 const SIA_OFFICIAL_AIRPORT_SERVICE_ROWS = Object.freeze([["LF04","A/A","123.350",0,"HX","","","","XML-SIA"],["LFAB","A/A","119.005",0,"H24","","","","XML-SIA"],["LFAC","AFIS","119.485",0,"HO","","","","XML-SIA"],["LFAC","A/A","119.485",0,"HX","HX","Absence ATS.","","XML-SIA"],["LFAD","A/A","122.305",0,"HO","","","","XML-SIA"],["LFAF","A/A","123.355",0,"HX","","","","XML-SIA"],["LFAG","A/A","129.805",0,"HX","","","","XML-SIA"],["LFAI","A/A","127.980",0,"HX","","","","XML-SIA"],["LFAQ","TWR","136.360",0,"HO","","","ALBERT - TOUR","AIXM"],["LFAQ","AFIS","136.360",0,"HO","","","","XML-SIA"],["LFAQ","A/A","136.360",0,"HX","","Absence ATS","","XML-SIA"],["LFAS","A/A","123.180",0,"HX","","","","XML-SIA"],["LFAT","TWR","118.455",0,"HO","","","LE TOUQUET - TOUR","AIXM"],["LFAT","A/A","118.455",0,"HX","","","","XML-SIA"],["LFAU","A/A","122.505",0,"HX","","","","XML-SIA"],["LFAV","AFIS","122.605",0,"HO","","","","XML-SIA"],["LFAV","A/A","122.605",0,"HO","","Absence ATS","","XML-SIA"],["LFAY","A/A","119.890",0,"H24","","","","XML-SIA"],["LFBA","TWR","121.305",0,"HO","","","AGEN - TOUR","AIXM"],["LFBA","A/A","121.305",0,"HX","","Absence ATS.","","XML-SIA"],["LFBC","TWR","118.400",0,"OTHER","HOR ATS","","CAZAUX - TOUR","AIXM"],["LFBC","TWR","121.500",0,"OTHER","HOR ATS","","CAZAUX - TOUR","AIXM"],["LFBC","TWR","122.100",0,"OTHER","HOR ATS","","CAZAUX - TOUR","AIXM"],["LFBC","TWR","243.000",0,"OTHER","HOR ATS","","CAZAUX - TOUR","AIXM"],["LFBC","TWR","257.800",0,"OTHER","HOR ATS","","CAZAUX - TOUR","AIXM"],["LFBC","TWR","375.975",0,"OTHER","HOR ATS","","CAZAUX - TOUR","AIXM"],["LFBD","TWR","118.305",0,"H24","","","MERIGNAC - TOUR","AIXM"],["LFBE","TWR","119.805",0,"HO","","","BERGERAC - TOUR","AIXM"],["LFBF","AFIS","118.805",0,"HO","","","","XML-SIA"],["LFBG","TWR","120.075",0,"HX","HOR ATS","Air/Sol VHF / Air/Ground VHF","COGNAC - TOUR","AIXM"],["LFBG","TWR","122.100",0,"HX","HOR ATS","Roulage VHF / Taxiing VHF","COGNAC - TOUR","AIXM"],["LFBG","TWR","253.200",0,"HX","HOR ATS","Air/Sol UHF / Air/Ground UHF","COGNAC - TOUR","AIXM"],["LFBG","TWR","257.800",0,"HX","HOR ATS","Roulage UHF / Taxiing UHF","COGNAC - TOUR","AIXM"],["LFBH","TWR","118.005",0,"HO","","","LA ROCHELLE - TOUR","AIXM"],["LFBI","TWR","118.505",0,"HO","","","POITIERS - TOUR","AIXM"],["LFBK","AFIS","118.405",0,"HO","HO","","","XML-SIA"],["LFBK","A/A","118.405",0,"HX","HX","Absence AFIS","","XML-SIA"],["LFBL","TWR","119.555",0,"HO","","","LIMOGES - TOUR","AIXM"],["LFBL","A/A","119.555",0,"HX","HX","Absence ATS","","XML-SIA"],["LFBM","TWR","122.100",0,"HO","","","MARSAN - TOUR","AIXM"],["LFBM","TWR","142.750",0,"HO","","","MARSAN - TOUR","AIXM"],["LFBM","TWR","257.800",0,"HO","","","MARSAN - TOUR","AIXM"],["LFBM","TWR","282.350",0,"HO","","","MARSAN - TOUR","AIXM"],["LFBN","AFIS","119.105",0,"HO","","","","XML-SIA"],["LFBO","TWR","118.105",0,"H24","","","BLAGNAC - TOUR","AIXM"],["LFBO","AFIS","121.830",0,"HX","0630-1845 MON,#TUE, WED, THU#0630-1645 FRI","Service non rendu en LVP, horaires indicatifs pouvant être modifiés sans préavis.","","XML-SIA"],["LFBP","TWR","124.155",0,"HO","","","PAU - TOUR","AIXM"],["LFBR","TWR","123.205",0,"HO","","HOR ATS / ATS SKED","MURET - TOUR","AIXM"],["LFBS","TWR","118.040",0,"HO","","","BISCARROSSE - TOUR","AIXM"],["LFBT","TWR","119.055",0,"HX","","","LOURDES - TOUR","AIXM"],["LFBU","AFIS","123.155",0,"HO","HO","","","XML-SIA"],["LFBU","A/A","123.155",0,"HX","HX","Absence ATS","","XML-SIA"],["LFBX","AFIS","118.780",0,"HO","","","","XML-SIA"],["LFBY","TWR","40.800",0,"HO","","NIL","DAX - TOUR","AIXM"],["LFBY","TWR","118.325",0,"HO","","NIL","DAX - TOUR","AIXM"],["LFBY","TWR","336.550",0,"HO","","O/R","DAX - TOUR","AIXM"],["LFBZ","TWR","118.705",0,"HO","","","BIARRITZ - TOUR","AIXM"],["LFCA","A/A","120.055",0,"HX","","","","XML-SIA"],["LFCC","AFIS","119.230",0,"HO","","","","XML-SIA"],["LFCD","A/A","120.405",0,"HX","","","","XML-SIA"],["LFCE","A/A","120.190",0,"HX","","","","XML-SIA"],["LFCF","A/A","119.635",0,"HJ","","","","XML-SIA"],["LFCG","A/A","118.255",0,"HX","","","","XML-SIA"],["LFCH","AFIS","119.080",0,"HO","","","","XML-SIA"],["LFCH","A/A","119.080",0,"HX","HX","Absence ATS.","","XML-SIA"],["LFCI","AFIS","118.955",0,"HO","","Voir/See AD 2 LFCI.22","","XML-SIA"],["LFCJ","A/A","118.155",0,"HX","","","","XML-SIA"],["LFCK","AFIS","118.505",0,"HO","","","","XML-SIA"],["LFCK","A/A","118.505",0,"HX","","Absence ATS.","","XML-SIA"],["LFCL","TWR","122.705",0,"HO","","","LASBORDES - TOUR","AIXM"],["LFCM","A/A","120.805",0,"H24","","","","XML-SIA"],["LFCN","A/A","119.505",0,"H24","","","","XML-SIA"],["LFCO","A/A","118.780",0,"H24","H24","","","XML-SIA"],["LFCP","A/A","119.885",0,"HX","","","","XML-SIA"],["LFCQ","A/A","119.655",0,"HX","","","","XML-SIA"],["LFCR","TWR","118.130",0,"HO","","","RODEZ - TOUR","AIXM"],["LFCR","A/A","118.130",0,"HX","","Absence ATS.","","XML-SIA"],["LFCS","A/A","119.005",0,"HO","","","","XML-SIA"],["LFCT","A/A","123.355",0,"HX","","","","XML-SIA"],["LFCU","A/A","118.755",0,"HX","","","","XML-SIA"],["LFCW","A/A","123.605",0,"HX","","","","XML-SIA"],["LFCX","A/A","121.055",0,"HX","","","","XML-SIA"],["LFCY","AFIS","118.805",0,"HO","","exploitant : ville de ROYAN#","","XML-SIA"],["LFCY","A/A","118.805",0,"HX","","Absence AFIS","","XML-SIA"],["LFCZ","A/A","118.905",0,"HX","","","","XML-SIA"],["LFDA","A/A","118.980",0,"HX","","","","XML-SIA"],["LFDB","A/A","120.605",0,"HX","","","","XML-SIA"],["LFDC","A/A","119.785",0,"HX","","","","XML-SIA"],["LFDF","A/A","120.160",0,"HX","","","","XML-SIA"],["LFDG","A/A","119.955",0,"HX","","","","XML-SIA"],["LFDH","AFIS","123.005",0,"HO","","","","XML-SIA"],["LFDH","A/A","123.005",0,"HX","","Absence AFIS.","","XML-SIA"],["LFDI","A/A","120.655",0,"HX","","","","XML-SIA"],["LFDJ","AFIS","118.180",0,"HO","","","","XML-SIA"],["LFDK","A/A","118.455",0,"HX","","","","XML-SIA"],["LFDM","A/A","120.055",0,"HX","","","","XML-SIA"],["LFDN","AFIS","119.305",0,"HO","","","","XML-SIA"],["LFDP","A/A","120.205",0,"HX","","","","XML-SIA"],["LFDQ","A/A","119.530",0,"HX","","","","XML-SIA"],["LFDR","A/A","123.355",0,"HX","","","","XML-SIA"],["LFDS","A/A","118.155",0,"HX","","","","XML-SIA"],["LFDT","A/A","122.605",0,"HX","","","","XML-SIA"],["LFDV","A/A","119.230",0,"H24","H24","","","XML-SIA"],["LFDW","A/A","120.060",0,"HX","","","","XML-SIA"],["LFDX","A/A","119.565",0,"HX","HX","","","XML-SIA"],["LFDY","A/A","119.955",0,"HX","","","","XML-SIA"],["LFEA","AFIS","118.755",0,"HO","","","","XML-SIA"],["LFEA","A/A","118.755",0,"HX","HX","Absence ATS.","","XML-SIA"],["LFEB","A/A","119.765",0,"HX","","","","XML-SIA"],["LFEC","AFIS","118.105",0,"HO","","Exploitant : Ville d'Ouessant. - O/R pour transport et EVASAN.","","XML-SIA"],["LFEC","A/A","118.105",0,"HO","","Absence ATS.","","XML-SIA"],["LFED","A/A","129.755",0,"HX","","","","XML-SIA"],["LFEF","A/A","118.780",0,"HX","","","","XML-SIA"],["LFEI","A/A","118.755",0,"HO","","","","XML-SIA"],["LFEK","A/A","119.885",0,"HX","","","","XML-SIA"],["LFEL","A/A","123.355",0,"HX","","","","XML-SIA"],["LFEM","A/A","123.355",0,"HX","","","","XML-SIA"],["LFEN","A/A","120.090",0,"HX","","","","XML-SIA"],["LFEQ","AFIS","119.605",0,"HO","","Service saisonnier.","","XML-SIA"],["LFEQ","A/A","119.605",0,"HO","","Absence ATS.","","XML-SIA"],["LFER","A/A","119.930",0,"HX","","","","XML-SIA"],["LFES","A/A","129.805",0,"HX","","FR seulement","","XML-SIA"],["LFET","A/A","120.060",0,"HX","","","","XML-SIA"],["LFEV","A/A","118.840",0,"HX","","","","XML-SIA"],["LFEX","A/A","120.090",0,"HX","","","","XML-SIA"],["LFEY","AFIS","118.905",0,"HO","","","","XML-SIA"],["LFEZ","A/A","136.105",0,"HX","","","","XML-SIA"],["LFFB","A/A","123.155",0,"HX","","","","XML-SIA"],["LFFC","A/A","134.155",0,"HX","HX","","","XML-SIA"],["LFFD","A/A","118.980",0,"HX","","","","XML-SIA"],["LFFE","A/A","121.255",0,"HX","","","","XML-SIA"],["LFFG","A/A","123.355",0,"HX","","","","XML-SIA"],["LFFH","A/A","120.380",0,"HX","","","","XML-SIA"],["LFFI","A/A","118.205",0,"H24","","","","XML-SIA"],["LFFK","A/A","119.765",0,"HX","","","","XML-SIA"],["LFFL","A/A","122.055",0,"HX","","","","XML-SIA"],["LFFO","A/A","119.935",0,"HX","","","","XML-SIA"],["LFFQ","A/A","129.755",0,"HX","","","","XML-SIA"],["LFFV","A/A","125.255",0,"HX","","","","XML-SIA"],["LFFY","A/A","120.110",0,"HX","","","","XML-SIA"],["LFGA","TWR","119.000",0,"HO","","","COLMAR - TOUR","AIXM"],["LFGA","AFIS","119.000",0,"HO","","","","XML-SIA"],["LFGA","A/A","119.000",0,"HX","","Absence ATS.","","XML-SIA"],["LFGB","A/A","125.255",0,"HX","","Radiocommunications Air/Air","","XML-SIA"],["LFGC","A/A","126.880",0,"HX","","","","XML-SIA"],["LFGF","A/A","119.910",0,"HX","","","","XML-SIA"],["LFGG","A/A","119.515",0,"H24","H24","","","XML-SIA"],["LFGI","A/A","119.555",0,"HX","","","","XML-SIA"],["LFGJ","TWR","130.775",0,"HO","","","DOLE - TOUR","AIXM"],["LFGJ","AFIS","130.775",0,"HX","","","","XML-SIA"],["LFGJ","A/A","130.775",0,"HX","","Absence ATS.","","XML-SIA"],["LFGM","A/A","119.890",0,"HX","","","","XML-SIA"],["LFGO","A/A","118.180",0,"HX","","","","XML-SIA"],["LFGP","A/A","120.040",0,"HX","","","","XML-SIA"],["LFGR","A/A","119.765",0,"HX","","","","XML-SIA"],["LFGU","A/A","120.110",0,"HX","","","","XML-SIA"],["LFGW","A/A","125.255",0,"HX","","","","XML-SIA"],["LFGY","A/A","119.910",0,"HX","","","","XML-SIA"],["LFHA","A/A","118.155",0,"HX","","","","XML-SIA"],["LFHB","A/A","119.110",0,"HX","","","","XML-SIA"],["LFHC","A/A","119.785",0,"HX","","","","XML-SIA"],["LFHD","A/A","118.980",0,"HX","","","","XML-SIA"],["LFHE","A/A","118.805",0,"HX","","","","XML-SIA"],["LFHI","A/A","120.065",0,"HX","","","","XML-SIA"],["LFHJ","A/A","119.055",0,"HX","","","","XML-SIA"],["LFHM","A/A","132.055",0,"HX","","","","XML-SIA"],["LFHO","A/A","119.855",0,"HX","","","","XML-SIA"],["LFHP","AFIS","118.005",0,"HO","","","","XML-SIA"],["LFHQ","A/A","120.055",0,"H24","","","","XML-SIA"],["LFHS","A/A","118.455",0,"HO","","","","XML-SIA"],["LFHU","A/A","120.605",0,"HX","","","","XML-SIA"],["LFHV","A/A","118.255",0,"HX","","","","XML-SIA"],["LFHX","A/A","123.355",0,"HX","","","","XML-SIA"],["LFHY","AFIS","125.205",0,"HO","","","","XML-SIA"],["LFHY","A/A","125.205",0,"HX","","Absence AFIS","","XML-SIA"],["LFID","A/A","119.765",0,"H24","","","","XML-SIA"],["LFIL","A/A","119.510",0,"HX","","","","XML-SIA"],["LFIM","A/A","120.430",0,"HX","","","","XML-SIA"],["LFIP","A/A","118.755",0,"HX","","","","XML-SIA"],["LFIR","A/A","119.580",0,"HX","","","","XML-SIA"],["LFIT","A/A","118.855",0,"HX","","","","XML-SIA"],["LFIX","A/A","119.885",0,"H24","","","","XML-SIA"],["LFIY","A/A","120.240",0,"HX","","","","XML-SIA"],["LFJA","A/A","118.780",0,"HX","","","","XML-SIA"],["LFJL","TWR","122.075",0,"HO","","","LORRAINE - TOUR","AIXM"],["LFJL","A/A","122.075",0,"HX","","Absence ATS.","","XML-SIA"],["LFJR","AFIS","124.705",0,"HO","","","","XML-SIA"],["LFJR","A/A","124.705",0,"HX","","Absence AFIS.","","XML-SIA"],["LFJS","A/A","120.380",0,"HX","","","","XML-SIA"],["LFJT","A/A","119.785",0,"HX","","","","XML-SIA"],["LFJV","A/A","123.355",0,"HX","","","","XML-SIA"],["LFJY","A/A","120.405",0,"HX","","","","XML-SIA"],["LFKB","TWR","118.000",0,"H24","","","BASTIA - TOUR","AIXM"],["LFKC","TWR","123.200",0,"HO","","","CALVI - TOUR","AIXM"],["LFKF","TWR","120.300",0,"HX","","","FIGARI - TOUR","AIXM"],["LFKJ","TWR","118.080",0,"H24","","","AJACCIO - TOUR","AIXM"],["LFKO","A/A","118.505",0,"HO","","","","XML-SIA"],["LFKP","A/A","119.615",0,"HX","","","","XML-SIA"],["LFKS","TWR","118.350",0,"HX","HOR ATS","Air-Sol VHF - Veillée / VHF Air-Ground - Monitored","ZARA - TOUR","AIXM"],["LFKS","TWR","121.500",0,"HX","HOR ATS","Détresse - Veillée / Distress - Monitored","ZARA - TOUR","AIXM"],["LFKS","TWR","122.100",0,"HX","HOR ATS","Roulage VHF - Veillée / VHF taxiing - Monitored","ZARA - TOUR","AIXM"],["LFKS","TWR","243.000",0,"HX","HOR ATS","Détresse - Veillée / Distress - Monitored","ZARA - TOUR","AIXM"],["LFKS","TWR","257.800",0,"HX","HOR ATS","Roulage UHF - Veillée / UHF taxiing - Monitored","ZARA - TOUR","AIXM"],["LFKS","TWR","301.200",0,"HX","HOR ATS","Air-Sol UHF - Veillée / UHF Air-Ground - Monitored","ZARA - TOUR","AIXM"],["LFKX","A/A","118.755",0,"HX","","","","XML-SIA"],["LFLA","AFIS","129.805",0,"HO","","","","XML-SIA"],["LFLA","A/A","129.805",0,"HX","","Absence AFIS.","","XML-SIA"],["LFLB","TWR","118.305",0,"HO","","","CHAMBERY - TOUR","AIXM"],["LFLB","A/A","123.705",0,"HX","","Absence ATS","","XML-SIA"],["LFLC","TWR","118.630",0,"H24","","","CLERMONT - TOUR","AIXM"],["LFLD","AFIS","119.605",0,"HO","","","","XML-SIA"],["LFLD","A/A","119.605",0,"HX","","Absence AFIS.","","XML-SIA"],["LFLE","A/A","118.405",0,"HX","","","","XML-SIA"],["LFLG","TWR","121.000",0,"HO","","","LE VERSOUD - TOUR","AIXM"],["LFLG","A/A","121.000",0,"HX","","Absence ATS","","XML-SIA"],["LFLH","AFIS","118.605",0,"HO","","","","XML-SIA"],["LFLH","A/A","118.605",0,"HX","HX","Absence ATS.","","XML-SIA"],["LFLI","A/A","125.880",0,"HX","","","","XML-SIA"],["LFLJ","AFIS","120.080",0,"HO","","","","XML-SIA"],["LFLL","TWR","120.455",0,"H24","","","SAINT EX - TOUR","AIXM"],["LFLL","TWR","133.155",1,"H24","","TWR","SAINT EX - TOUR","AIXM"],["LFLM","A/A","119.005",0,"HO","","","","XML-SIA"],["LFLN","TWR","122.300",0,"HO","","","SAINT YAN - TOUR","AIXM"],["LFLO","AFIS","120.905",0,"HO","","EN sur demande / on request PPR PN 48 HR","","XML-SIA"],["LFLP","TWR","118.205",0,"HO","","","ANNECY - TOUR","AIXM"],["LFLP","AFIS","118.205",0,"NOTAM","","","","XML-SIA"],["LFLP","A/A","118.205",0,"HX","","Absence ATS.","","XML-SIA"],["LFLQ","A/A","119.885",0,"HX","","","","XML-SIA"],["LFLR","A/A","119.510",0,"HX","","","","XML-SIA"],["LFLS","TWR","119.305",0,"HO","","","GRENOBLE - TOUR","AIXM"],["LFLU","AFIS","120.105",0,"HO","","","","XML-SIA"],["LFLV","AFIS","121.405",0,"HO","","","","XML-SIA"],["LFLV","A/A","121.405",0,"HX","","Absence AFIS","","XML-SIA"],["LFLW","AFIS","118.330",0,"HO","","","","XML-SIA"],["LFLX","TWR","125.880",0,"HO","LUN-VEN : 0630-1100, 1230-1730#MON-FRI : 0630-1100, 1230-1730","","CHATEAUROUX - TOUR","AIXM"],["LFLX","TWR","133.805",1,"HX","","","CHATEAUROUX - TOUR","AIXM"],["LFLX","AFIS","125.880",0,"HO","LUN-VEN : 1100-1230, 1730-1900#SAM-DIM : 0700-1900#(1).#MON-FRI : 1100-1230, 1730-1900#SAT-SUN : 0700-1900#(1)","(1) En dehors de ces HOR, PPR PN 2HR TEL permanence gestionnaire.#(1) Outside these SKED, PPR 2HR TEL AD operator permanence","","XML-SIA"],["LFLX","AFIS","133.805",1,"HX","","","","XML-SIA"],["LFLY","TWR","118.105",0,"HO","","","BRON - TOUR","AIXM"],["LFMA","TWR","118.755",0,"HO","","","AIX - TOUR","AIXM"],["LFMC","TWR","121.500",0,"HX","HOR ATS","Urgence/Emergency","LE LUC - TOUR","AIXM"],["LFMC","TWR","123.000",0,"HX","HOR ATS","","LE LUC - TOUR","AIXM"],["LFMC","TWR","374.525",0,"HX","HOR ATS","CTL MIL","LE LUC - TOUR","AIXM"],["LFMD","TWR","118.630",0,"HO","","","CANNES - TOUR","AIXM"],["LFMD","TWR","120.780",0,"HO","","","LERINS - TOUR","AIXM"],["LFME","A/A","118.255",0,"HX","","","","XML-SIA"],["LFMF","A/A","119.055",0,"HX","","","","XML-SIA"],["LFMG","A/A","134.155",0,"HX","","","","XML-SIA"],["LFMH","TWR","119.255",0,"HO","","","SAINT ETIENNE - TOUR","AIXM"],["LFMH","AFIS","119.255",0,"HX","","","","XML-SIA"],["LFMH","A/A","119.255",0,"HX","HX","Absence ATS","","XML-SIA"],["LFMI","TWR","123.600",0,"HX","HOR ATS","","ISTRES - TOUR","AIXM"],["LFMI","TWR","257.800",0,"HX","HOR ATS","","ISTRES - TOUR","AIXM"],["LFMI","TWR","377.600",0,"HX","HOR ATS","","ISTRES - TOUR","AIXM"],["LFMK","TWR","134.505",0,"HO","","","CARCASSONNE - TOUR","AIXM"],["LFML","TWR","123.730",1,"H24","","","PROVENCE - TOUR","AIXM"],["LFML","TWR","133.105",0,"H24","","","PROVENCE - TOUR","AIXM"],["LFMN","TWR","118.705",0,"H24","","FREQ IFR et VFR en circuit d'aérodrome","NICE - TOUR","AIXM"],["LFMN","TWR","122.380",0,"H24","","FREQ réservée aux VFR en transit SA-EA et hélicoptères","NICE - TOUR","AIXM"],["LFMN","TWR","123.155",1,"H24","","","NICE - TOUR","AIXM"],["LFMO","TWR","122.100",0,"HX","HOR ATS","SOL/GND#Commune Roulage VHF / Common to VHF Taxiing","ORANGE - TOUR","AIXM"],["LFMO","TWR","128.950",0,"HX","HOR ATS","AIR SOL/TWR#Particulière TWR VHF / Particular to VHF TWR","ORANGE - TOUR","AIXM"],["LFMO","TWR","257.800",0,"HX","HOR ATS","SOL/GND#Combiné Roulage UHF / Combined to UHF Taxiing","ORANGE - TOUR","AIXM"],["LFMO","TWR","388.775",0,"HX","HOR ATS","AIR SOL /TWR#Particulière TWR, réservée aux militaires/ Particular to UHF TWR, RESERVED TO MIL","ORANGE - TOUR","AIXM"],["LFMP","TWR","118.305",0,"HO","","","PERPIGNAN - TOUR","AIXM"],["LFMP","A/A","118.305",0,"HX","HX","Absence ATS","","XML-SIA"],["LFMQ","AFIS","119.005",0,"HX","","","","XML-SIA"],["LFMS","A/A","130.205",0,"HX","","","","XML-SIA"],["LFMT","TWR","118.205",0,"H24","","","MONTPELLIER - TOUR","AIXM"],["LFMT","TWR","118.780",0,"H24","","","MONTPELLIER - TOUR","AIXM"],["LFMU","TWR","120.175",0,"HO","","","BEZIERS - TOUR","AIXM"],["LFMU","A/A","120.175",0,"HX","","Absence ATS","","XML-SIA"],["LFMV","TWR","122.605",0,"HO","","","AVIGNON - TOUR","AIXM"],["LFMW","A/A","118.905",0,"HX","","","","XML-SIA"],["LFMX","A/A","122.305",0,"HO","","","","XML-SIA"],["LFMY","TWR","122.100",0,"HX","HOR ATS","","SALON - TOUR","AIXM"],["LFMY","TWR","130.300",0,"HX","HOR ATS","Particulière Air-Sol VHF/Particular Air-Groung VHF","SALON - TOUR","AIXM"],["LFMY","TWR","232.125",0,"HX","HOR ATS","Particulière Air-Sol UHF/Particular UHF Air-Ground","SALON - TOUR","AIXM"],["LFMY","TWR","257.800",0,"HX","HOR ATS","","SALON - TOUR","AIXM"],["LFMZ","AFIS","121.205",0,"HO","","","","XML-SIA"],["LFMZ","A/A","121.205",0,"HX","","Absence ATS.","","XML-SIA"],["LFNA","AFIS","119.105",0,"HO","","","","XML-SIA"],["LFNB","AFIS","119.605",0,"HO","","","","XML-SIA"],["LFNE","A/A","119.580",0,"HX","","","","XML-SIA"],["LFNF","A/A","118.155",0,"HX","","","","XML-SIA"],["LFNG","A/A","120.605",0,"HX","","","","XML-SIA"],["LFNH","A/A","118.180",0,"H24","H24","","","XML-SIA"],["LFNL","A/A","122.505",0,"HX","","","","XML-SIA"],["LFNO","A/A","120.430",0,"HX","","","","XML-SIA"],["LFNQ","A/A","119.910",0,"HX","","","","XML-SIA"],["LFNR","A/A","118.330",0,"HX","","","","XML-SIA"],["LFNS","A/A","120.055",0,"HX","","","","XML-SIA"],["LFNT","A/A","123.355",0,"HX","","","","XML-SIA"],["LFNU","A/A","119.540",0,"HX","","","","XML-SIA"],["LFNV","A/A","120.060",0,"HX","","","","XML-SIA"],["LFNW","A/A","120.005",0,"HX","","","","XML-SIA"],["LFNZ","A/A","118.455",0,"HX","","","","XML-SIA"],["LFOA","TWR","122.100",0,"HO","","NIL","AVORD - TOUR","AIXM"],["LFOA","TWR","142.225",0,"HO","","Particulière/particular to TWR - Réservée MIL","AVORD - TOUR","AIXM"],["LFOA","TWR","257.800",0,"HO","","Combiné/combined to TWR - Zone OTAN","AVORD - TOUR","AIXM"],["LFOA","TWR","398.550",0,"HO","","Particulière/particular to TWR - 50 NM - Réservée MIL","AVORD - TOUR","AIXM"],["LFOB","TWR","121.405",0,"HO","","","BEAUVAIS - TOUR","AIXM"],["LFOB","TWR","123.985",1,"HO","","#Canal 8.33","BEAUVAIS - TOUR","AIXM"],["LFOC","A/A","125.625",0,"H24","H24","","","XML-SIA"],["LFOD","A/A","120.605",0,"HX","","","","XML-SIA"],["LFOE","TWR","119.700",0,"HO","","Fréq. veillée TWR","EVREUX - TOUR","AIXM"],["LFOE","TWR","122.100",0,"HO","","","EVREUX - TOUR","AIXM"],["LFOE","TWR","125.375",0,"HO","","","EVREUX - TOUR","AIXM"],["LFOE","TWR","257.800",0,"HO","","Combinée TWR","EVREUX - TOUR","AIXM"],["LFOE","TWR","399.525",0,"HO","","Utilisable par l'APP / Available for the APP ( PO / QRA)","EVREUX - TOUR","AIXM"],["LFOF","A/A","118.330",0,"HX","","","","XML-SIA"],["LFOH","AFIS","135.205",0,"HO","","","","XML-SIA"],["LFOH","A/A","135.205",0,"HX","","Absence AFIS","","XML-SIA"],["LFOI","A/A","120.060",0,"HX","","","","XML-SIA"],["LFOJ","TWR","121.500",0,"HO","HOR ATS","Freq veillée/Monitored frequency","BRICY - TOUR","AIXM"],["LFOJ","TWR","122.100",0,"HO","HOR ATS","Freq veillée/Monitored frequency","BRICY - TOUR","AIXM"],["LFOJ","TWR","124.800",0,"HO","HOR ATS","Freq veillée/Monitored frequency","BRICY - TOUR","AIXM"],["LFOJ","TWR","243.000",0,"HO","HOR ATS","Freq veillée/Monitored frequency","BRICY - TOUR","AIXM"],["LFOJ","TWR","257.800",0,"HO","HOR ATS","Freq veillée/Monitored frequency","BRICY - TOUR","AIXM"],["LFOJ","TWR","378.750",0,"HO","HOR ATS","Freq veillée/Monitored frequency","BRICY - TOUR","AIXM"],["LFOK","TWR","129.405",0,"HO","","","VATRY - TOUR","AIXM"],["LFOK","AFIS","129.405",0,"HO","","Hors HOR ATC.","","XML-SIA"],["LFOK","A/A","129.405",0,"HX","","Absence ATS.","","XML-SIA"],["LFOL","A/A","126.855",0,"HX","","","","XML-SIA"],["LFOM","A/A","128.930",0,"HX","","","","XML-SIA"],["LFON","A/A","118.205",0,"HX","","","","XML-SIA"],["LFOO","A/A","123.355",0,"HX","","","","XML-SIA"],["LFOP","TWR","120.200",0,"HO","","","ROUEN - TOUR","AIXM"],["LFOP","A/A","120.200",0,"HX","","Absence ATS","","XML-SIA"],["LFOQ","AFIS","118.455",0,"HO","","","","XML-SIA"],["LFOR","A/A","119.205",0,"HX","","","","XML-SIA"],["LFOT","TWR","124.400",0,"NOTAM","","Extension possible.","TOURS - TOUR","AIXM"],["LFOT","AFIS","124.400",0,"NOTAM","","extension possible.","","XML-SIA"],["LFOU","AFIS","120.405",0,"HO","","Exploitant: Cholet Agglomération.","","XML-SIA"],["LFOU","A/A","120.405",0,"HX","","Absence AFIS.","","XML-SIA"],["LFOV","AFIS","120.805",0,"HO","","","","XML-SIA"],["LFOV","A/A","120.805",0,"HX","","Absence AFIS","","XML-SIA"],["LFOX","A/A","119.050",0,"HO","","","","XML-SIA"],["LFOZ","AFIS","122.405",0,"HO","","","","XML-SIA"],["LFOZ","A/A","122.405",0,"HX","","Absence AFIS","","XML-SIA"],["LFPA","A/A","119.505",0,"HX","","","","XML-SIA"],["LFPB","TWR","118.405",1,"HO","","","LE BOURGET - TOUR","AIXM"],["LFPB","TWR","118.930",0,"HO","","FREQ pour TKOF et APCH finale toute condition MTO.","LE BOURGET - TOUR","AIXM"],["LFPD","A/A","119.230",0,"H24","","","","XML-SIA"],["LFPE","TWR","120.155",0,"HO","","","MEAUX - TOUR","AIXM"],["LFPE","A/A","120.155",0,"HX","","Absence ATS","","XML-SIA"],["LFPF","A/A","120.430",0,"HX","","","","XML-SIA"],["LFPG","TWR","118.655",0,"H24","","Canal 8.33","DE GAULLE - TOUR","AIXM"],["LFPG","TWR","119.255",0,"H24","","Canal 8.33","DE GAULLE - TOUR","AIXM"],["LFPG","TWR","119.630",0,"H24","","Fréquence feu. Fire frequency. Canal 8.33","DE GAULLE - TOUR","AIXM"],["LFPG","TWR","120.655",1,"H24","","Canal 8.33","DE GAULLE - TOUR","AIXM"],["LFPG","TWR","120.905",0,"H24","","Canal 8.33","DE GAULLE - TOUR","AIXM"],["LFPG","TWR","123.605",0,"H24","","Canal 8.33","DE GAULLE - TOUR","AIXM"],["LFPG","TWR","125.330",1,"H24","","Canal 8.33","DE GAULLE - TOUR","AIXM"],["LFPH","A/A","123.930",0,"HX","","","","XML-SIA"],["LFPK","A/A","122.205",0,"HX","","","","XML-SIA"],["LFPL","TWR","118.605",0,"HO","","","LOGNES - TOUR","AIXM"],["LFPM","TWR","121.105",0,"HO","","","MELUN - TOUR","AIXM"],["LFPM","AFIS","121.105",0,"HO","","","","XML-SIA"],["LFPN","TWR","119.305",1,"HO","","COS 25 NM/FL 030.","TOUSSUS - TOUR","AIXM"],["LFPN","TWR","120.755",0,"HO","","","TOUSSUS - TOUR","AIXM"],["LFPO","TWR","118.705",0,"HO","","","ORLY - TOUR","AIXM"],["LFPO","TWR","120.505",0,"HO","","Fréquence supplétive/Auxilliary frequency.","ORLY - TOUR","AIXM"],["LFPO","TWR","135.005",0,"HO","","FREQ \" FIRE \".","ORLY - TOUR","AIXM"],["LFPO","A/A","131.510",0,"H24","","FREQ Zone Industrielle Nord. FR seulement/only.","","XML-SIA"],["LFPP","A/A","120.405",0,"HX","","","","XML-SIA"],["LFPQ","A/A","120.230",0,"HX","","","","XML-SIA"],["LFPT","TWR","121.205",0,"HO","","25NM/FL40.","PONTOISE - TOUR","AIXM"],["LFPU","A/A","120.055",0,"H24","","","","XML-SIA"],["LFPV","TWR","121.750",0,"HX","HOR ATS","Fréquence SOL / Ground frequency","VILLA - TOUR","AIXM"],["LFPV","TWR","128.950",0,"HX","HOR ATS","Fréquence TOUR / Tower frequency","VILLA - TOUR","AIXM"],["LFPV","TWR","243.000",0,"HX","HOR ATS","","VILLA - TOUR","AIXM"],["LFPV","TWR","257.800",0,"HX","HOR ATS","Fréquence SOL / Ground frequency","VILLA - TOUR","AIXM"],["LFPV","TWR","343.175",0,"HX","HOR ATS","","VILLA - TOUR","AIXM"],["LFPX","TWR","129.530",0,"HO","","","CHAVENAY - TOUR","AIXM"],["LFPZ","TWR","118.005",0,"HO","","","SAINT CYR - TOUR","AIXM"],["LFPZ","A/A","118.005",0,"HX","","Absence ATS.","","XML-SIA"],["LFQA","AFIS","134.930",0,"HO","","","","XML-SIA"],["LFQA","A/A","134.930",0,"HO","","Absence AFIS","","XML-SIA"],["LFQB","AFIS","123.730",0,"HO","","","","XML-SIA"],["LFQB","A/A","123.730",0,"HX","","Absence AFIS","","XML-SIA"],["LFQE","TWR","118.950",0,"HX","HOR ATS","","ETAIN - TOUR","AIXM"],["LFQG","AFIS","120.605",0,"HO","","","","XML-SIA"],["LFQG","A/A","120.605",0,"HX","","Absence AFIS","","XML-SIA"],["LFQJ","A/A","121.005",0,"HX","","","","XML-SIA"],["LFQK","A/A","118.980",0,"HX","","","","XML-SIA"],["LFQL","A/A","123.355",0,"HX","","","","XML-SIA"],["LFQM","AFIS","122.205",0,"HO","","","","XML-SIA"],["LFQM","A/A","122.205",0,"HO","","Absence AFIS","","XML-SIA"],["LFQO","A/A","122.005",0,"HX","","","","XML-SIA"],["LFQP","TWR","129.800",0,"HX","HOR ATS","","PHALSBOURG - TOUR","AIXM"],["LFQP","TWR","397.375",0,"HX","HOR ATS","","PHALSBOURG - TOUR","AIXM"],["LFQQ","TWR","118.555",0,"HO","","","LILLE - TOUR","AIXM"],["LFQT","TWR","119.080",0,"HO","","","MERVILLE - TOUR","AIXM"],["LFQV","A/A","126.855",0,"HO","","","","XML-SIA"],["LFQW","A/A","118.155",0,"HX","","","","XML-SIA"],["LFRB","TWR","120.105",0,"HO","","Canal 8.33","BRETAGNE - TOUR","AIXM"],["LFRC","AFIS","119.630",0,"HO","","","","XML-SIA"],["LFRD","TWR","120.155",0,"HO","","Canal 8.33","DINARD - TOUR","AIXM"],["LFRE","AFIS","121.405",0,"HO","","","","XML-SIA"],["LFRF","A/A","118.105",0,"HX","","","","XML-SIA"],["LFRG","TWR","118.305",0,"HO","","Canal 8.33","DEAUVILLE - TOUR","AIXM"],["LFRH","TWR","122.700",0,"HO","","","LORIENT - TOUR","AIXM"],["LFRH","TWR","281.550",0,"HO","","Réservé MIL.","LORIENT - TOUR","AIXM"],["LFRH","AFIS","122.700",0,"HX","","","LORIENT - INFO","AIXM"],["LFRI","AFIS","119.905",0,"HO","","","","XML-SIA"],["LFRI","A/A","119.905",0,"HO","","Absence AFIS","","XML-SIA"],["LFRJ","TWR","119.200",0,"HO","","","LANDI - TOUR","AIXM"],["LFRJ","TWR","119.700",0,"HO","","","LANDI - TOUR","AIXM"],["LFRJ","TWR","233.750",0,"HO","","","LANDI - TOUR","AIXM"],["LFRJ","TWR","257.800",0,"HO","","","LANDI - TOUR","AIXM"],["LFRK","TWR","134.530",0,"HO","","Canal/Channel 8.33","CAEN - TOUR","AIXM"],["LFRK","A/A","134.530",0,"HX","","Absence ATS","","XML-SIA"],["LFRL","TWR","121.500",0,"HX","HOR ATS","Urgence/Emergency","LANVEOC - TOUR","AIXM"],["LFRL","TWR","123.200",0,"HX","HOR ATS","","LANVEOC - TOUR","AIXM"],["LFRL","TWR","378.075",0,"HX","HOR ATS","","LANVEOC - TOUR","AIXM"],["LFRM","AFIS","125.905",0,"HO","","","","XML-SIA"],["LFRM","A/A","125.905",0,"HX","","Absence AFIS","","XML-SIA"],["LFRN","TWR","120.505",0,"H24","","","RENNES - TOUR","AIXM"],["LFRO","AFIS","118.405",0,"HO","","Canal/Channel 8.33 KHz","","XML-SIA"],["LFRP","A/A","118.255",0,"HX","","","","XML-SIA"],["LFRQ","TWR","118.630",0,"NOTAM","","Canal 8.33","QUIMPER - TOUR","AIXM"],["LFRQ","A/A","118.630",0,"HX","","Absence ATS","","XML-SIA"],["LFRS","TWR","118.655",0,"HO","","","NANTES - TOUR","AIXM"],["LFRT","AFIS","118.455",0,"HX","","","","XML-SIA"],["LFRU","AFIS","118.505",0,"HO","","","","XML-SIA"],["LFRV","AFIS","122.605",0,"HO","","","","XML-SIA"],["LFRV","A/A","122.605",0,"HX","","Absence ATS.","","XML-SIA"],["LFRW","A/A","119.785",0,"HX","","","","XML-SIA"],["LFRZ","TWR","118.955",0,"HO","","Canal 8.33","SAINT NAZAIRE - TOUR","AIXM"],["LFRZ","A/A","118.955",0,"HO","","Absence ATS","","XML-SIA"],["LFSB","TWR","118.305",0,"H24","","Canal 8.33. Pour décollage et approche finale.","BALE - TOUR","AIXM"],["LFSB","TWR","129.250",0,"H24","","Canal 25. Supplétive sur instruction ATC","BALE - TOUR","AIXM"],["LFSD","AFIS","118.330",0,"HO","","","","XML-SIA"],["LFSD","A/A","118.330",0,"HX","","Absence AFIS.","","XML-SIA"],["LFSG","AFIS","120.205",0,"HO","","","","XML-SIA"],["LFSH","A/A","120.630",0,"HX","","","","XML-SIA"],["LFSI","TWR","122.100",0,"HX","HOR ATS","Roulage/Taxiing","SAINT DIZIER - TOUR","AIXM"],["LFSI","TWR","140.175",0,"HX","HOR ATS","Alignement décollage/Alignment for take-off","SAINT DIZIER - TOUR","AIXM"],["LFSI","TWR","243.000",0,"HX","HOR ATS","","SAINT DIZIER - TOUR","AIXM"],["LFSI","TWR","257.800",0,"HX","HOR ATS","Roulage/Taxiing","SAINT DIZIER - TOUR","AIXM"],["LFSI","TWR","374.875",0,"HX","HOR ATS","Alignement décollage/Alignment for take-off","SAINT DIZIER - TOUR","AIXM"],["LFSL","TWR","121.130",0,"HO","HO (voir/see NOTAM)","","BRIVE - TOUR","AIXM"],["LFSL","AFIS","121.130",0,"HX","HX (voir/see NOTAM)","Extension possible : voir HOR TWR / see TWR SKED","","XML-SIA"],["LFSM","AFIS","132.030",0,"HO","","","","XML-SIA"],["LFSM","A/A","132.030",0,"HX","","Absence ATS","","XML-SIA"],["LFSN","AFIS","119.605",0,"HO","HO","","","XML-SIA"],["LFSO","TWR","130.275",0,"HX","HOR ATS","Air/Sol VHF - Veillée / Air/Ground VHF - Monitored","OCHEY - TOUR","AIXM"],["LFSO","TWR","257.800",0,"HX","HOR ATS","Roulage UHF - Veillée / Taxiing UHF - Monitored","OCHEY - TOUR","AIXM"],["LFSP","A/A","135.705",0,"HX","","","","XML-SIA"],["LFSS","A/A","119.915",0,"HX","","","","XML-SIA"],["LFST","TWR","119.250",0,"H24","","","STRASBOURG - TOUR","AIXM"],["LFSV","A/A","119.785",0,"HX","","","","XML-SIA"],["LFSW","A/A","120.185",0,"HX","","","","XML-SIA"],["LFSX","TWR","121.500",0,"HX","HOR ATS","Veillée / monitored","LUXEUIL - TOUR","AIXM"],["LFSX","TWR","122.100",0,"HX","HOR ATS","Veillée / monitored .","LUXEUIL - TOUR","AIXM"],["LFSX","TWR","123.300",0,"HX","HOR ATS","","LUXEUIL - TOUR","AIXM"],["LFSX","TWR","243.000",0,"HX","HOR ATS","Veillée / monitored","LUXEUIL - TOUR","AIXM"],["LFSX","TWR","244.350",0,"HX","HOR ATS","Particulière tour / Particular to tower. Veillée / monitored","LUXEUIL - TOUR","AIXM"],["LFSX","TWR","257.800",0,"HX","HOR ATS","Veillée / monitored. Combiné/combined - OTAN","LUXEUIL - TOUR","AIXM"],["LFTF","TWR","118.275",0,"HO","","RAI","CUERS - TOUR","AIXM"],["LFTF","TWR","119.700",1,"HO","","","CUERS - TOUR","AIXM"],["LFTF","TWR","122.700",0,"HO","","","CUERS - TOUR","AIXM"],["LFTH","TWR","121.000",0,"HX","HOR ATS","","HYERES - TOUR","AIXM"],["LFTH","TWR","121.500",0,"HX","HOR ATS","","HYERES - TOUR","AIXM"],["LFTH","TWR","121.800",0,"HX","HOR ATS","","HYERES - TOUR","AIXM"],["LFTH","TWR","243.000",0,"HX","HOR ATS","","HYERES - TOUR","AIXM"],["LFTH","TWR","257.800",0,"HX","HOR ATS","","HYERES - TOUR","AIXM"],["LFTH","TWR","343.325",0,"HX","HOR ATS","FREQ Principale / Main FREQ","HYERES - TOUR","AIXM"],["LFTW","TWR","123.205",0,"HO","","","GARONS - TOUR","AIXM"],["LFTZ","AFIS","118.130",0,"HO","","","","XML-SIA"],["LFXA","TWR","122.100",0,"HX","ATS SKED","Veille assurée en cas d'activation de la TWR annoncée par NOTAM.","AMBERIEU - TOUR","AIXM"],["LFXA","TWR","243.000",0,"HX","ATS SKED","Veille assurée en cas d'activation de la TWR annoncée par NOTAM.","AMBERIEU - TOUR","AIXM"],["LFXA","TWR","257.800",0,"HX","ATS SKED","Veille assurée en cas d'activation de la TWR annoncée par NOTAM.","AMBERIEU - TOUR","AIXM"],["LFXA","A/A","129.755",0,"HX","","Auto INFO - Fréq club","","XML-SIA"],["LFXB","A/A","122.400",0,"HX","","","","XML-SIA"],["LFXU","A/A","122.955",0,"HX","","","","XML-SIA"],["LFYG","A/A","122.930",0,"HX","","","","XML-SIA"],["LFYR","A/A","119.075",0,"HX","","","","XML-SIA"],["LFYS","A/A","118.625",0,"HX","","","","XML-SIA"]]);
 const SIA_OFFICIAL_AIRPORT_OPERATIONAL_GROUP_ROWS = Object.freeze([["LF04",[["123.350","A/A"]],"A/A"],["LFAB",[["119.005","A/A"]],"A/A"],["LFAC",[["119.485","AFIS-A/A"]],"AFIS-A/A"],["LFAD",[["122.305","A/A"]],"A/A"],["LFAF",[["123.355","A/A"]],"A/A"],["LFAG",[["129.805","A/A"]],"A/A"],["LFAI",[["127.980","A/A"]],"A/A"],["LFAQ",[["136.360","TWR-AFIS-A/A"]],"TWR-AFIS-A/A"],["LFAS",[["123.180","A/A"]],"A/A"],["LFAT",[["118.455","TWR-A/A"]],"TWR-A/A"],["LFAU",[["122.505","A/A"]],"A/A"],["LFAV",[["122.605","AFIS-A/A"]],"AFIS-A/A"],["LFAY",[["119.890","A/A"]],"A/A"],["LFBA",[["121.305","TWR-A/A"]],"TWR-A/A"],["LFBC",[["118.400","TWR"]],"TWR"],["LFBD",[["118.305","TWR"]],"TWR"],["LFBE",[["119.805","TWR"]],"TWR"],["LFBF",[["118.805","AFIS"]],"AFIS"],["LFBG",[["120.075","TWR"]],"TWR"],["LFBH",[["118.005","TWR"]],"TWR"],["LFBI",[["118.505","TWR"]],"TWR"],["LFBK",[["118.405","AFIS-A/A"]],"AFIS-A/A"],["LFBL",[["119.555","TWR-A/A"]],"TWR-A/A"],["LFBM",[["122.100","TWR"]],"TWR"],["LFBN",[["119.105","AFIS"]],"AFIS"],["LFBO",[["118.105","TWR"],["121.830","AFIS"]],"TWR-AFIS"],["LFBP",[["124.155","TWR"]],"TWR"],["LFBR",[["123.205","TWR"]],"TWR"],["LFBS",[["118.040","TWR"]],"TWR"],["LFBT",[["119.055","TWR"]],"TWR"],["LFBU",[["123.155","AFIS-A/A"]],"AFIS-A/A"],["LFBX",[["118.780","AFIS"]],"AFIS"],["LFBY",[["118.325","TWR"]],"TWR"],["LFBZ",[["118.705","TWR"]],"TWR"],["LFCA",[["120.055","A/A"]],"A/A"],["LFCC",[["119.230","AFIS"]],"AFIS"],["LFCD",[["120.405","A/A"]],"A/A"],["LFCE",[["120.190","A/A"]],"A/A"],["LFCF",[["119.635","A/A"]],"A/A"],["LFCG",[["118.255","A/A"]],"A/A"],["LFCH",[["119.080","AFIS-A/A"]],"AFIS-A/A"],["LFCI",[["118.955","AFIS"]],"AFIS"],["LFCJ",[["118.155","A/A"]],"A/A"],["LFCK",[["118.505","AFIS-A/A"]],"AFIS-A/A"],["LFCL",[["122.705","TWR"]],"TWR"],["LFCM",[["120.805","A/A"]],"A/A"],["LFCN",[["119.505","A/A"]],"A/A"],["LFCO",[["118.780","A/A"]],"A/A"],["LFCP",[["119.885","A/A"]],"A/A"],["LFCQ",[["119.655","A/A"]],"A/A"],["LFCR",[["118.130","TWR-A/A"]],"TWR-A/A"],["LFCS",[["119.005","A/A"]],"A/A"],["LFCT",[["123.355","A/A"]],"A/A"],["LFCU",[["118.755","A/A"]],"A/A"],["LFCW",[["123.605","A/A"]],"A/A"],["LFCX",[["121.055","A/A"]],"A/A"],["LFCY",[["118.805","AFIS-A/A"]],"AFIS-A/A"],["LFCZ",[["118.905","A/A"]],"A/A"],["LFDA",[["118.980","A/A"]],"A/A"],["LFDB",[["120.605","A/A"]],"A/A"],["LFDC",[["119.785","A/A"]],"A/A"],["LFDF",[["120.160","A/A"]],"A/A"],["LFDG",[["119.955","A/A"]],"A/A"],["LFDH",[["123.005","AFIS-A/A"]],"AFIS-A/A"],["LFDI",[["120.655","A/A"]],"A/A"],["LFDJ",[["118.180","AFIS"]],"AFIS"],["LFDK",[["118.455","A/A"]],"A/A"],["LFDM",[["120.055","A/A"]],"A/A"],["LFDN",[["119.305","AFIS"]],"AFIS"],["LFDP",[["120.205","A/A"]],"A/A"],["LFDQ",[["119.530","A/A"]],"A/A"],["LFDR",[["123.355","A/A"]],"A/A"],["LFDS",[["118.155","A/A"]],"A/A"],["LFDT",[["122.605","A/A"]],"A/A"],["LFDV",[["119.230","A/A"]],"A/A"],["LFDW",[["120.060","A/A"]],"A/A"],["LFDX",[["119.565","A/A"]],"A/A"],["LFDY",[["119.955","A/A"]],"A/A"],["LFEA",[["118.755","AFIS-A/A"]],"AFIS-A/A"],["LFEB",[["119.765","A/A"]],"A/A"],["LFEC",[["118.105","AFIS-A/A"]],"AFIS-A/A"],["LFED",[["129.755","A/A"]],"A/A"],["LFEF",[["118.780","A/A"]],"A/A"],["LFEI",[["118.755","A/A"]],"A/A"],["LFEK",[["119.885","A/A"]],"A/A"],["LFEL",[["123.355","A/A"]],"A/A"],["LFEM",[["123.355","A/A"]],"A/A"],["LFEN",[["120.090","A/A"]],"A/A"],["LFEQ",[["119.605","AFIS-A/A"]],"AFIS-A/A"],["LFER",[["119.930","A/A"]],"A/A"],["LFES",[["129.805","A/A"]],"A/A"],["LFET",[["120.060","A/A"]],"A/A"],["LFEV",[["118.840","A/A"]],"A/A"],["LFEX",[["120.090","A/A"]],"A/A"],["LFEY",[["118.905","AFIS"]],"AFIS"],["LFEZ",[["136.105","A/A"]],"A/A"],["LFFB",[["123.155","A/A"]],"A/A"],["LFFC",[["134.155","A/A"]],"A/A"],["LFFD",[["118.980","A/A"]],"A/A"],["LFFE",[["121.255","A/A"]],"A/A"],["LFFG",[["123.355","A/A"]],"A/A"],["LFFH",[["120.380","A/A"]],"A/A"],["LFFI",[["118.205","A/A"]],"A/A"],["LFFK",[["119.765","A/A"]],"A/A"],["LFFL",[["122.055","A/A"]],"A/A"],["LFFO",[["119.935","A/A"]],"A/A"],["LFFQ",[["129.755","A/A"]],"A/A"],["LFFV",[["125.255","A/A"]],"A/A"],["LFFY",[["120.110","A/A"]],"A/A"],["LFGA",[["119.000","TWR-AFIS-A/A"]],"TWR-AFIS-A/A"],["LFGB",[["125.255","A/A"]],"A/A"],["LFGC",[["126.880","A/A"]],"A/A"],["LFGF",[["119.910","A/A"]],"A/A"],["LFGG",[["119.515","A/A"]],"A/A"],["LFGI",[["119.555","A/A"]],"A/A"],["LFGJ",[["130.775","TWR-AFIS-A/A"]],"TWR-AFIS-A/A"],["LFGM",[["119.890","A/A"]],"A/A"],["LFGO",[["118.180","A/A"]],"A/A"],["LFGP",[["120.040","A/A"]],"A/A"],["LFGR",[["119.765","A/A"]],"A/A"],["LFGU",[["120.110","A/A"]],"A/A"],["LFGW",[["125.255","A/A"]],"A/A"],["LFGY",[["119.910","A/A"]],"A/A"],["LFHA",[["118.155","A/A"]],"A/A"],["LFHB",[["119.110","A/A"]],"A/A"],["LFHC",[["119.785","A/A"]],"A/A"],["LFHD",[["118.980","A/A"]],"A/A"],["LFHE",[["118.805","A/A"]],"A/A"],["LFHI",[["120.065","A/A"]],"A/A"],["LFHJ",[["119.055","A/A"]],"A/A"],["LFHM",[["132.055","A/A"]],"A/A"],["LFHO",[["119.855","A/A"]],"A/A"],["LFHP",[["118.005","AFIS"]],"AFIS"],["LFHQ",[["120.055","A/A"]],"A/A"],["LFHS",[["118.455","A/A"]],"A/A"],["LFHU",[["120.605","A/A"]],"A/A"],["LFHV",[["118.255","A/A"]],"A/A"],["LFHX",[["123.355","A/A"]],"A/A"],["LFHY",[["125.205","AFIS-A/A"]],"AFIS-A/A"],["LFID",[["119.765","A/A"]],"A/A"],["LFIL",[["119.510","A/A"]],"A/A"],["LFIM",[["120.430","A/A"]],"A/A"],["LFIP",[["118.755","A/A"]],"A/A"],["LFIR",[["119.580","A/A"]],"A/A"],["LFIT",[["118.855","A/A"]],"A/A"],["LFIX",[["119.885","A/A"]],"A/A"],["LFIY",[["120.240","A/A"]],"A/A"],["LFJA",[["118.780","A/A"]],"A/A"],["LFJL",[["122.075","TWR-A/A"]],"TWR-A/A"],["LFJR",[["124.705","AFIS-A/A"]],"AFIS-A/A"],["LFJS",[["120.380","A/A"]],"A/A"],["LFJT",[["119.785","A/A"]],"A/A"],["LFJV",[["123.355","A/A"]],"A/A"],["LFJY",[["120.405","A/A"]],"A/A"],["LFKB",[["118.000","TWR"]],"TWR"],["LFKC",[["123.200","TWR"]],"TWR"],["LFKF",[["120.300","TWR"]],"TWR"],["LFKJ",[["118.080","TWR"]],"TWR"],["LFKO",[["118.505","A/A"]],"A/A"],["LFKP",[["119.615","A/A"]],"A/A"],["LFKS",[["118.350","TWR"]],"TWR"],["LFKX",[["118.755","A/A"]],"A/A"],["LFLA",[["129.805","AFIS-A/A"]],"AFIS-A/A"],["LFLB",[["118.305","TWR"],["123.705","A/A"]],"TWR-A/A"],["LFLC",[["118.630","TWR"]],"TWR"],["LFLD",[["119.605","AFIS-A/A"]],"AFIS-A/A"],["LFLE",[["118.405","A/A"]],"A/A"],["LFLG",[["121.000","TWR-A/A"]],"TWR-A/A"],["LFLH",[["118.605","AFIS-A/A"]],"AFIS-A/A"],["LFLI",[["125.880","A/A"]],"A/A"],["LFLJ",[["120.080","AFIS"]],"AFIS"],["LFLL",[["120.455","TWR"]],"TWR"],["LFLM",[["119.005","A/A"]],"A/A"],["LFLN",[["122.300","TWR"]],"TWR"],["LFLO",[["120.905","AFIS"]],"AFIS"],["LFLP",[["118.205","TWR-AFIS-A/A"]],"TWR-AFIS-A/A"],["LFLQ",[["119.885","A/A"]],"A/A"],["LFLR",[["119.510","A/A"]],"A/A"],["LFLS",[["119.305","TWR"]],"TWR"],["LFLU",[["120.105","AFIS"]],"AFIS"],["LFLV",[["121.405","AFIS-A/A"]],"AFIS-A/A"],["LFLW",[["118.330","AFIS"]],"AFIS"],["LFLX",[["125.880","TWR-AFIS"]],"TWR-AFIS"],["LFLY",[["118.105","TWR"]],"TWR"],["LFMA",[["118.755","TWR"]],"TWR"],["LFMC",[["123.000","TWR"]],"TWR"],["LFMD",[["118.630","TWR"]],"TWR"],["LFME",[["118.255","A/A"]],"A/A"],["LFMF",[["119.055","A/A"]],"A/A"],["LFMG",[["134.155","A/A"]],"A/A"],["LFMH",[["119.255","TWR-AFIS-A/A"]],"TWR-AFIS-A/A"],["LFMI",[["123.600","TWR"]],"TWR"],["LFMK",[["134.505","TWR"]],"TWR"],["LFML",[["133.105","TWR"]],"TWR"],["LFMN",[["118.705","TWR"]],"TWR"],["LFMO",[["122.100","TWR"]],"TWR"],["LFMP",[["118.305","TWR-A/A"]],"TWR-A/A"],["LFMQ",[["119.005","AFIS"]],"AFIS"],["LFMS",[["130.205","A/A"]],"A/A"],["LFMT",[["118.205","TWR"]],"TWR"],["LFMU",[["120.175","TWR-A/A"]],"TWR-A/A"],["LFMV",[["122.605","TWR"]],"TWR"],["LFMW",[["118.905","A/A"]],"A/A"],["LFMX",[["122.305","A/A"]],"A/A"],["LFMY",[["122.100","TWR"]],"TWR"],["LFMZ",[["121.205","AFIS-A/A"]],"AFIS-A/A"],["LFNA",[["119.105","AFIS"]],"AFIS"],["LFNB",[["119.605","AFIS"]],"AFIS"],["LFNE",[["119.580","A/A"]],"A/A"],["LFNF",[["118.155","A/A"]],"A/A"],["LFNG",[["120.605","A/A"]],"A/A"],["LFNH",[["118.180","A/A"]],"A/A"],["LFNL",[["122.505","A/A"]],"A/A"],["LFNO",[["120.430","A/A"]],"A/A"],["LFNQ",[["119.910","A/A"]],"A/A"],["LFNR",[["118.330","A/A"]],"A/A"],["LFNS",[["120.055","A/A"]],"A/A"],["LFNT",[["123.355","A/A"]],"A/A"],["LFNU",[["119.540","A/A"]],"A/A"],["LFNV",[["120.060","A/A"]],"A/A"],["LFNW",[["120.005","A/A"]],"A/A"],["LFNZ",[["118.455","A/A"]],"A/A"],["LFOA",[["122.100","TWR"]],"TWR"],["LFOB",[["121.405","TWR"]],"TWR"],["LFOC",[["125.625","A/A"]],"A/A"],["LFOD",[["120.605","A/A"]],"A/A"],["LFOE",[["119.700","TWR"]],"TWR"],["LFOF",[["118.330","A/A"]],"A/A"],["LFOH",[["135.205","AFIS-A/A"]],"AFIS-A/A"],["LFOI",[["120.060","A/A"]],"A/A"],["LFOJ",[["122.100","TWR"]],"TWR"],["LFOK",[["129.405","TWR-AFIS-A/A"]],"TWR-AFIS-A/A"],["LFOL",[["126.855","A/A"]],"A/A"],["LFOM",[["128.930","A/A"]],"A/A"],["LFON",[["118.205","A/A"]],"A/A"],["LFOO",[["123.355","A/A"]],"A/A"],["LFOP",[["120.200","TWR-A/A"]],"TWR-A/A"],["LFOQ",[["118.455","AFIS"]],"AFIS"],["LFOR",[["119.205","A/A"]],"A/A"],["LFOT",[["124.400","TWR-AFIS"]],"TWR-AFIS"],["LFOU",[["120.405","AFIS-A/A"]],"AFIS-A/A"],["LFOV",[["120.805","AFIS-A/A"]],"AFIS-A/A"],["LFOX",[["119.050","A/A"]],"A/A"],["LFOZ",[["122.405","AFIS-A/A"]],"AFIS-A/A"],["LFPA",[["119.505","A/A"]],"A/A"],["LFPB",[["118.930","TWR"]],"TWR"],["LFPD",[["119.230","A/A"]],"A/A"],["LFPE",[["120.155","TWR-A/A"]],"TWR-A/A"],["LFPF",[["120.430","A/A"]],"A/A"],["LFPG",[["118.655","TWR"]],"TWR"],["LFPH",[["123.930","A/A"]],"A/A"],["LFPK",[["122.205","A/A"]],"A/A"],["LFPL",[["118.605","TWR"]],"TWR"],["LFPM",[["121.105","TWR-AFIS"]],"TWR-AFIS"],["LFPN",[["120.755","TWR"]],"TWR"],["LFPO",[["118.705","TWR"],["131.510","A/A"]],"TWR-A/A"],["LFPP",[["120.405","A/A"]],"A/A"],["LFPQ",[["120.230","A/A"]],"A/A"],["LFPT",[["121.205","TWR"]],"TWR"],["LFPU",[["120.055","A/A"]],"A/A"],["LFPV",[["121.750","TWR"]],"TWR"],["LFPX",[["129.530","TWR"]],"TWR"],["LFPZ",[["118.005","TWR-A/A"]],"TWR-A/A"],["LFQA",[["134.930","AFIS-A/A"]],"AFIS-A/A"],["LFQB",[["123.730","AFIS-A/A"]],"AFIS-A/A"],["LFQE",[["118.950","TWR"]],"TWR"],["LFQG",[["120.605","AFIS-A/A"]],"AFIS-A/A"],["LFQJ",[["121.005","A/A"]],"A/A"],["LFQK",[["118.980","A/A"]],"A/A"],["LFQL",[["123.355","A/A"]],"A/A"],["LFQM",[["122.205","AFIS-A/A"]],"AFIS-A/A"],["LFQO",[["122.005","A/A"]],"A/A"],["LFQP",[["129.800","TWR"]],"TWR"],["LFQQ",[["118.555","TWR"]],"TWR"],["LFQT",[["119.080","TWR"]],"TWR"],["LFQV",[["126.855","A/A"]],"A/A"],["LFQW",[["118.155","A/A"]],"A/A"],["LFRB",[["120.105","TWR"]],"TWR"],["LFRC",[["119.630","AFIS"]],"AFIS"],["LFRD",[["120.155","TWR"]],"TWR"],["LFRE",[["121.405","AFIS"]],"AFIS"],["LFRF",[["118.105","A/A"]],"A/A"],["LFRG",[["118.305","TWR"]],"TWR"],["LFRH",[["122.700","TWR-AFIS"]],"TWR-AFIS"],["LFRI",[["119.905","AFIS-A/A"]],"AFIS-A/A"],["LFRJ",[["119.200","TWR"]],"TWR"],["LFRK",[["134.530","TWR-A/A"]],"TWR-A/A"],["LFRL",[["123.200","TWR"]],"TWR"],["LFRM",[["125.905","AFIS-A/A"]],"AFIS-A/A"],["LFRN",[["120.505","TWR"]],"TWR"],["LFRO",[["118.405","AFIS"]],"AFIS"],["LFRP",[["118.255","A/A"]],"A/A"],["LFRQ",[["118.630","TWR-A/A"]],"TWR-A/A"],["LFRS",[["118.655","TWR"]],"TWR"],["LFRT",[["118.455","AFIS"]],"AFIS"],["LFRU",[["118.505","AFIS"]],"AFIS"],["LFRV",[["122.605","AFIS-A/A"]],"AFIS-A/A"],["LFRW",[["119.785","A/A"]],"A/A"],["LFRZ",[["118.955","TWR-A/A"]],"TWR-A/A"],["LFSB",[["118.305","TWR"]],"TWR"],["LFSD",[["118.330","AFIS-A/A"]],"AFIS-A/A"],["LFSG",[["120.205","AFIS"]],"AFIS"],["LFSH",[["120.630","A/A"]],"A/A"],["LFSI",[["122.100","TWR"]],"TWR"],["LFSL",[["121.130","TWR-AFIS"]],"TWR-AFIS"],["LFSM",[["132.030","AFIS-A/A"]],"AFIS-A/A"],["LFSN",[["119.605","AFIS"]],"AFIS"],["LFSO",[["130.275","TWR"]],"TWR"],["LFSP",[["135.705","A/A"]],"A/A"],["LFSS",[["119.915","A/A"]],"A/A"],["LFST",[["119.250","TWR"]],"TWR"],["LFSV",[["119.785","A/A"]],"A/A"],["LFSW",[["120.185","A/A"]],"A/A"],["LFSX",[["122.100","TWR"]],"TWR"],["LFTF",[["118.275","TWR"]],"TWR"],["LFTH",[["121.000","TWR"]],"TWR"],["LFTW",[["123.205","TWR"]],"TWR"],["LFTZ",[["118.130","AFIS"]],"AFIS"],["LFXA",[["122.100","TWR"],["129.755","A/A"]],"TWR-A/A"],["LFXB",[["122.400","A/A"]],"A/A"],["LFXU",[["122.955","A/A"]],"A/A"],["LFYG",[["122.930","A/A"]],"A/A"],["LFYR",[["119.075","A/A"]],"A/A"],["LFYS",[["118.625","A/A"]],"A/A"]]);
 
+/* ==========================================================================
+   v18.33 — OUVERTURE PROTÉGÉE : trace de chaque étape et mode allégé après une ouverture ratée
+   - Chaque étape du démarrage est gardée avec la mémoire estimée (images du trafic comprises) et le nombre d'éléments Leaflet. Si iPadOS arrête
+     l'app, la trace de cette ouverture est dans le DIAG suivant.
+   - Ensuite une ligne par minute, tant que l'app est à l'écran. Ouverture « finie » après 60 s à l'écran. Une page quittée, passée en arrière-plan ou rechargée volontairement (mise à jour) n'est pas ratée.
+   - MODE ALLÉGÉ après une ouverture ratée : SafeSky limité aux avions suivis, carte GPU non ouverte ; après deux ratées de suite ou plus, lignes HT et Routes
+     masquées aussi. Message avec un bouton « Réglage normal ». Les réglages gardés ne changent pas : l'ouverture suivante est normale si celle-ci se
+     termine. Les zones SIA restent toujours affichées.
+   ========================================================================== */
+const NPF_OUVERTURE_CLE = 'npfQ400TestOuvertureV1';
+const NPF_OUVERTURE_RATEE_CLE = 'npfQ400TestOuvertureRateeV1';
+const NPF_OUVERTURE_FINIE_MS = 60000;
+const npfOuverture = window.npfOuverture = (() => {
+    const lire = cle => { try { const v = JSON.parse(localStorage.getItem(cle) || 'null'); return v && Number.isFinite(v.a) ? v : null; } catch (_) { return null; } };
+    const memorise = cle => { try { return localStorage.getItem(cle) === 'true'; } catch (_) { return false; } };
+    const avant = lire(NPF_OUVERTURE_CLE);
+    const voulu = !!avant && (Number(window.__npfRechargementVoulu) || 0) >= avant.a;
+    const ratee = !!avant && avant.etat === 'ouverture' && !voulu, arreteeApres = !!avant && avant.etat === 'finie' && !avant.fermee && !voulu;
+    const echecs = !avant || avant.etat === 'finie' ? 0 : (Number(avant.echecs) || 0) + (ratee ? 1 : 0);
+    if (ratee || arreteeApres) try { localStorage.setItem(NPF_OUVERTURE_RATEE_CLE, JSON.stringify(avant)); } catch (_) {}
+    const O = {
+        allegee: echecs > 0, echecs, derniereRatee: lire(NPF_OUVERTURE_RATEE_CLE),
+        suivisSeulement: echecs > 0, calquesMasques: echecs > 1,
+        moi: { a: Date.now(), v: String(window.APP_VERSION || ''), etat: 'ouverture', echecs, etapes: [] }
+    };
+    let visibleMs = 0, ecritA = -Infinity, minuterie = null, mesureA = -Infinity, mesure = null;
+    const ecrire = () => {
+        clearTimeout(minuterie);
+        minuterie = null;
+        ecritA = performance.now();
+        try { localStorage.setItem(NPF_OUVERTURE_CLE, JSON.stringify(O.moi)); } catch (_) {}
+    };
+    const mesurer = () => {
+        const t = performance.now();
+        if (mesure && t - mesureA < 250) return mesure;
+        let mo = null, avions = null, leaflet = null, n = null;
+        try { const e = estimerNpfMemoire(); mo = e.mo; avions = e.elementsMo; } catch (_) {}
+        try { leaflet = Object.keys(map._layers).length; } catch (_) {}
+        try { n = trafficMarkerRegistry.size; } catch (_) {}
+        mesureA = performance.now();
+        return (mesure = { mo, avions, leaflet, n });
+    };
+    O.etape = nom => {
+        if (O.moi.etat === 'quittee' || O.moi.fermee) return;
+        const m = mesurer();
+        O.moi.etapes.push([Math.round(performance.now() / 100) / 10, String(nom).slice(0, 70), m.mo, m.avions, m.leaflet, m.n]);
+        if (O.moi.etapes.length > 90) O.moi.etapes.splice(1, 1);
+        if (performance.now() - ecritA > 150) ecrire(); else minuterie = minuterie || setTimeout(ecrire, 150);
+    };
+    const quitter = () => { if (O.moi.etat === 'ouverture') O.moi.etat = 'quittee'; O.moi.fermee = true; ecrire(); };
+    const revenir = () => { if (!O.moi.fermee || document.visibilityState === 'hidden') return; O.moi.fermee = false; if (O.moi.etat === 'quittee') O.moi.etat = 'ouverture'; O.etape('retour à l’écran'); };
+    window.addEventListener('pagehide', quitter);
+    window.addEventListener('pageshow', revenir);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') quitter(); else revenir(); });
+    if (document.visibilityState === 'hidden') { O.moi.etat = 'quittee'; O.moi.fermee = true; }
+    ecrire();
+    setInterval(() => {
+        if (O.moi.fermee) return;
+        visibleMs += 2500;
+        if (O.moi.etat === 'ouverture' || visibleMs % 60000 === 0) O.etape('à l’écran depuis ' + Math.round(visibleMs / 1000) + ' s');
+        if (O.moi.etat !== 'ouverture' || visibleMs < NPF_OUVERTURE_FINIE_MS) return;
+        O.moi.etat = 'finie';
+        ecrire();
+    }, 2500);
+    /* Retour au réglage gardé, sans rechargement. */
+    O.reglageNormal = () => {
+        O.suivisSeulement = false;
+        O.etape('réglage normal demandé');
+        if (O.calquesMasques) {
+            O.calquesMasques = false;
+            if (!showHighVoltageLinesLayer && memorise('showHighVoltageLinesLayer')) toggleHighVoltageLinesLayer(true, { silent: true, retry: true, source: 'reglage-normal' });
+            if (!showRoadOverlayLayer && memorise('showRoadOverlayLayer')) toggleRoadOverlayLayer(true, { silent: true, source: 'reglage-normal' });
+        }
+        if (showTrafficLayer) refreshTrafficLayer({ force: true, reason: 'reglage-normal' });
+        if (isNpfCarteGpuDemandee()) ouvrirNpfCarteGpu();
+    };
+    if (O.allegee) window.addEventListener('load', () => setTimeout(() => afficherNpfCarteGpuMessage(
+        'MODE ALLÉGÉ — NPF-Q400 s’est arrêtée ' + (echecs > 1 ? echecs + ' fois de suite ' : '') + 'pendant son ouverture. SafeSky : avions suivis seulement. Carte GPU ' + (npfCarteGpu.retours.length ? 'désactivée (arrêt pendant sa dernière ouverture).' : 'non ouverte.')
+            + (echecs > 1 ? ' Lignes HT et Routes masquées.' : '') + ' Zones SIA affichées. Tes réglages sont gardés.',
+        { dureeMs: 0, boutons: [{ texte: 'Réglage normal', action: O.reglageNormal }, { texte: 'Rester en mode allégé', secondaire: true }] }), 1500), { once: true });
+    O.lignes = lines => {
+        const etapes = (x, n) => x.etapes.slice(-n).forEach(([s, nom, mo, avions, leaflet, n]) => lines.push('  ' + String(s).replace('.', ',') + ' s | ' + nom + ' | '
+            + (mo === null ? 'mémoire —' : 'mémoire estimée ' + (mo + (avions || 0)) + ' Mo (images du trafic ' + (avions || 0) + ')') + ' | avions ' + (n ?? '—') + ' | éléments Leaflet ' + (leaflet ?? '—')));
+        lines.push('Ouverture protégée : ' + (O.allegee ? 'MODE ALLÉGÉ (' + echecs + ' ouverture(s) ratée(s) de suite)' + (O.suivisSeulement ? '' : ', réglage normal repris') : 'normale') + ' | cette ouverture : ' + O.moi.etat
+            + ' | précédente : ' + (!avant ? 'inconnue' : ratee ? 'ARRÊTÉE avant la fin' : arreteeApres ? 'ARRÊTÉE après l’ouverture, app à l’écran' : avant.etat === 'ouverture' ? 'rechargement voulu' : avant.etat));
+        etapes(O.moi, 12);
+        const r = O.derniereRatee;
+        if (r) { lines.push('Dernier arrêt de l’app à l’écran : ' + new Date(r.a).toLocaleString('fr-FR') + ' | ' + r.v + ' | étapes et minutes avant l’arrêt :'); etapes(r, 40); }
+    };
+    return O;
+})();
+
 /* Ancien complément tiers conservé momentanément dans le code uniquement pour
  * compatibilité de cache. Il n'est plus consulté pour déterminer TWR/AFIS/A/A. */
 /* v16.63 — complément léger pour le TYPE de service terrain (AFIS, TWR,
@@ -7011,7 +7105,7 @@ const HIGH_VOLTAGE_LINES_GEOJSON_URL = 'lignes_ht_rte_simplifiees.geojson';
  * ON mais ne sont ni chargées ni rendues. Elles reviennent automatiquement
  * sous 50 NM si l'utilisateur a laissé le bouton HT actif. */
 const HIGH_VOLTAGE_LINES_HIDE_SCALE_NM = 50;
-let showHighVoltageLinesLayer = localStorage.getItem(HIGH_VOLTAGE_LINES_LAYER_KEY) === 'true';
+let showHighVoltageLinesLayer = localStorage.getItem(HIGH_VOLTAGE_LINES_LAYER_KEY) === 'true' && !npfOuverture.calquesMasques;       // v18.33 (src/025)
 let highVoltageLinesScaleSuppressed = false;
 let hasLoadedHighVoltageLines = false;
 let isHighVoltageLinesLoading = false;
@@ -7021,7 +7115,7 @@ const ROAD_OVERLAY_LAYER_KEY = 'showRoadOverlayLayer';
 const ROAD_OVERLAY_CACHE_NAME = 'npf-road-overlay-data-v1';
 const ROAD_OVERLAY_MANIFEST_KEY = 'npfRoadOverlayManifestV1';
 const ROAD_OVERLAY_RESOURCE_PREFIX = './__npf_road_overlay__/';
-let showRoadOverlayLayer = localStorage.getItem(ROAD_OVERLAY_LAYER_KEY) === 'true';
+let showRoadOverlayLayer = localStorage.getItem(ROAD_OVERLAY_LAYER_KEY) === 'true' && !npfOuverture.calquesMasques;       // v18.33 (src/025)
 let isRoadOverlayLoading = false;
 /* v16.62 — zoom out iPad : une seule transaction lourde après stabilisation
  * réelle du pinch. Routes/HT sont masqués pendant le geste, puis reconstruits
@@ -7276,6 +7370,7 @@ function getTrafficDiagLayerCount() {
 }
 
 function writeTrafficDiagBreadcrumb(payload = {}) {
+    npfOuverture.etape('trafic SafeSky ' + payload.phase + ' (' + (payload.raw || 0) + ' avions)');       // v18.33
     try {
         localStorage.setItem(
             TRAFFIC_DIAG_BREADCRUMB_KEY,
@@ -15591,6 +15686,7 @@ function scheduleStartupAuxiliaryLayers() {
 
     if (showHighVoltageLinesLayer && isHighVoltageLayerEffectiveAtCurrentScale()) {
         setTimeout(() => {
+            if (!showHighVoltageLinesLayer) return;       // v18.33 : éteint entre-temps par le pilote
             npfStartupDiagMark('layer_ht_start', 'Lignes HT — début');
             try {
                 toggleHighVoltageLinesLayer(true, { silent: true, retry: true, source: 'startup' });
@@ -15608,6 +15704,7 @@ function scheduleStartupAuxiliaryLayers() {
 
     if (showRoadOverlayLayer) {
         setTimeout(() => {
+            if (!showRoadOverlayLayer) return;       // v18.33
             npfStartupDiagMark('layer_routes_start', 'Calque routes — début');
             try {
                 toggleRoadOverlayLayer(true, { silent: true, source: 'startup' });
@@ -15619,6 +15716,7 @@ function scheduleStartupAuxiliaryLayers() {
 
     if (showTrafficLayer) {
         setTimeout(() => {
+            if (!showTrafficLayer) return;       // v18.33 : SafeSky éteint pendant le démarrage était rallumé ici
             npfStartupDiagMark('layer_traffic_start', 'Trafic — début');
             try { toggleTrafficLayer(true); } finally {
                 npfStartupDiagMark('layer_traffic_called', 'Trafic — commande terminée');
@@ -26821,7 +26919,7 @@ function buildTrafficApiUrl(point, provider = null) {
             url.searchParams.set(key, value);
         });
 
-        if (settings.onlyTrackedIdentifiers) {
+        if ((settings.onlyTrackedIdentifiers || npfOuverture.suivisSeulement)) {
             const identifiers = getResolvedTrackedTrafficIdentifiers();
 
             /*
@@ -28189,7 +28287,7 @@ const TRAFFIC_VECTOR_SEGMENT_LENGTH_PX = 8;
 const TRAFFIC_VECTOR_SEGMENT_GAP_PX = 5;
 const TRAFFIC_VECTOR_MAX_SEGMENTS = 20;
 const TRAFFIC_VECTOR_CANVAS_CENTER_PX = 280;
-const TRAFFIC_VECTOR_CANVAS_SIZE_PX = 560;
+const TRAFFIC_VECTOR_MARGIN_PX = 8;
 
 function getTrafficSpeedVectorSegmentCount(aircraft) {
     const rawSpeedKnots = aircraft?.groundSpeedKnots;
@@ -28289,6 +28387,15 @@ function buildTrafficVectorHtml(
     if (!path) return '';
 
     /*
+     * v18.33 — image limitée au tracé (épaisseur, bouts ronds et contour blanc compris). Elle faisait 560 × 560 points pour chaque avion :
+     * près de 5 Mo sur l'écran Retina, 1,8 Go pour 380 avions. Même tracé, au même endroit, à la même échelle.
+     */
+    const nombres = path.match(/-?[\d.]+/g).map(Number);
+    const xs = nombres.filter((_, i) => i % 2 === 0), ys = nombres.filter((_, i) => i % 2 === 1);
+    const x0 = Math.floor(Math.min(...xs)) - TRAFFIC_VECTOR_MARGIN_PX, y0 = Math.floor(Math.min(...ys)) - TRAFFIC_VECTOR_MARGIN_PX;
+    const largeur = Math.ceil(Math.max(...xs)) + TRAFFIC_VECTOR_MARGIN_PX - x0, hauteur = Math.ceil(Math.max(...ys)) + TRAFFIC_VECTOR_MARGIN_PX - y0;
+
+    /*
      * `pathLength` calibre exactement le motif 8 px / 5 px : la longueur
      * calculée se termine après le dernier trait, sans demi-segment final.
      */
@@ -28297,7 +28404,8 @@ function buildTrafficVectorHtml(
               data-speed-segments="${segmentCount}"
               style="transform: rotate(${track}deg);">
             <svg class="traffic-speed-vector-svg"
-                 viewBox="0 0 ${TRAFFIC_VECTOR_CANVAS_SIZE_PX} ${TRAFFIC_VECTOR_CANVAS_SIZE_PX}"
+                 viewBox="${x0} ${y0} ${largeur} ${hauteur}"
+                 style="left:${x0 - TRAFFIC_VECTOR_CANVAS_CENTER_PX}px;top:${y0 - TRAFFIC_VECTOR_CANVAS_CENTER_PX}px;width:${largeur}px;height:${hauteur}px;"
                  aria-hidden="true"
                  focusable="false">
                 <path class="traffic-speed-vector-path"
@@ -29903,7 +30011,7 @@ function renderTrafficAircraft(aircraftList, meta = {}) {
         );
 
         if (
-            settings.onlyTrackedIdentifiers
+            (settings.onlyTrackedIdentifiers || npfOuverture.suivisSeulement)
             && !ac.forceDisplay
             && !isTracked
         ) {
@@ -30282,7 +30390,7 @@ async function refreshTrafficLayer(options = {}) {
          */
         const settings = sanitizeTrafficSettings(trafficSettings);
         if (
-            settings.onlyTrackedIdentifiers
+            (settings.onlyTrackedIdentifiers || npfOuverture.suivisSeulement)
             && settings.showDroneAdvisories
         ) {
             for (const point of points) {
@@ -30652,9 +30760,14 @@ function estimerNpfMemoire() {
     const conteneur = document.getElementById('npf-carte-gpu');
     for (const c of document.getElementsByTagName('canvas')) if (!conteneur || !conteneur.contains(c)) app += c.width * c.height * 4 / 1048576;
     try { if (npfCarteGpuActive && npfCarteGpu.module) gpu = npfCarteGpu.module.memoire().mo; } catch (_) {}
-    /* Carte actuelle : un avion = un élément de page dont l'image couvre le vecteur (560 × 560 points, écran Retina). */
-    const elements = document.querySelectorAll('.leaflet-traffic-pane > .traffic-aircraft-icon').length;
-    return { mo: Math.round(app + gpu), app: Math.round(app), gpu: Math.round(gpu), elements, elementsMo: Math.round(elements * 560 * 560 * 16 / 1048576) };
+    /* Carte actuelle : un avion = un élément de page dont l'image couvre le symbole (128 points) et le vecteur (v18.33 : à sa vraie longueur), écran Retina. */
+    const liste = document.querySelectorAll('.leaflet-traffic-pane > .traffic-aircraft-icon');
+    let points = 0;
+    liste.forEach(e => {
+        const n = Number(e.querySelector('.traffic-aircraft-vector-wrap')?.dataset.speedSegments) || 0;
+        points += (64 + Math.max(64, n * (TRAFFIC_VECTOR_SEGMENT_LENGTH_PX + TRAFFIC_VECTOR_SEGMENT_GAP_PX) + TRAFFIC_VECTOR_MARGIN_PX)) ** 2;
+    });
+    return { mo: Math.round(app + gpu), app: Math.round(app), gpu: Math.round(gpu), elements: liste.length, elementsMo: Math.round(points * 16 / 1048576) };
 }
 function etatNpfTraficMemoire() {
     const T = npfTraficMemoire, m = T.minute, e = estimerNpfMemoire();
@@ -30871,9 +30984,7 @@ function displayCommuneDetails(commune, shouldFitBounds = true) {
         }, 300);
     }
 
-    if (showTrafficLayer) {
-        refreshTrafficLayer({ force: true, reason: 'commune' });
-    }
+    /* v18.33 — plus de lecture ni de rendu complet du trafic à chaque commune : SafeSky suit son rythme normal (src/140). */
 
     document.dispatchEvent(new Event('communeSelected'));
 }
@@ -75655,7 +75766,7 @@ function preparerNpfCarteGpuBanc() {
 function appendNpfCarteGpuDiagLines(lines) {
     const S = npfCarteGpu;
     lines.push('');
-    lines.push('################ CARTE GPU (v18.32) ################');
+    lines.push('################ CARTE GPU (v18.33) ################');
     lines.push('Mode de carte : ' + (npfCarteGpuActive ? 'carte GPU (essai)' : 'carte actuelle') + ' | réglage « Carte GPU (essai) » : ' + (isNpfCarteGpuDemandee() ? 'activé' : 'désactivé') + ' | ouvertures : ' + S.ouvertures);
     if (!S.ouvertures) { lines.push('Carte GPU jamais ouverte depuis le lancement : aucun code GPU chargé.'); return; }
     try { lines.push('Mémoire estimée : ' + (S.module && npfCarteGpuActive ? S.module.memoire().texte : 'carte GPU fermée')); } catch (_) {}
@@ -75841,7 +75952,7 @@ async function ouvrirNpfCarteGpu() {
             texteCalques: texteNpfCarteGpuCalques,
             vueDuPilote: recevoirNpfCarteGpuVue,
             marge: () => S.marge || 0,
-            mouvement: pilote => { S.dernierMouvement = performance.now(); if (S.fenetre || S.poignee) placerNpfCarteGpuFenetre(); if (pilote) suspendreNpfCarteGpuTrafic(); },
+            mouvement: pilote => { S.dernierMouvement = performance.now(); if (pilote) S.dernierGeste = S.dernierMouvement; if (S.fenetre || S.poignee) placerNpfCarteGpuFenetre(); if (pilote) suspendreNpfCarteGpuTrafic(); },
             zoomCommence: () => { cancelTwoFingerRulerTimer(); if (!twoFingerRulerActive) twoFingerRulerStartPoints = null; },     // règle v17.11 (src/090) : un pincement reconnu ne devient jamais la règle
             stylePelic: () => S.stylePelic || (S.stylePelic = lireNpfCarteGpuStylePelic()),
             appui: appuiNpfCarteGpu,
@@ -75929,6 +76040,8 @@ async function ouvrirNpfCarteGpu() {
     fermerNpfCarteGpuMessage();
     majNpfCarteGpuBandeau();
     noterNpfCarteGpu('carte GPU affichée');
+    npfOuverture.etape('carte GPU affichée');
+    if (npfCarteGpuSia.aFabriquer) preparerNpfCarteGpuSia();        // v18.33 (src/452) : jamais pendant l'ouverture
     if (S.messageOuverture) { afficherNpfCarteGpuMessage(S.messageOuverture, { dureeMs: 12000 }); S.messageOuverture = ''; }
     return true;
 }
@@ -76050,9 +76163,10 @@ function ajouterNpfCarteGpuLigne(liste) {
         /* L'app s'est arrêtée pendant l'ouverture de la carte GPU : pas de seconde tentative toute seule. */
         try { localStorage.setItem(NPF_CARTE_GPU_CLE, '0'); localStorage.removeItem(NPF_CARTE_GPU_LANCEMENT_CLE); } catch (_) {}
         npfCarteGpu.retours.push({ a: Date.now(), raison: 'app arrêtée pendant l’ouverture précédente' });
-        setTimeout(() => afficherNpfCarteGpuMessage('Carte GPU désactivée : l’app s’est arrêtée pendant sa dernière ouverture.', { dureeMs: 15000 }), 3000);
+        if (!npfOuverture.allegee) setTimeout(() => afficherNpfCarteGpuMessage('Carte GPU désactivée : l’app s’est arrêtée pendant sa dernière ouverture.', { dureeMs: 15000 }), 3000);
         return;
     }
+    if (npfOuverture.allegee) return;        // v18.33 (src/025) : réglage gardé, ouverte par « Réglage normal » ou par la fenêtre de choix de carte
     /* Démarrage de l'app inchangé : la carte actuelle s'affiche d'abord, puis la carte GPU prend le relais. */
     let parti = false;
     const partir = () => { if (parti) return; parti = true; setTimeout(() => ouvrirNpfCarteGpu(), 1500); };
@@ -76759,12 +76873,17 @@ function appendNpfCarteGpuTraficLines(lines) {
      l'écran n'est jamais figé), puis gardée dans une petite base de l'iPad et relue telle quelle. Refaite seulement si sia.js change, ou si
      les règles de dessin de l'app changent (empreinte de leur code).
    - Terrains de l'app, pistes, fréquences et styles : relus à chaque ouverture (quelques ms), donc toujours ceux de l'app.
+   - v18.33 — JAMAIS pendant l'ouverture de l'app ni de la carte GPU : la carte GPU s'ouvre avec les données gardées ou, à défaut, sans zones ni points SIA et
+     avec un message ; la fabrication commence ensuite, carte GPU affichée et app calme, s'arrête pendant les gestes, garde chaque morceau et reprend au
+     dernier morceau gardé si elle est interrompue.
    - Jamais des zones d'une autre révision : échec = dernière version gardée de la MÊME révision, sinon pas de zones et un message.
    ========================================================================== */
 const NPF_CARTE_GPU_SIA_BASE = 'npfQ400TestCarteGpuSiaV1';
 const NPF_CARTE_GPU_SIA_FORMAT = 1;
 const NPF_CARTE_GPU_SIA_TRANCHE_MS = 10;
-const npfCarteGpuSia = { origine: 'aucune', creeLe: 0, dureeMs: 0, trancheMs: 0, lectureMs: 0, octets: 0, revision: '', erreur: '', promesse: null, urls: [] };
+const npfCarteGpuSia = { origine: 'aucune', creeLe: 0, dureeMs: 0, trancheMs: 0, lectureMs: 0, octets: 0, revision: '', erreur: '', urls: [], aFabriquer: false, enCours: false, lots: 0, repris: 0 };
+const NPF_CARTE_GPU_SIA_LOT = 400;
+const NPF_CARTE_GPU_SIA_APRES_LANCEMENT_MS = 20000;
 
 function ouvrirNpfCarteGpuSiaBase() {
     return new Promise((resolve, reject) => {
@@ -76785,6 +76904,42 @@ async function echangerNpfCarteGpuSia(valeur) {
             t.onabort = t.onerror = () => reject(t.error || r.error || new Error('échange impossible'));
         });
     } finally { base.close(); }
+}
+/* Morceaux déjà fabriqués : « progres » { revision, empreinte, phase, n, lots } et « lot-0 », « lot-1 »… ; faire(magasin) dans une seule écriture. */
+async function ecrireNpfCarteGpuSiaLots(faire) {
+    const base = await ouvrirNpfCarteGpuSiaBase();
+    try {
+        await new Promise((resolve, reject) => {
+            const t = base.transaction('donnees', 'readwrite');
+            t.oncomplete = () => resolve();
+            t.onabort = t.onerror = () => reject(t.error || new Error('écriture impossible'));
+            faire(t.objectStore('donnees'));
+        });
+    } finally { base.close(); }
+}
+const effacerNpfCarteGpuSiaLots = m => { m.delete('progres'); m.delete(IDBKeyRange.bound('lot-', 'lot-\uffff')); };
+async function lireNpfCarteGpuSiaLots(revision, empreinte) {
+    const base = await ouvrirNpfCarteGpuSiaBase();
+    try {
+        return await new Promise((resolve, reject) => {
+            const t = base.transaction('donnees', 'readonly'), m = t.objectStore('donnees'), lots = [], p = m.get('progres');
+            p.onsuccess = () => {
+                const v = p.result;
+                if (v && v.revision === revision && v.empreinte === empreinte) for (let i = 0; i < v.lots; i += 1) { const r = m.get('lot-' + i); r.onsuccess = () => { lots[i] = r.result; }; }
+            };
+            t.oncomplete = () => resolve(lots.length && lots.length === p.result.lots && lots.every(Boolean) ? { ...p.result, contenu: lots } : null);
+            t.onabort = t.onerror = () => reject(t.error || new Error('lecture impossible'));
+        });
+    } finally { base.close(); }
+}
+/* App calme : carte GPU affichée, app à l'écran, démarrage fini, aucun geste récent. */
+const isNpfCarteGpuSiaCalme = ms => npfCarteGpu.etat === 'active' && document.visibilityState !== 'hidden' && performance.now() > NPF_CARTE_GPU_SIA_APRES_LANCEMENT_MS
+    && performance.now() - (npfCarteGpu.dernierGeste || -Infinity) > ms;
+async function attendreNpfCarteGpuSiaCalme(ms) {
+    while (!isNpfCarteGpuSiaCalme(ms)) {
+        if (npfCarteGpu.etat !== 'active') throw new Error('interrompue (carte GPU quittée), reprise à la prochaine ouverture');
+        await new Promise(r => setTimeout(r, 250));
+    }
 }
 /* Code des règles de dessin : un changement dans l'app refait les données, même sans nouveau cycle. */
 function empreinteNpfCarteGpuSia() {
@@ -76808,7 +76963,8 @@ async function fabriquerNpfCarteGpuSia() {
         if (t < NPF_CARTE_GPU_SIA_TRANCHE_MS) return;
         pire = Math.max(pire, t);
         calcul += t;
-        await new Promise(r => setTimeout(r, 0));
+        await new Promise(r => setTimeout(r, 4));
+        await attendreNpfCarteGpuSiaCalme(700);
         tranche = performance.now();
     };
     const dataset = await ensureSiaDatasetLoaded({ full: true, reason: 'carte-gpu-donnees-sia' });
@@ -76860,9 +77016,39 @@ async function fabriquerNpfCarteGpuSia() {
 
     /* Zones : mêmes exclusions que la carte actuelle (src/350) ; les filtres du pilote sont appliqués par la carte GPU. */
     const zones = [], noms = [], index = [], cles = new Set();
-    let exclues = 0;
-    for (const item of dataset.airspaces) {
+    let exclues = 0, icones = 0;
+    const points = [], indexPoints = [];
+    /* Reprise : morceaux gardés de la même révision et des mêmes règles. « jalon » range tout ce qui est fini avant l'élément n de la phase. */
+    const empreinte = empreinteNpfCarteGpuSia(), phases = ['zones', 'terrains', 'points', 'icones'], tableaux = { zones, noms, index, points, indexPoints };
+    const garde = await lireNpfCarteGpuSiaLots(revision, empreinte).catch(() => null);
+    let lots = 0, faits = 0;
+    const ranges = {};
+    if (garde) {
+        garde.contenu.forEach(l => Object.keys(tableaux).forEach(k => { for (const v of l[k]) tableaux[k].push(v); }));
+        const d = garde.contenu[garde.contenu.length - 1];
+        d.cles.forEach(c => cles.add(c));
+        exclues = d.exclues;
+        icones = d.icones;
+        lots = garde.lots;
+    } else await ecrireNpfCarteGpuSiaLots(effacerNpfCarteGpuSiaLots).catch(() => {});
+    npfCarteGpuSia.repris = npfCarteGpuSia.lots = lots;
+    Object.keys(tableaux).forEach(k => { ranges[k] = tableaux[k].length; });
+    const depart = phase => (!garde ? 0 : phases.indexOf(phase) < phases.indexOf(garde.phase) ? Infinity : phase === garde.phase ? garde.n : 0);
+    const jalon = async (phase, n) => {
         await souffler();
+        if ((faits += 1) <= NPF_CARTE_GPU_SIA_LOT) return;
+        faits = 1;
+        const lot = { cles: [...cles], exclues, icones };
+        Object.keys(tableaux).forEach(k => { lot[k] = tableaux[k].slice(ranges[k]); ranges[k] = tableaux[k].length; });
+        const numero = lots;
+        lots += 1;
+        await ecrireNpfCarteGpuSiaLots(m => { m.put(lot, 'lot-' + numero); m.put({ revision, empreinte, phase, n, lots }, 'progres'); });
+        npfCarteGpuSia.lots = lots;
+        tranche = performance.now();
+    };
+    for (let n = depart('zones'); n < dataset.airspaces.length; n += 1) {
+        const item = dataset.airspaces[n];
+        await jalon('zones', n);
         const geometrie = item && item.g && !exclue(item) ? siaCompactGeometryToGeoJson(item.g) : null;
         if (!geometrie) { exclues += 1; continue; }
         const style = getSiaAirspaceStyle(item), type = String(item.t || ''), co = Number(item.co || 0) === 1;
@@ -76895,8 +77081,6 @@ async function fabriquerNpfCarteGpuSia() {
     }
 
     /* Terrains SIA, points VFR et autres points, icônes AER / VOL / PJE. */
-    const points = [], indexPoints = [];
-    let icones = 0;
     const poser = (lon, lat, properties) => {
         const c = [arrondir(lon), arrondir(lat)];
         points.push(JSON.stringify({ type: 'Feature', properties, geometry: { type: 'Point', coordinates: c } }));
@@ -76904,14 +77088,17 @@ async function fabriquerNpfCarteGpuSia() {
         cles.add(properties.f);
     };
     const valide = item => Number.isFinite(Number(item.x)) && Number.isFinite(Number(item.y));
-    for (const item of dataset.terrain || []) {
-        await souffler();
+    const terrains = dataset.terrain || [], autres = dataset.points || [];
+    for (let n = depart('terrains'); n < terrains.length; n += 1) {
+        const item = terrains[n];
+        await jalon('terrains', n);
         if (!valide(item)) continue;
         const st = getSiaTerrainMarkerStyle(item);
         poser(item.y, item.x, { g: 'terrain', f: getSiaEffectiveFilterKey(item), r: st.radius, sc: st.color, sw: st.weight, fc: st.fillColor, fo: st.fillOpacity, e: item.c ? String(item.c) : '' });
     }
-    for (const item of dataset.points || []) {
-        await souffler();
+    for (let n = depart('points'); n < autres.length; n += 1) {
+        const item = autres[n];
+        await jalon('points', n);
         if (!valide(item)) continue;
         const f = getSiaEffectiveFilterKey(item);
         if (item.k === 'dpn:VRP') {
@@ -76922,8 +77109,9 @@ async function fabriquerNpfCarteGpuSia() {
         const st = getSiaPointMarkerStyle(item);
         poser(item.y, item.x, { g: 'point', f, r: st.radius, sc: st.color, sw: st.weight, fc: st.fillColor, fo: st.fillOpacity, e: item.k !== 'dpn:ADHP' ? String(item.d || item.c || '').trim() : '' });
     }
-    for (const item of dataset.airspaces) {
-        await souffler();
+    for (let n = depart('icones'); n < dataset.airspaces.length; n += 1) {
+        const item = dataset.airspaces[n];
+        await jalon('icones', n);
         if (!item || item.t !== 'D-OTHER' || !Array.isArray(item.b) || !item.g || item.ad) continue;
         const local = String(item.l || '').toUpperCase();
         if (!SIA_DOTHER_ICONS[local] || exclue(item)) continue;
@@ -76938,7 +77126,7 @@ async function fabriquerNpfCarteGpuSia() {
     pire = Math.max(pire, performance.now() - tranche);
     calcul += performance.now() - tranche;
     return {
-        format: NPF_CARTE_GPU_SIA_FORMAT, revision, empreinte: empreinteNpfCarteGpuSia(), appv: String(window.APP_VERSION || ''), creeLe: Date.now(),
+        format: NPF_CARTE_GPU_SIA_FORMAT, revision, empreinte, appv: String(window.APP_VERSION || ''), creeLe: Date.now(),
         dureeMs: Math.round(performance.now() - debut), calculMs: Math.round(calcul), trancheMs: Math.round(pire),
         comptes: { zones: zones.length, exclues, points: points.length - icones, icones, ancresNoms: noms.length }, cles: [...cles].filter(Boolean).sort(), index, indexPoints,
         zones: await new Blob([zones.concat(noms).join(',')]).arrayBuffer(), points: await new Blob([points.join(',')]).arrayBuffer()
@@ -77015,6 +77203,7 @@ const reglesNpfCarteGpuSia = () => ({
 
 /* ---------- Pour la carte GPU ---------- */
 const isNpfCarteGpuSiaValide = (r, revision) => !!r && !!revision && r.revision === revision && r.zones instanceof ArrayBuffer && r.zones.byteLength > 1000 && r.points instanceof ArrayBuffer && r.points.byteLength > 1000 && Array.isArray(r.index);
+/* À l'ouverture : lecture seule. aFabriquer = données absentes, d'une autre révision ou faites avec d'anciennes règles de dessin. */
 async function chercherNpfCarteGpuSia() {
     const S = npfCarteGpuSia, revision = String(window.NPF_SIA_DATA_REVISION || ''), t0 = performance.now();
     S.erreur = '';
@@ -77022,40 +77211,60 @@ async function chercherNpfCarteGpuSia() {
     try { garde = await echangerNpfCarteGpuSia(null); } catch (e) { S.erreur = 'lecture : ' + (e && e.message || e); }
     S.lectureMs = Math.round(performance.now() - t0);
     if (!isNpfCarteGpuSiaValide(garde, revision)) garde = null;
-    if (garde && garde.format === NPF_CARTE_GPU_SIA_FORMAT && garde.empreinte === empreinteNpfCarteGpuSia()) { S.origine = 'gardées'; return garde; }
-    try {
-        const r = await fabriquerNpfCarteGpuSia();
-        S.origine = 'fabriquées par l’app';
-        try { await echangerNpfCarteGpuSia(r); } catch (e) { S.erreur = 'enregistrement : ' + (e && e.message || e); }
-        return r;
-    } catch (e) {
-        S.erreur = 'fabrication : ' + (e && e.message || e);
-        console.error('Données SIA de la carte GPU :', e);
-        S.origine = garde ? 'gardées (fabrication en échec)' : 'aucune';
-        return garde;
-    }
+    S.aFabriquer = !(garde && garde.format === NPF_CARTE_GPU_SIA_FORMAT && garde.empreinte === empreinteNpfCarteGpuSia());
+    S.origine = garde ? 'gardées' : 'aucune';
+    return garde;
 }
-/* { donnees, zones, points } (adresses de fichiers en mémoire), ou null : la carte GPU n'affiche alors ni zones ni points SIA. */
-async function fournirNpfCarteGpuSia() {
-    const S = npfCarteGpuSia;
-    S.promesse = S.promesse || chercherNpfCarteGpuSia().finally(() => { S.promesse = null; });
-    const r = await S.promesse;
-    if (!r) return null;
-    libererNpfCarteGpuSia();
+/* { donnees, zones, points } (adresses de fichiers en mémoire). Sans données SIA gardées : terrains et pistes de l'app seulement, zones et points SIA à venir. */
+async function fournirNpfCarteGpuSia() { return emballerNpfCarteGpuSia(await chercherNpfCarteGpuSia()); }
+function emballerNpfCarteGpuSia(r) {
+    const S = npfCarteGpuSia, anciennes = S.urls.splice(0);
     const t = lireNpfCarteGpuTerrains(), json = t.features.map(f => JSON.stringify(f)).join(','), adresse = parties => { const u = URL.createObjectURL(new Blob(parties, { type: 'application/json' })); S.urls.push(u); return u; };
-    Object.assign(S, { revision: r.revision, creeLe: r.creeLe, dureeMs: r.dureeMs, calculMs: r.calculMs, trancheMs: r.trancheMs, comptes: r.comptes, octets: r.zones.byteLength + r.points.byteLength + json.length });
+    const v = r || { revision: String(window.NPF_SIA_DATA_REVISION || ''), creeLe: 0, appv: '', cles: [], index: [], indexPoints: [], comptes: { zones: 0, exclues: 0, points: 0, icones: 0, ancresNoms: 0 }, zones: new ArrayBuffer(0), points: new ArrayBuffer(0) };
+    Object.assign(S, { revision: r ? r.revision : '', creeLe: v.creeLe, dureeMs: v.dureeMs, calculMs: v.calculMs, trancheMs: v.trancheMs, comptes: v.comptes, octets: v.zones.byteLength + v.points.byteLength + json.length });
+    setTimeout(() => anciennes.forEach(u => URL.revokeObjectURL(u)), 10000);
     return {
-        zones: adresse(['{"type":"FeatureCollection","features":[', r.zones, ']}']),
-        points: adresse(['{"type":"FeatureCollection","features":[', r.points, json ? ',' + json : '', ']}']),
+        zones: adresse(['{"type":"FeatureCollection","features":[', v.zones, ']}']),
+        points: adresse(['{"type":"FeatureCollection","features":[', v.points, v.points.byteLength && json ? ',' : '', json, ']}']),
         donnees: {
-            sia: r.revision, creeLe: new Date(r.creeLe).toISOString(), appv: r.appv, cles: r.cles, index: r.index, comptes: { ...r.comptes, terrains: t.terrains, pistes: t.pistes }, regles: reglesNpfCarteGpuSia(), styles: lireNpfCarteGpuStylesSia(),
-            indexPoints: r.indexPoints.concat(t.features.slice(0, t.terrains).map(f => [...f.geometry.coordinates, f.properties.g, f.properties.oaci])), icones: { ...SIA_DOTHER_ICONS }, iconesRetournees: { ...SIA_DOTHER_ICONS_FLIPPED }
+            sia: v.revision, creeLe: new Date(v.creeLe).toISOString(), appv: v.appv, cles: v.cles, index: v.index, comptes: { ...v.comptes, terrains: t.terrains, pistes: t.pistes }, regles: reglesNpfCarteGpuSia(), styles: lireNpfCarteGpuStylesSia(),
+            indexPoints: v.indexPoints.concat(t.features.slice(0, t.terrains).map(f => [...f.geometry.coordinates, f.properties.g, f.properties.oaci])), icones: { ...SIA_DOTHER_ICONS }, iconesRetournees: { ...SIA_DOTHER_ICONS_FLIPPED }
         }
     };
+}
+/* Après l'ouverture, carte GPU affichée : fabrication par morceaux, puis zones et points posés sur la carte. */
+async function preparerNpfCarteGpuSia() {
+    const S = npfCarteGpuSia, avecZones = S.origine === 'gardées';
+    if (S.enCours) return;
+    S.enCours = true;
+    if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA PAS ENCORE AFFICHÉS sur la carte GPU : préparation en cours (une seule fois par cycle AIRAC). La carte actuelle les affiche.', { dureeMs: 0 });
+    try {
+        await attendreNpfCarteGpuSiaCalme(1500);
+        const r = await fabriquerNpfCarteGpuSia();
+        try {
+            await echangerNpfCarteGpuSia(r);
+            await ecrireNpfCarteGpuSiaLots(effacerNpfCarteGpuSiaLots);
+        } catch (e) { S.erreur = 'enregistrement : ' + (e && e.message || e); }
+        S.aFabriquer = false;
+        S.origine = 'fabriquées par l’app' + (S.repris ? ' (reprise au morceau ' + S.repris + ')' : '');
+        await attendreNpfCarteGpuSiaCalme(700);
+        npfCarteGpu.module.remplacerSia(emballerNpfCarteGpuSia(r));
+        if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA affichés sur la carte GPU.', { dureeMs: 4000 });
+    } catch (e) {
+        S.erreur = 'fabrication : ' + (e && e.message || e);
+        if (npfCarteGpu.etat === 'active') {
+            console.error('Données SIA de la carte GPU :', e);
+            if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA NON AFFICHÉS sur la carte GPU (préparation impossible). La carte actuelle les affiche.', { dureeMs: 0 });
+        }
+    } finally {
+        S.enCours = false;
+        /* Carte GPU quittée puis rouverte pendant la préparation : reprise. */
+        if (S.aFabriquer && npfCarteGpu.etat === 'active' && /interrompue/.test(S.erreur)) setTimeout(preparerNpfCarteGpuSia, 1000);
+    }
 }
 function libererNpfCarteGpuSia() { npfCarteGpuSia.urls.splice(0).forEach(u => URL.revokeObjectURL(u)); }
 function texteNpfCarteGpuSia() {
     const S = npfCarteGpuSia, mo = o => (o / 1048576).toFixed(1).replace('.', ',') + ' Mo';
-    return 'Zones et points SIA de la carte GPU : révision ' + (S.revision || 'aucune') + ' | origine : ' + S.origine + (S.creeLe ? ' | fabriquées le ' + new Date(S.creeLe).toLocaleString('fr-FR') + ' en ' + S.dureeMs + ' ms (calcul ' + S.calculMs + ' ms, écran jamais retenu plus de ' + S.trancheMs + ' ms)' : '')
+    return 'Zones et points SIA de la carte GPU : révision ' + (S.revision || 'aucune') + ' | origine : ' + S.origine + (S.enCours ? ' | préparation en cours, ' + S.lots + ' morceau(x) gardé(s)' : S.aFabriquer ? ' | à préparer' : '') + (S.creeLe ? ' | fabriquées le ' + new Date(S.creeLe).toLocaleString('fr-FR') + ' en ' + S.dureeMs + ' ms (calcul ' + S.calculMs + ' ms, écran jamais retenu plus de ' + S.trancheMs + ' ms)' : '')
         + ' | lecture ' + S.lectureMs + ' ms | mémoire ' + mo(S.octets) + (S.comptes ? ' | ' + S.comptes.zones + ' zones, ' + S.comptes.ancresNoms + ' noms, ' + S.comptes.points + ' points, ' + S.comptes.icones + ' icônes' : '') + (S.erreur ? ' | ⚠ ' + S.erreur : '');
 }

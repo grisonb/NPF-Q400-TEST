@@ -1,5 +1,5 @@
-const SW_VERSION = 'sw-v18-32_carte-gpu-donnees-sia-airac-1326';
-const APP_VERSION = 'v18.32';
+const SW_VERSION = 'sw-v18-33_ouverture-protegee-trafic-leger';
+const APP_VERSION = 'v18.33';
 const SIA_DATA_REVISION = 'sia-2026-12-24-v01-g15';
 const SIA_DATA_URL = './sia.js';
 /*

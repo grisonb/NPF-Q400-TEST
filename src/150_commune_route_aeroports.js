@@ -162,9 +162,7 @@ function displayCommuneDetails(commune, shouldFitBounds = true) {
         }, 300);
     }
 
-    if (showTrafficLayer) {
-        refreshTrafficLayer({ force: true, reason: 'commune' });
-    }
+    /* v18.33 — plus de lecture ni de rendu complet du trafic à chaque commune : SafeSky suit son rythme normal (src/140). */
 
     document.dispatchEvent(new Event('communeSelected'));
 }

@@ -7,12 +7,17 @@
      l'écran n'est jamais figé), puis gardée dans une petite base de l'iPad et relue telle quelle. Refaite seulement si sia.js change, ou si
      les règles de dessin de l'app changent (empreinte de leur code).
    - Terrains de l'app, pistes, fréquences et styles : relus à chaque ouverture (quelques ms), donc toujours ceux de l'app.
+   - v18.33 — JAMAIS pendant l'ouverture de l'app ni de la carte GPU : la carte GPU s'ouvre avec les données gardées ou, à défaut, sans zones ni points SIA et
+     avec un message ; la fabrication commence ensuite, carte GPU affichée et app calme, s'arrête pendant les gestes, garde chaque morceau et reprend au
+     dernier morceau gardé si elle est interrompue.
    - Jamais des zones d'une autre révision : échec = dernière version gardée de la MÊME révision, sinon pas de zones et un message.
    ========================================================================== */
 const NPF_CARTE_GPU_SIA_BASE = 'npfQ400TestCarteGpuSiaV1';
 const NPF_CARTE_GPU_SIA_FORMAT = 1;
 const NPF_CARTE_GPU_SIA_TRANCHE_MS = 10;
-const npfCarteGpuSia = { origine: 'aucune', creeLe: 0, dureeMs: 0, trancheMs: 0, lectureMs: 0, octets: 0, revision: '', erreur: '', promesse: null, urls: [] };
+const npfCarteGpuSia = { origine: 'aucune', creeLe: 0, dureeMs: 0, trancheMs: 0, lectureMs: 0, octets: 0, revision: '', erreur: '', urls: [], aFabriquer: false, enCours: false, lots: 0, repris: 0 };
+const NPF_CARTE_GPU_SIA_LOT = 400;
+const NPF_CARTE_GPU_SIA_APRES_LANCEMENT_MS = 20000;
 
 function ouvrirNpfCarteGpuSiaBase() {
     return new Promise((resolve, reject) => {
@@ -33,6 +38,42 @@ async function echangerNpfCarteGpuSia(valeur) {
             t.onabort = t.onerror = () => reject(t.error || r.error || new Error('échange impossible'));
         });
     } finally { base.close(); }
+}
+/* Morceaux déjà fabriqués : « progres » { revision, empreinte, phase, n, lots } et « lot-0 », « lot-1 »… ; faire(magasin) dans une seule écriture. */
+async function ecrireNpfCarteGpuSiaLots(faire) {
+    const base = await ouvrirNpfCarteGpuSiaBase();
+    try {
+        await new Promise((resolve, reject) => {
+            const t = base.transaction('donnees', 'readwrite');
+            t.oncomplete = () => resolve();
+            t.onabort = t.onerror = () => reject(t.error || new Error('écriture impossible'));
+            faire(t.objectStore('donnees'));
+        });
+    } finally { base.close(); }
+}
+const effacerNpfCarteGpuSiaLots = m => { m.delete('progres'); m.delete(IDBKeyRange.bound('lot-', 'lot-\uffff')); };
+async function lireNpfCarteGpuSiaLots(revision, empreinte) {
+    const base = await ouvrirNpfCarteGpuSiaBase();
+    try {
+        return await new Promise((resolve, reject) => {
+            const t = base.transaction('donnees', 'readonly'), m = t.objectStore('donnees'), lots = [], p = m.get('progres');
+            p.onsuccess = () => {
+                const v = p.result;
+                if (v && v.revision === revision && v.empreinte === empreinte) for (let i = 0; i < v.lots; i += 1) { const r = m.get('lot-' + i); r.onsuccess = () => { lots[i] = r.result; }; }
+            };
+            t.oncomplete = () => resolve(lots.length && lots.length === p.result.lots && lots.every(Boolean) ? { ...p.result, contenu: lots } : null);
+            t.onabort = t.onerror = () => reject(t.error || new Error('lecture impossible'));
+        });
+    } finally { base.close(); }
+}
+/* App calme : carte GPU affichée, app à l'écran, démarrage fini, aucun geste récent. */
+const isNpfCarteGpuSiaCalme = ms => npfCarteGpu.etat === 'active' && document.visibilityState !== 'hidden' && performance.now() > NPF_CARTE_GPU_SIA_APRES_LANCEMENT_MS
+    && performance.now() - (npfCarteGpu.dernierGeste || -Infinity) > ms;
+async function attendreNpfCarteGpuSiaCalme(ms) {
+    while (!isNpfCarteGpuSiaCalme(ms)) {
+        if (npfCarteGpu.etat !== 'active') throw new Error('interrompue (carte GPU quittée), reprise à la prochaine ouverture');
+        await new Promise(r => setTimeout(r, 250));
+    }
 }
 /* Code des règles de dessin : un changement dans l'app refait les données, même sans nouveau cycle. */
 function empreinteNpfCarteGpuSia() {
@@ -56,7 +97,8 @@ async function fabriquerNpfCarteGpuSia() {
         if (t < NPF_CARTE_GPU_SIA_TRANCHE_MS) return;
         pire = Math.max(pire, t);
         calcul += t;
-        await new Promise(r => setTimeout(r, 0));
+        await new Promise(r => setTimeout(r, 4));
+        await attendreNpfCarteGpuSiaCalme(700);
         tranche = performance.now();
     };
     const dataset = await ensureSiaDatasetLoaded({ full: true, reason: 'carte-gpu-donnees-sia' });
@@ -108,9 +150,39 @@ async function fabriquerNpfCarteGpuSia() {
 
     /* Zones : mêmes exclusions que la carte actuelle (src/350) ; les filtres du pilote sont appliqués par la carte GPU. */
     const zones = [], noms = [], index = [], cles = new Set();
-    let exclues = 0;
-    for (const item of dataset.airspaces) {
+    let exclues = 0, icones = 0;
+    const points = [], indexPoints = [];
+    /* Reprise : morceaux gardés de la même révision et des mêmes règles. « jalon » range tout ce qui est fini avant l'élément n de la phase. */
+    const empreinte = empreinteNpfCarteGpuSia(), phases = ['zones', 'terrains', 'points', 'icones'], tableaux = { zones, noms, index, points, indexPoints };
+    const garde = await lireNpfCarteGpuSiaLots(revision, empreinte).catch(() => null);
+    let lots = 0, faits = 0;
+    const ranges = {};
+    if (garde) {
+        garde.contenu.forEach(l => Object.keys(tableaux).forEach(k => { for (const v of l[k]) tableaux[k].push(v); }));
+        const d = garde.contenu[garde.contenu.length - 1];
+        d.cles.forEach(c => cles.add(c));
+        exclues = d.exclues;
+        icones = d.icones;
+        lots = garde.lots;
+    } else await ecrireNpfCarteGpuSiaLots(effacerNpfCarteGpuSiaLots).catch(() => {});
+    npfCarteGpuSia.repris = npfCarteGpuSia.lots = lots;
+    Object.keys(tableaux).forEach(k => { ranges[k] = tableaux[k].length; });
+    const depart = phase => (!garde ? 0 : phases.indexOf(phase) < phases.indexOf(garde.phase) ? Infinity : phase === garde.phase ? garde.n : 0);
+    const jalon = async (phase, n) => {
         await souffler();
+        if ((faits += 1) <= NPF_CARTE_GPU_SIA_LOT) return;
+        faits = 1;
+        const lot = { cles: [...cles], exclues, icones };
+        Object.keys(tableaux).forEach(k => { lot[k] = tableaux[k].slice(ranges[k]); ranges[k] = tableaux[k].length; });
+        const numero = lots;
+        lots += 1;
+        await ecrireNpfCarteGpuSiaLots(m => { m.put(lot, 'lot-' + numero); m.put({ revision, empreinte, phase, n, lots }, 'progres'); });
+        npfCarteGpuSia.lots = lots;
+        tranche = performance.now();
+    };
+    for (let n = depart('zones'); n < dataset.airspaces.length; n += 1) {
+        const item = dataset.airspaces[n];
+        await jalon('zones', n);
         const geometrie = item && item.g && !exclue(item) ? siaCompactGeometryToGeoJson(item.g) : null;
         if (!geometrie) { exclues += 1; continue; }
         const style = getSiaAirspaceStyle(item), type = String(item.t || ''), co = Number(item.co || 0) === 1;
@@ -143,8 +215,6 @@ async function fabriquerNpfCarteGpuSia() {
     }
 
     /* Terrains SIA, points VFR et autres points, icônes AER / VOL / PJE. */
-    const points = [], indexPoints = [];
-    let icones = 0;
     const poser = (lon, lat, properties) => {
         const c = [arrondir(lon), arrondir(lat)];
         points.push(JSON.stringify({ type: 'Feature', properties, geometry: { type: 'Point', coordinates: c } }));
@@ -152,14 +222,17 @@ async function fabriquerNpfCarteGpuSia() {
         cles.add(properties.f);
     };
     const valide = item => Number.isFinite(Number(item.x)) && Number.isFinite(Number(item.y));
-    for (const item of dataset.terrain || []) {
-        await souffler();
+    const terrains = dataset.terrain || [], autres = dataset.points || [];
+    for (let n = depart('terrains'); n < terrains.length; n += 1) {
+        const item = terrains[n];
+        await jalon('terrains', n);
         if (!valide(item)) continue;
         const st = getSiaTerrainMarkerStyle(item);
         poser(item.y, item.x, { g: 'terrain', f: getSiaEffectiveFilterKey(item), r: st.radius, sc: st.color, sw: st.weight, fc: st.fillColor, fo: st.fillOpacity, e: item.c ? String(item.c) : '' });
     }
-    for (const item of dataset.points || []) {
-        await souffler();
+    for (let n = depart('points'); n < autres.length; n += 1) {
+        const item = autres[n];
+        await jalon('points', n);
         if (!valide(item)) continue;
         const f = getSiaEffectiveFilterKey(item);
         if (item.k === 'dpn:VRP') {
@@ -170,8 +243,9 @@ async function fabriquerNpfCarteGpuSia() {
         const st = getSiaPointMarkerStyle(item);
         poser(item.y, item.x, { g: 'point', f, r: st.radius, sc: st.color, sw: st.weight, fc: st.fillColor, fo: st.fillOpacity, e: item.k !== 'dpn:ADHP' ? String(item.d || item.c || '').trim() : '' });
     }
-    for (const item of dataset.airspaces) {
-        await souffler();
+    for (let n = depart('icones'); n < dataset.airspaces.length; n += 1) {
+        const item = dataset.airspaces[n];
+        await jalon('icones', n);
         if (!item || item.t !== 'D-OTHER' || !Array.isArray(item.b) || !item.g || item.ad) continue;
         const local = String(item.l || '').toUpperCase();
         if (!SIA_DOTHER_ICONS[local] || exclue(item)) continue;
@@ -186,7 +260,7 @@ async function fabriquerNpfCarteGpuSia() {
     pire = Math.max(pire, performance.now() - tranche);
     calcul += performance.now() - tranche;
     return {
-        format: NPF_CARTE_GPU_SIA_FORMAT, revision, empreinte: empreinteNpfCarteGpuSia(), appv: String(window.APP_VERSION || ''), creeLe: Date.now(),
+        format: NPF_CARTE_GPU_SIA_FORMAT, revision, empreinte, appv: String(window.APP_VERSION || ''), creeLe: Date.now(),
         dureeMs: Math.round(performance.now() - debut), calculMs: Math.round(calcul), trancheMs: Math.round(pire),
         comptes: { zones: zones.length, exclues, points: points.length - icones, icones, ancresNoms: noms.length }, cles: [...cles].filter(Boolean).sort(), index, indexPoints,
         zones: await new Blob([zones.concat(noms).join(',')]).arrayBuffer(), points: await new Blob([points.join(',')]).arrayBuffer()
@@ -263,6 +337,7 @@ const reglesNpfCarteGpuSia = () => ({
 
 /* ---------- Pour la carte GPU ---------- */
 const isNpfCarteGpuSiaValide = (r, revision) => !!r && !!revision && r.revision === revision && r.zones instanceof ArrayBuffer && r.zones.byteLength > 1000 && r.points instanceof ArrayBuffer && r.points.byteLength > 1000 && Array.isArray(r.index);
+/* À l'ouverture : lecture seule. aFabriquer = données absentes, d'une autre révision ou faites avec d'anciennes règles de dessin. */
 async function chercherNpfCarteGpuSia() {
     const S = npfCarteGpuSia, revision = String(window.NPF_SIA_DATA_REVISION || ''), t0 = performance.now();
     S.erreur = '';
@@ -270,40 +345,60 @@ async function chercherNpfCarteGpuSia() {
     try { garde = await echangerNpfCarteGpuSia(null); } catch (e) { S.erreur = 'lecture : ' + (e && e.message || e); }
     S.lectureMs = Math.round(performance.now() - t0);
     if (!isNpfCarteGpuSiaValide(garde, revision)) garde = null;
-    if (garde && garde.format === NPF_CARTE_GPU_SIA_FORMAT && garde.empreinte === empreinteNpfCarteGpuSia()) { S.origine = 'gardées'; return garde; }
-    try {
-        const r = await fabriquerNpfCarteGpuSia();
-        S.origine = 'fabriquées par l’app';
-        try { await echangerNpfCarteGpuSia(r); } catch (e) { S.erreur = 'enregistrement : ' + (e && e.message || e); }
-        return r;
-    } catch (e) {
-        S.erreur = 'fabrication : ' + (e && e.message || e);
-        console.error('Données SIA de la carte GPU :', e);
-        S.origine = garde ? 'gardées (fabrication en échec)' : 'aucune';
-        return garde;
-    }
+    S.aFabriquer = !(garde && garde.format === NPF_CARTE_GPU_SIA_FORMAT && garde.empreinte === empreinteNpfCarteGpuSia());
+    S.origine = garde ? 'gardées' : 'aucune';
+    return garde;
 }
-/* { donnees, zones, points } (adresses de fichiers en mémoire), ou null : la carte GPU n'affiche alors ni zones ni points SIA. */
-async function fournirNpfCarteGpuSia() {
-    const S = npfCarteGpuSia;
-    S.promesse = S.promesse || chercherNpfCarteGpuSia().finally(() => { S.promesse = null; });
-    const r = await S.promesse;
-    if (!r) return null;
-    libererNpfCarteGpuSia();
+/* { donnees, zones, points } (adresses de fichiers en mémoire). Sans données SIA gardées : terrains et pistes de l'app seulement, zones et points SIA à venir. */
+async function fournirNpfCarteGpuSia() { return emballerNpfCarteGpuSia(await chercherNpfCarteGpuSia()); }
+function emballerNpfCarteGpuSia(r) {
+    const S = npfCarteGpuSia, anciennes = S.urls.splice(0);
     const t = lireNpfCarteGpuTerrains(), json = t.features.map(f => JSON.stringify(f)).join(','), adresse = parties => { const u = URL.createObjectURL(new Blob(parties, { type: 'application/json' })); S.urls.push(u); return u; };
-    Object.assign(S, { revision: r.revision, creeLe: r.creeLe, dureeMs: r.dureeMs, calculMs: r.calculMs, trancheMs: r.trancheMs, comptes: r.comptes, octets: r.zones.byteLength + r.points.byteLength + json.length });
+    const v = r || { revision: String(window.NPF_SIA_DATA_REVISION || ''), creeLe: 0, appv: '', cles: [], index: [], indexPoints: [], comptes: { zones: 0, exclues: 0, points: 0, icones: 0, ancresNoms: 0 }, zones: new ArrayBuffer(0), points: new ArrayBuffer(0) };
+    Object.assign(S, { revision: r ? r.revision : '', creeLe: v.creeLe, dureeMs: v.dureeMs, calculMs: v.calculMs, trancheMs: v.trancheMs, comptes: v.comptes, octets: v.zones.byteLength + v.points.byteLength + json.length });
+    setTimeout(() => anciennes.forEach(u => URL.revokeObjectURL(u)), 10000);
     return {
-        zones: adresse(['{"type":"FeatureCollection","features":[', r.zones, ']}']),
-        points: adresse(['{"type":"FeatureCollection","features":[', r.points, json ? ',' + json : '', ']}']),
+        zones: adresse(['{"type":"FeatureCollection","features":[', v.zones, ']}']),
+        points: adresse(['{"type":"FeatureCollection","features":[', v.points, v.points.byteLength && json ? ',' : '', json, ']}']),
         donnees: {
-            sia: r.revision, creeLe: new Date(r.creeLe).toISOString(), appv: r.appv, cles: r.cles, index: r.index, comptes: { ...r.comptes, terrains: t.terrains, pistes: t.pistes }, regles: reglesNpfCarteGpuSia(), styles: lireNpfCarteGpuStylesSia(),
-            indexPoints: r.indexPoints.concat(t.features.slice(0, t.terrains).map(f => [...f.geometry.coordinates, f.properties.g, f.properties.oaci])), icones: { ...SIA_DOTHER_ICONS }, iconesRetournees: { ...SIA_DOTHER_ICONS_FLIPPED }
+            sia: v.revision, creeLe: new Date(v.creeLe).toISOString(), appv: v.appv, cles: v.cles, index: v.index, comptes: { ...v.comptes, terrains: t.terrains, pistes: t.pistes }, regles: reglesNpfCarteGpuSia(), styles: lireNpfCarteGpuStylesSia(),
+            indexPoints: v.indexPoints.concat(t.features.slice(0, t.terrains).map(f => [...f.geometry.coordinates, f.properties.g, f.properties.oaci])), icones: { ...SIA_DOTHER_ICONS }, iconesRetournees: { ...SIA_DOTHER_ICONS_FLIPPED }
         }
     };
+}
+/* Après l'ouverture, carte GPU affichée : fabrication par morceaux, puis zones et points posés sur la carte. */
+async function preparerNpfCarteGpuSia() {
+    const S = npfCarteGpuSia, avecZones = S.origine === 'gardées';
+    if (S.enCours) return;
+    S.enCours = true;
+    if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA PAS ENCORE AFFICHÉS sur la carte GPU : préparation en cours (une seule fois par cycle AIRAC). La carte actuelle les affiche.', { dureeMs: 0 });
+    try {
+        await attendreNpfCarteGpuSiaCalme(1500);
+        const r = await fabriquerNpfCarteGpuSia();
+        try {
+            await echangerNpfCarteGpuSia(r);
+            await ecrireNpfCarteGpuSiaLots(effacerNpfCarteGpuSiaLots);
+        } catch (e) { S.erreur = 'enregistrement : ' + (e && e.message || e); }
+        S.aFabriquer = false;
+        S.origine = 'fabriquées par l’app' + (S.repris ? ' (reprise au morceau ' + S.repris + ')' : '');
+        await attendreNpfCarteGpuSiaCalme(700);
+        npfCarteGpu.module.remplacerSia(emballerNpfCarteGpuSia(r));
+        if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA affichés sur la carte GPU.', { dureeMs: 4000 });
+    } catch (e) {
+        S.erreur = 'fabrication : ' + (e && e.message || e);
+        if (npfCarteGpu.etat === 'active') {
+            console.error('Données SIA de la carte GPU :', e);
+            if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA NON AFFICHÉS sur la carte GPU (préparation impossible). La carte actuelle les affiche.', { dureeMs: 0 });
+        }
+    } finally {
+        S.enCours = false;
+        /* Carte GPU quittée puis rouverte pendant la préparation : reprise. */
+        if (S.aFabriquer && npfCarteGpu.etat === 'active' && /interrompue/.test(S.erreur)) setTimeout(preparerNpfCarteGpuSia, 1000);
+    }
 }
 function libererNpfCarteGpuSia() { npfCarteGpuSia.urls.splice(0).forEach(u => URL.revokeObjectURL(u)); }
 function texteNpfCarteGpuSia() {
     const S = npfCarteGpuSia, mo = o => (o / 1048576).toFixed(1).replace('.', ',') + ' Mo';
-    return 'Zones et points SIA de la carte GPU : révision ' + (S.revision || 'aucune') + ' | origine : ' + S.origine + (S.creeLe ? ' | fabriquées le ' + new Date(S.creeLe).toLocaleString('fr-FR') + ' en ' + S.dureeMs + ' ms (calcul ' + S.calculMs + ' ms, écran jamais retenu plus de ' + S.trancheMs + ' ms)' : '')
+    return 'Zones et points SIA de la carte GPU : révision ' + (S.revision || 'aucune') + ' | origine : ' + S.origine + (S.enCours ? ' | préparation en cours, ' + S.lots + ' morceau(x) gardé(s)' : S.aFabriquer ? ' | à préparer' : '') + (S.creeLe ? ' | fabriquées le ' + new Date(S.creeLe).toLocaleString('fr-FR') + ' en ' + S.dureeMs + ' ms (calcul ' + S.calculMs + ' ms, écran jamais retenu plus de ' + S.trancheMs + ' ms)' : '')
         + ' | lecture ' + S.lectureMs + ' ms | mémoire ' + mo(S.octets) + (S.comptes ? ' | ' + S.comptes.zones + ' zones, ' + S.comptes.ancresNoms + ' noms, ' + S.comptes.points + ' points, ' + S.comptes.icones + ' icônes' : '') + (S.erreur ? ' | ⚠ ' + S.erreur : '');
 }

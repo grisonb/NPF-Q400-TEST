@@ -3,6 +3,7 @@
 # et 689 références à des noms déclarés plus bas dans le fichier.
 010_entete_diagnostic_ipad.js
 020_donnees_sia_radio_terrains.js
+025_ouverture_protegee.js
 030_variables_globales.js
 040_chat_push_plans_eau_aerodromes.js
 050_utilitaires.js

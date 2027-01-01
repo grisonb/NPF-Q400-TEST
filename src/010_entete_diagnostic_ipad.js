@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.32';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.33';
 
 
 /*
@@ -487,6 +487,7 @@ const NPF_STARTUP_DIAGNOSTIC = (() => {
 
 window.NPF_STARTUP_DIAGNOSTIC = NPF_STARTUP_DIAGNOSTIC;
 function npfStartupDiagMark(key, label, detail = '') {
+    try { window.npfOuverture.etape(label); } catch (_) {}       // v18.33 (src/025)
     return NPF_STARTUP_DIAGNOSTIC.mark(key, label, detail);
 }
 function npfStartupDiagHasMark(key) {
@@ -3343,7 +3344,7 @@ function appendNpfDiagDetailExportSections(lines) {
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.32 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.33 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -4849,6 +4850,7 @@ function buildNpfStartupDiagnosticExportText() {
         + (runtime.glrLastError ? ' (' + runtime.glrLastError + ')' : '')
     );
     try { appendNpfTraficMemoireLines(lines); } catch (_) {}       // v18.31
+    try { npfOuverture.lignes(lines); } catch (_) {}       // v18.33
     const restoredDiag = runtime.diagRestoredSession;
     if (restoredDiag) {
         lines.push(

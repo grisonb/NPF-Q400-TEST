@@ -115,7 +115,7 @@ function buildTrafficApiUrl(point, provider = null) {
             url.searchParams.set(key, value);
         });
 
-        if (settings.onlyTrackedIdentifiers) {
+        if ((settings.onlyTrackedIdentifiers || npfOuverture.suivisSeulement)) {
             const identifiers = getResolvedTrackedTrafficIdentifiers();
 
             /*
@@ -1483,7 +1483,7 @@ const TRAFFIC_VECTOR_SEGMENT_LENGTH_PX = 8;
 const TRAFFIC_VECTOR_SEGMENT_GAP_PX = 5;
 const TRAFFIC_VECTOR_MAX_SEGMENTS = 20;
 const TRAFFIC_VECTOR_CANVAS_CENTER_PX = 280;
-const TRAFFIC_VECTOR_CANVAS_SIZE_PX = 560;
+const TRAFFIC_VECTOR_MARGIN_PX = 8;
 
 function getTrafficSpeedVectorSegmentCount(aircraft) {
     const rawSpeedKnots = aircraft?.groundSpeedKnots;
@@ -1583,6 +1583,15 @@ function buildTrafficVectorHtml(
     if (!path) return '';
 
     /*
+     * v18.33 — image limitée au tracé (épaisseur, bouts ronds et contour blanc compris). Elle faisait 560 × 560 points pour chaque avion :
+     * près de 5 Mo sur l'écran Retina, 1,8 Go pour 380 avions. Même tracé, au même endroit, à la même échelle.
+     */
+    const nombres = path.match(/-?[\d.]+/g).map(Number);
+    const xs = nombres.filter((_, i) => i % 2 === 0), ys = nombres.filter((_, i) => i % 2 === 1);
+    const x0 = Math.floor(Math.min(...xs)) - TRAFFIC_VECTOR_MARGIN_PX, y0 = Math.floor(Math.min(...ys)) - TRAFFIC_VECTOR_MARGIN_PX;
+    const largeur = Math.ceil(Math.max(...xs)) + TRAFFIC_VECTOR_MARGIN_PX - x0, hauteur = Math.ceil(Math.max(...ys)) + TRAFFIC_VECTOR_MARGIN_PX - y0;
+
+    /*
      * `pathLength` calibre exactement le motif 8 px / 5 px : la longueur
      * calculée se termine après le dernier trait, sans demi-segment final.
      */
@@ -1591,7 +1600,8 @@ function buildTrafficVectorHtml(
               data-speed-segments="${segmentCount}"
               style="transform: rotate(${track}deg);">
             <svg class="traffic-speed-vector-svg"
-                 viewBox="0 0 ${TRAFFIC_VECTOR_CANVAS_SIZE_PX} ${TRAFFIC_VECTOR_CANVAS_SIZE_PX}"
+                 viewBox="${x0} ${y0} ${largeur} ${hauteur}"
+                 style="left:${x0 - TRAFFIC_VECTOR_CANVAS_CENTER_PX}px;top:${y0 - TRAFFIC_VECTOR_CANVAS_CENTER_PX}px;width:${largeur}px;height:${hauteur}px;"
                  aria-hidden="true"
                  focusable="false">
                 <path class="traffic-speed-vector-path"
@@ -3197,7 +3207,7 @@ function renderTrafficAircraft(aircraftList, meta = {}) {
         );
 
         if (
-            settings.onlyTrackedIdentifiers
+            (settings.onlyTrackedIdentifiers || npfOuverture.suivisSeulement)
             && !ac.forceDisplay
             && !isTracked
         ) {
@@ -3576,7 +3586,7 @@ async function refreshTrafficLayer(options = {}) {
          */
         const settings = sanitizeTrafficSettings(trafficSettings);
         if (
-            settings.onlyTrackedIdentifiers
+            (settings.onlyTrackedIdentifiers || npfOuverture.suivisSeulement)
             && settings.showDroneAdvisories
         ) {
             for (const point of points) {
@@ -3946,9 +3956,14 @@ function estimerNpfMemoire() {
     const conteneur = document.getElementById('npf-carte-gpu');
     for (const c of document.getElementsByTagName('canvas')) if (!conteneur || !conteneur.contains(c)) app += c.width * c.height * 4 / 1048576;
     try { if (npfCarteGpuActive && npfCarteGpu.module) gpu = npfCarteGpu.module.memoire().mo; } catch (_) {}
-    /* Carte actuelle : un avion = un élément de page dont l'image couvre le vecteur (560 × 560 points, écran Retina). */
-    const elements = document.querySelectorAll('.leaflet-traffic-pane > .traffic-aircraft-icon').length;
-    return { mo: Math.round(app + gpu), app: Math.round(app), gpu: Math.round(gpu), elements, elementsMo: Math.round(elements * 560 * 560 * 16 / 1048576) };
+    /* Carte actuelle : un avion = un élément de page dont l'image couvre le symbole (128 points) et le vecteur (v18.33 : à sa vraie longueur), écran Retina. */
+    const liste = document.querySelectorAll('.leaflet-traffic-pane > .traffic-aircraft-icon');
+    let points = 0;
+    liste.forEach(e => {
+        const n = Number(e.querySelector('.traffic-aircraft-vector-wrap')?.dataset.speedSegments) || 0;
+        points += (64 + Math.max(64, n * (TRAFFIC_VECTOR_SEGMENT_LENGTH_PX + TRAFFIC_VECTOR_SEGMENT_GAP_PX) + TRAFFIC_VECTOR_MARGIN_PX)) ** 2;
+    });
+    return { mo: Math.round(app + gpu), app: Math.round(app), gpu: Math.round(gpu), elements: liste.length, elementsMo: Math.round(points * 16 / 1048576) };
 }
 function etatNpfTraficMemoire() {
     const T = npfTraficMemoire, m = T.minute, e = estimerNpfMemoire();

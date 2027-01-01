@@ -965,7 +965,7 @@ const HIGH_VOLTAGE_LINES_GEOJSON_URL = 'lignes_ht_rte_simplifiees.geojson';
  * ON mais ne sont ni chargées ni rendues. Elles reviennent automatiquement
  * sous 50 NM si l'utilisateur a laissé le bouton HT actif. */
 const HIGH_VOLTAGE_LINES_HIDE_SCALE_NM = 50;
-let showHighVoltageLinesLayer = localStorage.getItem(HIGH_VOLTAGE_LINES_LAYER_KEY) === 'true';
+let showHighVoltageLinesLayer = localStorage.getItem(HIGH_VOLTAGE_LINES_LAYER_KEY) === 'true' && !npfOuverture.calquesMasques;       // v18.33 (src/025)
 let highVoltageLinesScaleSuppressed = false;
 let hasLoadedHighVoltageLines = false;
 let isHighVoltageLinesLoading = false;
@@ -975,7 +975,7 @@ const ROAD_OVERLAY_LAYER_KEY = 'showRoadOverlayLayer';
 const ROAD_OVERLAY_CACHE_NAME = 'npf-road-overlay-data-v1';
 const ROAD_OVERLAY_MANIFEST_KEY = 'npfRoadOverlayManifestV1';
 const ROAD_OVERLAY_RESOURCE_PREFIX = './__npf_road_overlay__/';
-let showRoadOverlayLayer = localStorage.getItem(ROAD_OVERLAY_LAYER_KEY) === 'true';
+let showRoadOverlayLayer = localStorage.getItem(ROAD_OVERLAY_LAYER_KEY) === 'true' && !npfOuverture.calquesMasques;       // v18.33 (src/025)
 let isRoadOverlayLoading = false;
 /* v16.62 — zoom out iPad : une seule transaction lourde après stabilisation
  * réelle du pinch. Routes/HT sont masqués pendant le geste, puis reconstruits
@@ -1230,6 +1230,7 @@ function getTrafficDiagLayerCount() {
 }
 
 function writeTrafficDiagBreadcrumb(payload = {}) {
+    npfOuverture.etape('trafic SafeSky ' + payload.phase + ' (' + (payload.raw || 0) + ' avions)');       // v18.33
     try {
         localStorage.setItem(
             TRAFFIC_DIAG_BREADCRUMB_KEY,

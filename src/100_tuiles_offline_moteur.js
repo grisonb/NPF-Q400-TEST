@@ -995,6 +995,7 @@ function scheduleStartupAuxiliaryLayers() {
 
     if (showHighVoltageLinesLayer && isHighVoltageLayerEffectiveAtCurrentScale()) {
         setTimeout(() => {
+            if (!showHighVoltageLinesLayer) return;       // v18.33 : éteint entre-temps par le pilote
             npfStartupDiagMark('layer_ht_start', 'Lignes HT — début');
             try {
                 toggleHighVoltageLinesLayer(true, { silent: true, retry: true, source: 'startup' });
@@ -1012,6 +1013,7 @@ function scheduleStartupAuxiliaryLayers() {
 
     if (showRoadOverlayLayer) {
         setTimeout(() => {
+            if (!showRoadOverlayLayer) return;       // v18.33
             npfStartupDiagMark('layer_routes_start', 'Calque routes — début');
             try {
                 toggleRoadOverlayLayer(true, { silent: true, source: 'startup' });
@@ -1023,6 +1025,7 @@ function scheduleStartupAuxiliaryLayers() {
 
     if (showTrafficLayer) {
         setTimeout(() => {
+            if (!showTrafficLayer) return;       // v18.33 : SafeSky éteint pendant le démarrage était rallumé ici
             npfStartupDiagMark('layer_traffic_start', 'Trafic — début');
             try { toggleTrafficLayer(true); } finally {
                 npfStartupDiagMark('layer_traffic_called', 'Trafic — commande terminée');
