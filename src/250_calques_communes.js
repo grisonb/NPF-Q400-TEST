@@ -144,7 +144,7 @@ async function toggleDepartmentsLayer(shouldShow) {
 
     if (areDepartmentsVisible) {
         departmentsLayerGroup.addTo(map);
-        if (!npfCarteGpuActive) departmentsLabelsLayer.addTo(map);      // v18.30 : codes écrits par la carte GPU (src/451)
+              // v18.30 : codes écrits par la carte NG (src/451)
         updateDepartmentsLayerAppearance();
     } else {
         map.removeLayer(departmentsLayerGroup);
@@ -289,13 +289,11 @@ function updateCommunesLayerAppearance() {
         communesLayerGroup.addTo(map);
     }
 
-    if (!map.hasLayer(communesLabelsLayer) && !npfCarteGpuActive) {      // v18.30 : noms écrits par la carte GPU (src/451)
-        communesLabelsLayer.addTo(map);
-    }
-
     renderVisibleCommuneLayers();
     renderVisibleCommuneLabels();
 }
+
+/* v18.34 — contours détaillés installés (src/252) : la carte NG les dessine, l'app ne fabrique plus les siens. */
 
 
 /* v17.57 — B : tracé d'une commune à partir de l'index des contours
@@ -326,6 +324,8 @@ function renderVisibleCommuneLayers() {
 
     const zoom = map.getZoom();
     if (zoom < COMMUNES_DISPLAY_MIN_ZOOM) return;
+
+    if (sontNpfContoursPrets()) { releaseCommuneBoundaryLayers(); updateOfflineStatus(); return; }
 
     const viewportBounds = map.getBounds().pad(0.08);
     const style = getCommunesBoundaryStyle();
@@ -464,6 +464,7 @@ function renderVisibleCommuneLabels() {
 
     const zoom = map.getZoom();
     if (zoom < COMMUNES_DISPLAY_MIN_ZOOM) return;
+    if (!doitNpfEcrireNomsCommunes()) { prevoirNpfCarteGpuCalque('communesNoms'); return; }      // v18.34 : un seul nom par commune (src/252)
 
     const bounds = map.getBounds().pad(0.05);
     const center = map.getCenter();
@@ -497,7 +498,7 @@ function renderVisibleCommuneLabels() {
             keyboard: false
         }));
     }
-    if (npfCarteGpuActive) prevoirNpfCarteGpuCalque('communesNoms');      // v18.30
+    prevoirNpfCarteGpuCalque('communesNoms');      // v18.30
 }
 
 
@@ -898,6 +899,7 @@ async function loadCommunesLayerData() {
     });
 
     hasLoadedCommunes = true;
+    majNpfContoursCarte();
     updateCommunesLayerAppearance();
 
     updateOfflineStatus();
@@ -921,6 +923,9 @@ async function toggleCommunesLayer(shouldShow) {
     }
 
     areCommunesVisible = shouldShow;
+    /* Contours détaillés : attendus 1,5 s au plus ; prêts plus tard, ils remplacent les contours simplifiés. */
+    if (shouldShow) await Promise.race([preparerNpfContours(), new Promise(r => setTimeout(r, 1500))]);
+    majNpfContoursCarte();
 
     if (areCommunesVisible) {
         updateCommunesLayerAppearance();

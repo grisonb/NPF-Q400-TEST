@@ -1,14 +1,14 @@
 
 /* ==========================================================================
-   v18.32 — CARTE GPU (essai), étape 7 : données SIA fabriquées par l'app
-   Zones, voiles P / D, contours, bordures, noms, points VFR, icônes AER / VOL / PJE, terrains et pistes de la carte GPU viennent de sia.js et des
-   fonctions de la carte actuelle elles-mêmes (couleurs, textes, exclusions) : plus aucun fichier préparé sur PC.
+   v18.32 — CARTE NG (essai), étape 7 : données SIA fabriquées par l'app
+   Zones, voiles P / D, contours, bordures, noms, points VFR, icônes AER / VOL / PJE, terrains et pistes de la carte NG viennent de sia.js et des
+   fonctions de la carte de l'app elles-mêmes (couleurs, textes, exclusions) : plus aucun fichier préparé sur PC.
    - Partie SIA (zones, noms, points) : calculée UNE fois par révision de sia.js, par tranches de 10 ms (les règles sont ici, dans le fil principal ;
      l'écran n'est jamais figé), puis gardée dans une petite base de l'iPad et relue telle quelle. Refaite seulement si sia.js change, ou si
      les règles de dessin de l'app changent (empreinte de leur code).
    - Terrains de l'app, pistes, fréquences et styles : relus à chaque ouverture (quelques ms), donc toujours ceux de l'app.
-   - v18.33 — JAMAIS pendant l'ouverture de l'app ni de la carte GPU : la carte GPU s'ouvre avec les données gardées ou, à défaut, sans zones ni points SIA et
-     avec un message ; la fabrication commence ensuite, carte GPU affichée et app calme, s'arrête pendant les gestes, garde chaque morceau et reprend au
+   - v18.33 — JAMAIS pendant l'ouverture de l'app ni de la carte NG : la carte NG s'ouvre avec les données gardées ou, à défaut, sans zones ni points SIA et
+     avec un message ; la fabrication commence ensuite, carte NG affichée et app calme, s'arrête pendant les gestes, garde chaque morceau et reprend au
      dernier morceau gardé si elle est interrompue.
    - Jamais des zones d'une autre révision : échec = dernière version gardée de la MÊME révision, sinon pas de zones et un message.
    ========================================================================== */
@@ -66,12 +66,12 @@ async function lireNpfCarteGpuSiaLots(revision, empreinte) {
         });
     } finally { base.close(); }
 }
-/* App calme : carte GPU affichée, app à l'écran, démarrage fini, aucun geste récent. */
+/* App calme : carte NG affichée, app à l'écran, démarrage fini, aucun geste récent. */
 const isNpfCarteGpuSiaCalme = ms => npfCarteGpu.etat === 'active' && document.visibilityState !== 'hidden' && performance.now() > NPF_CARTE_GPU_SIA_APRES_LANCEMENT_MS
     && performance.now() - (npfCarteGpu.dernierGeste || -Infinity) > ms;
 async function attendreNpfCarteGpuSiaCalme(ms) {
     while (!isNpfCarteGpuSiaCalme(ms)) {
-        if (npfCarteGpu.etat !== 'active') throw new Error('interrompue (carte GPU quittée), reprise à la prochaine ouverture');
+        if (npfCarteGpu.etat !== 'active') throw new Error('interrompue (carte NG fermée), reprise à la prochaine ouverture');
         await new Promise(r => setTimeout(r, 250));
     }
 }
@@ -107,7 +107,7 @@ async function fabriquerNpfCarteGpuSia() {
     tranche = performance.now();
     const familles = buildSiaTmaOperationalFamilySet(dataset), arrondir = arrondirNpfCarteGpuSia;
     const arrondirCoord = c => (Array.isArray(c) && typeof c[0] === 'number' ? [arrondir(c[0]), arrondir(c[1])] : c.map(arrondirCoord));
-    /* Anneaux dans le sens des aiguilles d'une montre à l'écran (extérieur) : la bordure décalée tombe dans la zone, comme sur la carte actuelle. */
+    /* Anneaux dans le sens des aiguilles d'une montre à l'écran (extérieur) : la bordure décalée tombe dans la zone, comme sur la carte de l'app. */
     const aire = r => { let s = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) s += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return s; };
     const orienter = (anneau, exterieur) => ((aire(anneau) > 0) === exterieur ? anneau.slice().reverse() : anneau);
     const orienterGeometrie = g => {
@@ -148,7 +148,7 @@ async function fabriquerNpfCarteGpuSia() {
         });
     };
 
-    /* Zones : mêmes exclusions que la carte actuelle (src/350) ; les filtres du pilote sont appliqués par la carte GPU. */
+    /* Zones : mêmes exclusions que la carte de l'app (src/350) ; les filtres du pilote sont appliqués par la carte NG. */
     const zones = [], noms = [], index = [], cles = new Set();
     let exclues = 0, icones = 0;
     const points = [], indexPoints = [];
@@ -335,7 +335,7 @@ const reglesNpfCarteGpuSia = () => ({
     iconeDisquePx: SIA_DOTHER_ICON_DISC_PX, iconeDessinPx: SIA_DOTHER_ICON_SIZE_PX
 });
 
-/* ---------- Pour la carte GPU ---------- */
+/* ---------- Pour la carte NG ---------- */
 const isNpfCarteGpuSiaValide = (r, revision) => !!r && !!revision && r.revision === revision && r.zones instanceof ArrayBuffer && r.zones.byteLength > 1000 && r.points instanceof ArrayBuffer && r.points.byteLength > 1000 && Array.isArray(r.index);
 /* À l'ouverture : lecture seule. aFabriquer = données absentes, d'une autre révision ou faites avec d'anciennes règles de dessin. */
 async function chercherNpfCarteGpuSia() {
@@ -366,12 +366,12 @@ function emballerNpfCarteGpuSia(r) {
         }
     };
 }
-/* Après l'ouverture, carte GPU affichée : fabrication par morceaux, puis zones et points posés sur la carte. */
+/* Après l'ouverture, carte NG affichée : fabrication par morceaux, puis zones et points posés sur la carte. */
 async function preparerNpfCarteGpuSia() {
     const S = npfCarteGpuSia, avecZones = S.origine === 'gardées';
     if (S.enCours) return;
     S.enCours = true;
-    if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA PAS ENCORE AFFICHÉS sur la carte GPU : préparation en cours (une seule fois par cycle AIRAC). La carte actuelle les affiche.', { dureeMs: 0 });
+    if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA PAS ENCORE AFFICHÉS : préparation en cours (une seule fois par cycle AIRAC).', { dureeMs: 0 });
     try {
         await attendreNpfCarteGpuSiaCalme(1500);
         const r = await fabriquerNpfCarteGpuSia();
@@ -383,22 +383,22 @@ async function preparerNpfCarteGpuSia() {
         S.origine = 'fabriquées par l’app' + (S.repris ? ' (reprise au morceau ' + S.repris + ')' : '');
         await attendreNpfCarteGpuSiaCalme(700);
         npfCarteGpu.module.remplacerSia(emballerNpfCarteGpuSia(r));
-        if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA affichés sur la carte GPU.', { dureeMs: 4000 });
+        if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA affichés.', { dureeMs: 4000 });
     } catch (e) {
         S.erreur = 'fabrication : ' + (e && e.message || e);
         if (npfCarteGpu.etat === 'active') {
-            console.error('Données SIA de la carte GPU :', e);
-            if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA NON AFFICHÉS sur la carte GPU (préparation impossible). La carte actuelle les affiche.', { dureeMs: 0 });
+            console.error('Données SIA de la carte :', e);
+            if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA NON AFFICHÉS : préparation impossible.', { dureeMs: 0 });
         }
     } finally {
         S.enCours = false;
-        /* Carte GPU quittée puis rouverte pendant la préparation : reprise. */
+        /* Carte NG fermée puis rouverte pendant la préparation : reprise. */
         if (S.aFabriquer && npfCarteGpu.etat === 'active' && /interrompue/.test(S.erreur)) setTimeout(preparerNpfCarteGpuSia, 1000);
     }
 }
 function libererNpfCarteGpuSia() { npfCarteGpuSia.urls.splice(0).forEach(u => URL.revokeObjectURL(u)); }
 function texteNpfCarteGpuSia() {
     const S = npfCarteGpuSia, mo = o => (o / 1048576).toFixed(1).replace('.', ',') + ' Mo';
-    return 'Zones et points SIA de la carte GPU : révision ' + (S.revision || 'aucune') + ' | origine : ' + S.origine + (S.enCours ? ' | préparation en cours, ' + S.lots + ' morceau(x) gardé(s)' : S.aFabriquer ? ' | à préparer' : '') + (S.creeLe ? ' | fabriquées le ' + new Date(S.creeLe).toLocaleString('fr-FR') + ' en ' + S.dureeMs + ' ms (calcul ' + S.calculMs + ' ms, écran jamais retenu plus de ' + S.trancheMs + ' ms)' : '')
+    return 'Zones et points SIA de la carte : révision ' + (S.revision || 'aucune') + ' | origine : ' + S.origine + (S.enCours ? ' | préparation en cours, ' + S.lots + ' morceau(x) gardé(s)' : S.aFabriquer ? ' | à préparer' : '') + (S.creeLe ? ' | fabriquées le ' + new Date(S.creeLe).toLocaleString('fr-FR') + ' en ' + S.dureeMs + ' ms (calcul ' + S.calculMs + ' ms, écran jamais retenu plus de ' + S.trancheMs + ' ms)' : '')
         + ' | lecture ' + S.lectureMs + ' ms | mémoire ' + mo(S.octets) + (S.comptes ? ' | ' + S.comptes.zones + ' zones, ' + S.comptes.ancresNoms + ' noms, ' + S.comptes.points + ' points, ' + S.comptes.icones + ' icônes' : '') + (S.erreur ? ' | ⚠ ' + S.erreur : '');
 }

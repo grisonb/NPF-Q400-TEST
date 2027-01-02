@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <script>/* v17.90 — app installée sur l'écran d'accueil (barre iPadOS du haut, style.css). */ try { const m = t => window.matchMedia('(display-mode: ' + t + ')').matches; if (window.navigator.standalone === true || (navigator.maxTouchPoints > 1 && (m('standalone') || m('fullscreen')))) document.documentElement.classList.add('npf-app-installee'); } catch (_) {}</script>
+    <script>/* v17.90 — app installée sur l'écran d'accueil (barre iPadOS du haut, style.css). */ try { /* v18.34 : navigator.standalone n'existe que sur iPad / iPhone */ if (navigator.standalone === undefined) document.documentElement.classList.add('npf-pc'); const m = t => window.matchMedia('(display-mode: ' + t + ')').matches; if (window.navigator.standalone === true || (navigator.maxTouchPoints > 1 && (m('standalone') || m('fullscreen')))) document.documentElement.classList.add('npf-app-installee'); } catch (_) {}</script>
     <script>
         /* v18.29 — iPad, app de l'écran d'accueil : la page commence SOUS la barre d'état, comme dans Fiche Suivi Vol. Avec viewport-fit=cover elle passait
          * dessous et le voile d'iPadOS descendait jusqu'à 64 px, sur le haut des bandeaux. Avec « auto », WebKit pose la page sous la barre, relève la
@@ -37,9 +37,8 @@
     </script>
     <!-- v17.94 — nom « NPF-Q400 TEST » (titre de la fenêtre sur PC, nom sous l'icône de l'iPad, manifest), pour ne pas confondre avec la pérenne. -->
     <title>NPF-Q400 TEST</title>
-    <link rel="stylesheet" href="leaflet.css">
-    <link rel="stylesheet" href="style.css?appv=v18.33">
-    <link rel="manifest" href="manifest.json?appv=v18.33">
+    <link rel="stylesheet" href="style.css?appv=v18.34">
+    <link rel="manifest" href="manifest.json?appv=v18.34">
     <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192x192.png?appv=v13.92">
     <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512x512.png?appv=v13.92">
     <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?appv=v13.92">
@@ -100,7 +99,7 @@
     <div id="app-boot-screen" aria-live="polite">
         <div class="boot-card">
             <div>NPF-Q400 — démarrage…</div>
-            <div class="boot-version">TEST v18.33</div>
+            <div class="boot-version">TEST v18.34</div>
         </div>
     </div>
     <script>
@@ -255,9 +254,11 @@
     <button id="sia-profile-swipe-handle"
             class="sia-profile-swipe-handle"
             type="button"
-            aria-label="Faire glisser vers le haut pour ouvrir le profil des espaces"
-            title="Glisser vers le haut : PROFIL ESPACES">
-        <span aria-hidden="true"></span>
+            aria-pressed="false"
+            aria-label="Échelle. Toucher : masquer ou remettre les boutons ; glisser vers le haut : profil des espaces"
+            title="Toucher : masquer / remettre les boutons · Glisser vers le haut : PROFIL ESPACES">
+        <span class="npf-echelle-trait" aria-hidden="true"></span>
+        <span id="npf-echelle-valeur" class="npf-echelle-valeur">-- NM</span>
     </button>
 
     <div id="sia-profile-panel" class="sia-profile-panel" hidden aria-hidden="true">
@@ -695,7 +696,7 @@
             };
         } catch (_) {}
 
-        const APP_VERSION = 'v18.33';
+        const APP_VERSION = 'v18.34';
         const SERVICE_WORKER_URL = `./sw.js?appv=${encodeURIComponent(APP_VERSION)}`;
         const APP_VERSION_STORAGE_KEY = 'appVersion';
         const SW_CONTROLLER_RELOAD_GUARD_KEY = 'swControllerReloadGuard';
@@ -1142,7 +1143,7 @@
                 markPostUpdateRestartNotice(APP_VERSION);
             }
             bootUrl.searchParams.delete(POST_UPDATE_TRANSITION_PARAM);
-            /* v18.32 — heure du dernier rechargement voulu, pour la carte GPU (src/450). */
+            /* v18.32 — heure du dernier rechargement voulu, pour la carte NG (src/450). */
             window.__npfRechargementVoulu = Math.max(0, ...['swrefresh', 'swctl', 'ts', 'resetdb'].map(n => Number(bootUrl.searchParams.get(n)) || 0));
             bootUrl.searchParams.delete('swrefresh');
             if (bootUrl.toString() !== window.location.href) {
@@ -1536,11 +1537,11 @@
             }
         });
     </script>
-    <script src="leaflet.min.js"></script>
+    <script src="noyau-carte.js"></script>
     <script src="suncalc.js"></script>
     <script src="jszip.min.js"></script>
     <script src="sia.js?siav=sia-2026-12-24-v01-g15"></script>
-    <script src="script.js?appv=v18.33"></script>
+    <script src="script.js?appv=v18.34"></script>
     
     <div id="fuel-split-modal" class="fuel-split-modal" style="display: none;">
         <div class="fuel-split-modal-content">
@@ -1872,6 +1873,21 @@
                         <!-- Les packs installés seront listés ici par le JavaScript -->
                         <li class="no-maps-placeholder">Aucun pack de cartes installé.</li>
                     </ul>
+                </div>
+
+                <div class="road-overlay-import-block">
+                    <h3 class="maps-management-title">Contours des communes</h3>
+                    <div class="import-help-row npf-map-download-row">
+                        <button type="button" id="contours-download-button" class="import-button">Télécharger les contours détaillés des communes (33 Mo)</button>
+                        <button type="button" class="import-help-button npf-map-download-help-spacer" tabindex="-1" aria-hidden="true">?</button>
+                    </div>
+                    <div id="contours-download-progress" class="vac-download-progress npf-map-download-progress" style="display: none;">
+                        <div id="contours-download-advice" class="npf-map-download-advice">Garde l'app ouverte au premier plan et l'écran allumé.</div>
+                        <div class="vac-download-progress-track">
+                            <div id="contours-download-progress-bar" class="vac-download-progress-bar"></div>
+                        </div>
+                        <div id="contours-download-progress-text" class="vac-download-progress-text" aria-live="polite"></div>
+                    </div>
                 </div>
 
                 <div class="road-overlay-import-block">

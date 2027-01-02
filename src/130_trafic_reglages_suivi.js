@@ -1551,7 +1551,6 @@ function ensureTrafficSettingsModal() {
         ) {
             renderGlobalLinkPositions(npfGlobalLinkLastPositions);
         }
-        scheduleBaseMapStabilityRefresh(reason);
     };
 
     modal.querySelectorAll('input[name="traffic-altitude-mode"]').forEach(input => {
@@ -1617,7 +1616,6 @@ function ensureTrafficSettingsModal() {
             if (showTrafficLayer) {
                 refreshTrafficLayer({ force: true, reason: 'settings-cancel' });
             }
-            scheduleBaseMapStabilityRefresh('settings-cancel');
         }
         closeModal();
     });

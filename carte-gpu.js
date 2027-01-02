@@ -1,21 +1,19 @@
 /*
- * NPF-Q400 TEST v18.33 — CARTE GPU (essai), étape 1 : socle (v18.24) et vol minimal (v18.25 : feu, PÉLIC, traits, ligne
- * rouge, Feu -> BASE).
- * - Module chargé SEULEMENT quand la « Carte GPU (essai) » est activée (src/450_carte_gpu.js : fenêtre de choix de carte).
- * - Vit DANS index.html, sous la carte actuelle (Leaflet) : celle-ci reste la référence (position, échelle, suivi, calculs) ;
+ * NPF-Q400 TEST v18.34 — CARTE NPF-Q400 NG v1 : dessin de la carte (MapLibre, processeur graphique).
+ * - Chargée au lancement par src/450_carte_gpu.js. La vue, l'échelle, le suivi et les calculs restent dans l'app (noyau-carte.js) ;
  *   ce module ne fait que DESSINER et rendre les gestes du pilote. Aucune règle de vol n'est ici.
- * - Lectures, images et couches reprises telles quelles du prototype validé (prototype-carte.js, v18.04 à v18.13) ;
+ * - Lectures, images et couches reprises telles quelles des essais validés (v18.04 à v18.33) ;
  *   LECTURE SEULE STRICTE des bases IndexedDB, de localStorage et des caches ; aucun serveur extérieur.
  * - v18.30 (étapes 4 à 6) : tracés (RTBA, foudre, zones drone, communes, départements, clignotement HT), images (radar, nuages, voile
  *   du vent), barbules et noms fournis par src/451 ; autres fonds de carte (OACI, IGN, OSM, en ligne) lus par les fonctions de l'app.
- * - PÉLIC, feu, traits, ligne rouge, Feu -> BASE (v18.25) : tracés, étiquettes et états RELUS dans la carte actuelle par
+ * - PÉLIC, feu, traits, ligne rouge, Feu -> BASE (v18.25) : tracés, étiquettes et états RELUS dans la carte de l'app par
  *   src/450 (mêmes points, mêmes couleurs, mêmes étiquettes) ; ici, seulement leur dessin.
  */
-const APPV = 'v18.33';
+const APPV = 'v18.34';
 const MAPLIBRE_VERSION = '6.17.0';
 const MAPLIBRE_DOSSIER = 'maplibre-6.17.0';
 const MAX_DALLES_CACHE = 100;
-/* Lectures IndexedDB simultanées au plus (fond + noms ensemble) ; la carte actuelle : 5 (fond) + 2 (noms). */
+/* Lectures IndexedDB simultanées au plus (fond + noms ensemble) ; la carte de l'app : 5 (fond) + 2 (noms). */
 const LECTURES_MAX = 8;
 const NOMS_DB = 'CalqueNomsCommunes';
 const NOMS_PACK = 'Calque_Noms_Communes';
@@ -26,11 +24,11 @@ const HT_MASQUEES_NM = 50;
 let ZONES_URL = '', POINTS_URL = '';      // v18.32 : données SIA fabriquées par l'app (src/452), fichiers en mémoire
 /* Calque Routier : mêmes noms que l'app (src/030), lus en lecture seule par un fil de calcul à part. */
 const ROUTES_DESCRIPTION_CLE = 'npfRoadOverlayManifestV1';
-/* Polices : celles de l'appareil (mêmes familles que la carte actuelle) ; « npf black » ne sert qu'à demander la graisse 900. */
+/* Polices : celles de l'appareil (mêmes familles que la carte de l'app) ; « npf black » ne sert qu'à demander la graisse 900. */
 const POLICE_TEXTE = ['npf black', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Arial'];
 const POLICE_ROUTES = ['npf black', 'Arial', 'Helvetica'];
 const PNG_TRANSPARENT = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
-/* Dalle absente du fond : même couleur que la carte actuelle (#d8e2e8, OFFLINE_TILE_PLACEHOLDER_DATA_URL). */
+/* Dalle absente du fond : même couleur que la carte de l'app (#d8e2e8, OFFLINE_TILE_PLACEHOLDER_DATA_URL). */
 const PNG_ABSENTE = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGO48ejFfwAI2gOifHT6QQAAAABJRU5ErkJggg==';
 const octets = b64 => {
     const s = atob(b64);
@@ -67,12 +65,12 @@ const noterErreur = texte => {
     while (journal.erreurs.length > 30) journal.erreurs.shift();
 };
 const afficherMessage = texte => { if (pont) pont.message(texte); };
-/* Toute erreur du code de la carte GPU ramène la carte actuelle (src/450). */
+/* Toute erreur du code de la carte NG ramène la carte de l'app (src/450). */
 const garde = f => (...a) => {
     try { return f(...a); } catch (e) { if (pont) pont.erreur(e); return undefined; }
 };
 const siaConforme = () => !DONNEES || !!DONNEES.absentes || (!!DONNEES.sia && DONNEES.sia === revisionApp);
-/* v18.25 — travaux de plus de 8 ms de la carte GPU, pour expliquer les images lentes dans le DIAG. */
+/* v18.25 — travaux de plus de 8 ms de la carte NG, pour expliquer les images lentes dans le DIAG. */
 const activites = [];
 function mesurer(nom, f) {
     const t0 = performance.now();
@@ -99,6 +97,11 @@ function fermerBases() {
     SOURCES.noms = null;
     SOURCES.app = false;
     journal.bases = [];
+}
+
+/* Carte supprimée ou téléchargée de nouveau (src/285) : bases fermées avant d'être effacées. */
+export function libererBases() {
+    fermerBases();
 }
 
 /* ---------- Réglages de la carte NPF-Q400 installée : LECTURE de localStorage seulement ---------- */
@@ -289,7 +292,7 @@ function preparerBases() {
 }
 async function preparerFond() {
     fermerBases();
-    if (!pont) return { ok: false, message: 'carte GPU fermée' };
+    if (!pont) return { ok: false, message: 'carte fermée' };
     const f = pont.fond();
     if (!f.npf) {
         /* v18.30 — autre carte (OACI, IGN, OSM importés, OSM en ligne) : dalles lues par l'app elle-même, mêmes règles que sa carte. */
@@ -297,7 +300,7 @@ async function preparerFond() {
         return { ok: true };
     }
     const packs = lirePacksNpf();
-    if (!packs.length) return { ok: false, message: 'Aucune carte NPF-Q400 installée sur cet appareil : la carte GPU n’a rien à afficher.' };
+    if (!packs.length) return { ok: false, message: 'Aucune carte NPF-Q400 installée sur cet appareil : rien à afficher.' };
     const noms = new Set();
     packs.forEach(p => { noms.add(String(p.name)); if (p.sourceName) noms.add(String(p.sourceName)); });
     const dbNoms = [...new Set(packs.map(p => String(p.dbName || '').trim()).filter(Boolean))];
@@ -313,14 +316,14 @@ async function preparerFond() {
         SOURCES.fond.push({ db, nom, packs: noms, prefixes, ext: /\.jpe?g/i.test(exemple) ? 'jpg' : 'png' });
     }
     if (!SOURCES.fond.length) return { ok: false, message: 'La base de la carte NPF-Q400 est absente ou illisible.' };
-    /* v18.32 — mêmes bornes que la couche de dalles de la carte actuelle. Avant : 7 au moins quand l'app n'avait pas enregistré de minimum, alors que
+    /* v18.32 — mêmes bornes que la couche de dalles de la carte de l'app. Avant : 7 au moins quand l'app n'avait pas enregistré de minimum, alors que
      * la carte installée contient ses propres dalles pour 50 NM et 100 NM (zooms 6 et 5) : fond perdu à ces échelles. */
     SOURCES.fondMin = Math.max(0, Math.min(13, f.min));
     SOURCES.fondMax = Math.max(SOURCES.fondMin, Math.min(13, f.max));
     SOURCES.avecNoms = packs.every(p => p.calqueNoms === true);
     if (SOURCES.avecNoms) {
         SOURCES.noms = await ouvrirSiPresente(NOMS_DB);
-        if (!SOURCES.noms) afficherMessage('Calque des noms des communes absent : la carte GPU s’affiche sans les noms.');
+        if (!SOURCES.noms) afficherMessage('Calque des noms des communes absent : la carte s’affiche sans les noms.');
     }
     return { ok: true };
 }
@@ -372,7 +375,7 @@ async function lireDalleNoms(z, x, y) {
     return rec && rec.tile ? enArrayBuffer(rec.tile) : null;
 }
 
-/* ---------- Échelle (même calcul que la carte actuelle : 110 px au plus, valeurs « rondes ») ---------- */
+/* ---------- Échelle (même calcul que la carte de l'app : 110 px au plus, valeurs « rondes ») ---------- */
 const ECHELLES = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
 const choisirEchelle = maxNm => { let s = ECHELLES[0]; ECHELLES.forEach(c => { if (c <= maxNm) s = c; }); return s; };
 function metresParPixel(lat, zoomMapLibre) {
@@ -392,6 +395,13 @@ const echelleCourante = () => {
     return choisirEchelle(metresParPixel(c.lat, map.getZoom()) * 110 / 1852);
 };
 
+/* Distance au sol (NM) d'un trait de px points, au centre de la carte : valeur de la poignée (src/080). */
+export function longueurNm(px) {
+    if (!map) return NaN;
+    const c = map.getCenter();
+    return metresParPixel(c.lat, map.getZoom()) * px / 1852;
+}
+
 /* ---------- Préférences de l'utilisateur (filtres SIA, PÉLIC…) : LECTURE de localStorage seulement ---------- */
 const PREFS = { cles: [], zones: true, vrp: true, fl115: false, desactives: [], eau: [], pelicAjoutes: [], ht: false, routes: false, filtresActifs: 0, invisibles: false };
 function lirePreferences(donnees) {
@@ -410,7 +420,7 @@ function lirePreferences(donnees) {
     PREFS.desactives = ensemble('disabled_airports');
     PREFS.eau = ensemble('water_airports');
     PREFS.pelicAjoutes = ensemble('custom_pelican_airports');
-    /* Garde AIRAC (v18.24) : données SIA de la carte GPU ≠ données SIA de l'app -> zones et points SIA non affichés. */
+    /* Garde AIRAC (v18.24) : données SIA de la carte NG ≠ données SIA de l'app -> zones et points SIA non affichés. */
     /* v18.30 — cartes OACI : zones invisibles mais touchables (règle de l'app, src/350). */
     PREFS.invisibles = !!(pont && pont.zonesInvisibles());
     if (!siaConforme()) { PREFS.cles = []; PREFS.zones = false; PREFS.vrp = false; }
@@ -585,7 +595,7 @@ function ajouterTerrain(id, inverse, taille) {
     p.g.fill();
     map.addImage(id + '-piste', imageDe(p), { pixelRatio: DPR });
 }
-/* v18.25 — PÉLIC : même dessin que la carte actuelle, d'après les styles réellement appliqués par l'app (src/450) :
+/* v18.25 — PÉLIC : même dessin que la carte de l'app, d'après les styles réellement appliqués par l'app (src/450) :
  * disque et bord selon l'état, fond vert si choisi, avion ou X rouge, 4 tailles selon l'échelle. */
 function ajouterImagesPelic() {
     const { tailles, etats, avion } = pont.stylePelic();
@@ -722,7 +732,7 @@ function construireCouches(couches, sources) {
     /* Noms des communes (z420) : posés après les routes, avant les zones (z440). */
     if (SOURCES.noms) {
         sources.noms = { type: 'raster', tiles: ['npfidb://noms/{z}/{x}/{y}'], tileSize: 256, minzoom: NOMS_ZOOM_MIN, maxzoom: NOMS_ZOOM_MAX, scheme: 'xyz' };
-        couches.push({ id: 'noms', type: 'raster', source: 'noms', minzoom: NOMS_ZOOM_MIN - 1, paint: { 'raster-fade-duration': 0 } });
+        couches.push({ id: 'noms', type: 'raster', source: 'noms', minzoom: NOMS_ZOOM_MIN - 1, maxzoom: nomsMasques ? 9.5 : 24, paint: { 'raster-fade-duration': 0 } });
     }
 
     /* Zones SIA (z440) : voiles P / D, bordures intérieures, contours, noms. */
@@ -763,7 +773,7 @@ function construireCouches(couches, sources) {
     }
 
     if (PREFS.invisibles) {
-        /* Seules restent, transparentes, les zones ponctuelles : la carte GPU les cherche à l'écran au moment d'un appui. */
+        /* Seules restent, transparentes, les zones ponctuelles : la carte NG les cherche à l'écran au moment d'un appui. */
         for (let i = couches.length - 1; i >= 0; i -= 1) if (/^zones-/.test(couches[i].id) && couches[i].id !== 'zones-ponctuelles') couches.splice(i, 1);
         const p = couches.find(c => c.id === 'zones-ponctuelles');
         if (p) { p.paint['circle-opacity'] = 0; p.paint['circle-stroke-opacity'] = 0; }
@@ -873,7 +883,7 @@ function majSelonEchelle(force = false) {
     voir('terrains-noms', nm <= (Number(R.nomsTerrainsEchelleMaxNm) || 2) + 1e-6);
 }
 
-/* ---------- Calque Routier : lecture seule dans un fil de calcul à part (prototype-carte-routes.js) ---------- */
+/* ---------- Calque Routier : lecture seule dans un fil de calcul à part (carte-gpu-routes.js) ---------- */
 let filRoutes = null;
 const ROUTES = { tier: 0, boite: null, demande: 0, enCours: false, url: null, attente: false };
 function partiesRoutes() {
@@ -903,7 +913,7 @@ function majRoutes() {
     }
     if (!filRoutes) {
         try {
-            filRoutes = new Worker(new URL('prototype-carte-routes.js?appv=' + APPV, location.href).href);
+            filRoutes = new Worker(new URL('carte-gpu-routes.js?appv=' + APPV, location.href).href);
         } catch (e) {
             noterErreur('fil des routes : ' + (e && e.message || e));
             return;
@@ -948,7 +958,7 @@ function texteCouches() {
     const nm = echelleCourante();
     const visible = id => { try { return !!map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none' && map.getZoom() >= (map.getLayer(id).minzoom || 0); } catch (_) { return false; } };
     const parties = ['fond'];
-    if (SOURCES.noms && map.getZoom() >= NOMS_ZOOM_MIN - 1) parties.push('noms');
+    if (SOURCES.noms && map.getZoom() >= NOMS_ZOOM_MIN - 1 && !(nomsMasques && map.getZoom() >= 9.5)) parties.push('noms');
     if (htUrl && BANDES_HT.some(x => visible('ht-' + x.b))) parties.push('HT');
     if (ETAT.routes && niveauRoutes() > 0 && journal.routes.chargees) parties.push('Routes (' + (niveauRoutes() >= 2 ? 'A N D M T' : 'autoroutes') + ')');
     const b = map.getBounds();
@@ -999,11 +1009,11 @@ function texteCouches() {
     return parties.join(' + ');
 }
 
-/* ---------- Avion et vecteur vitesse : positions, icône et tracé fournis par l'app (mêmes que la carte actuelle) ---------- */
+/* ---------- Avion et vecteur vitesse : positions, icône et tracé fournis par l'app (mêmes que la carte de l'app) ---------- */
 const VIDE = { type: 'FeatureCollection', features: [] };
 let vecteurCourant = VIDE;
 /* v18.31 — trafic : une source par type, mise à jour d'un bloc ; symbole, vecteur, trait et boîte sont des images partagées (src/451), les textes
- * sont écrits par la carte. Ordre de la carte actuelle : équipe, Moyens Nationaux, zones drone, SafeSky ; l'avion du pilote (élément HTML) et son
+ * sont écrits par la carte. Ordre de la carte de l'app : équipe, Moyens Nationaux, zones drone, SafeSky ; l'avion du pilote (élément HTML) et son
  * vecteur restent au-dessus de tout. */
 const POLICE_TRAFIC = ['npf black', 'Helvetica Neue', 'Arial', 'sans-serif'];
 const OPACITE = ['coalesce', ['get', 'op'], 1];
@@ -1104,14 +1114,15 @@ const ligneFeu = (id, source, filtre, w, tirets) => ({
     layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'k'] },
     paint: { 'line-color': ['get', 'c'], 'line-width': w, 'line-opacity': ['get', 'o'], ...(tirets ? { 'line-dasharray': [5 / tirets, 10 / tirets] } : {}) }
 });
-/* Niveau des traits de la carte actuelle (z400) : au-dessus des pistes, sous les routes et les zones. */
+/* Niveau des traits de la carte de l'app (z400) : au-dessus des pistes, sous les routes et les zones. */
 function couchesTraits(couches, sources) {
     const o = { type: 'geojson', tolerance: 0, buffer: 64 };
     sources.traits = { ...o, data: FEU.traits };
     sources.rouge = { ...o, data: FEU.rouge };
     const plein = ['!', ['has', 'd']], apercu = ['has', 'a'], pt = ['==', ['geometry-type'], 'Point'];
     couchesTraces(couches, sources, ['departements', 'communes']);
-    /* v18.27 — circuits GAAR et point d'une adresse. Bord posé à cheval sur le rayon, comme dans la carte actuelle. */
+    coucheContours(couches, sources);
+    /* v18.27 — circuits GAAR et point d'une adresse. Bord posé à cheval sur le rayon, comme dans la carte de l'app. */
     sources.formes = { ...o, data: FEU.formes };
     couches.push(ligneFeu('formes-traits', 'formes', ['!', pt], ['get', 'w'], 0));
     couches.push({ id: 'formes-points', type: 'circle', source: 'formes', filter: pt, layout: { 'circle-sort-key': ['get', 'k'] }, paint: { 'circle-radius': ['-', ['get', 'r'], ['/', ['get', 'w'], 2]], 'circle-color': ['get', 'fc'], 'circle-opacity': ['get', 'fo'], 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': ['get', 'w'], 'circle-stroke-opacity': ['get', 'o'] } });
@@ -1140,7 +1151,7 @@ function couchesRougeWp(couches, sources) {
     couches.push(ligneFeu('rouge-wp-bord', 'rouge', ['all', ['has', 'wp'], TRAIT_BORD], ['get', 'w'], 9));
     couches.push(ligneFeu('rouge-wp', 'rouge', ['all', ['has', 'wp'], ['!', TRAIT_BORD]], ['get', 'w'], 5));
 }
-/* Tailles : zoom 7, 8 et 9 de la carte actuelle = 6, 7 et 8 ici. */
+/* Tailles : zoom 7, 8 et 9 de la carte de l'app = 6, 7 et 8 ici. */
 function couchesPelic(couches, sources) {
     couchesNoms(couches, sources);
     couches.push({ id: 'eau-halo', type: 'circle', source: 'eau', paint: { 'circle-radius': ['+', ['get', 'r'], ['get', 'sw'], 1], 'circle-color': ['get', 'oc'] } });
@@ -1159,7 +1170,7 @@ function majFeu(d) {
     });
     if (d.html) { FEU.html = d.html; poserHtml(); }
 }
-/* Étiquettes et flamme : copies des éléments de la carte actuelle, au même décalage ; elles suivent la carte à chaque image. */
+/* Étiquettes et flamme : copies des éléments de la carte de l'app, au même décalage ; elles suivent la carte à chaque image. */
 const htmlPoses = new Map();
 function poserHtml() {
     if (!map) return;
@@ -1190,7 +1201,7 @@ function majAvion(a) {
         el.style.width = '96px';
         el.style.height = '78px';
         el.style.pointerEvents = 'none';
-        el.style.zIndex = '5';       // au-dessus des étiquettes et du feu, comme dans la carte actuelle
+        el.style.zIndex = '5';       // au-dessus des étiquettes et du feu, comme dans la carte de l'app
         marqueur = new bibliotheque.Marker({ element: el, anchor: 'top-left', offset: [-48, -45] }).setLngLat([a.lng, a.lat]).addTo(map);
         marqueurCle = '';
     }
@@ -1226,6 +1237,33 @@ function couchesTraces(couches, sources, ids) {
         couches.push({ ...trait, id: source + '-tirets', filter: ['all', ['!', pt], ['has', 'd']], paint: { ...trait.paint, 'line-dasharray': tiretsDe(id) } });
         couches.push({ id: source + '-point', type: 'circle', source, filter: pt, layout: { 'circle-sort-key': ['get', 'k'] }, paint: { 'circle-radius': ['-', ['get', 'r'], ['/', ['get', 'w'], 2]], 'circle-color': ['get', 'fc'], 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': ['get', 'w'] } });
     });
+}
+/* v18.34 — contours détaillés des communes (src/252) : tuiles vectorielles lues à la demande, zooms 8 à 12 puis agrandies. Traits de l'app
+ * (getCommunesBoundaryStyle, src/250) ; les zooms de la carte NG sont ceux de l'app moins 1. */
+const CONTOURS = { visible: false, revision: 0 };
+const adresseContours = () => ['npfcom://{z}/{x}/{y}?r=' + CONTOURS.revision];
+function coucheContours(couches, sources) {
+    sources.contours = { type: 'vector', tiles: adresseContours(), minzoom: 8, maxzoom: 12 };
+    couches.push({
+        id: 'contours', type: 'line', source: 'contours', 'source-layer': 'c', minzoom: 9.5,
+        layout: { visibility: CONTOURS.visible ? 'visible' : 'none', 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#111111', 'line-width': ['step', ['zoom'], 1.15, 11, 1.65, 13, 2.15], 'line-opacity': ['step', ['zoom'], 0.82, 11, 0.92, 13, 1] }
+    });
+}
+export function contoursCommunes(visible, revision) {
+    const change = CONTOURS.revision !== revision;
+    CONTOURS.visible = visible;
+    CONTOURS.revision = revision;
+    if (!map || !map.getLayer('contours')) return;
+    if (change) map.getSource('contours').setTiles(adresseContours());
+    map.setLayoutProperty('contours', 'visibility', visible ? 'visible' : 'none');
+}
+/* Carte NPF-Q400 V11 : noms des communes dans un calque à part (src/252), masqué à partir du seuil du calque Communes (zoom 10,5 de l'app). */
+let nomsMasques = false;
+export function nomsSepares() { return SOURCES.avecNoms === true; }
+export function masquerNomsCarte(oui) {
+    nomsMasques = oui;
+    if (map && map.getLayer('noms')) map.setLayerZoomRange('noms', NOMS_ZOOM_MIN - 1, oui ? 9.5 : 24);
 }
 /* Images posées sur la carte (radar, nuages, voile du vent) : elles suivent le doigt comme le fond. */
 const IMAGES = { nuages: null, voile: null, radar: null };
@@ -1368,7 +1406,7 @@ function composer() {
         couchesMeteo(couches, sources);
         if (SOURCES.noms) {
             sources.noms = { type: 'raster', tiles: ['npfidb://noms/{z}/{x}/{y}'], tileSize: 256, minzoom: NOMS_ZOOM_MIN, maxzoom: NOMS_ZOOM_MAX, scheme: 'xyz' };
-            couches.push({ id: 'noms', type: 'raster', source: 'noms', minzoom: NOMS_ZOOM_MIN - 1, paint: { 'raster-fade-duration': 0 } });
+            couches.push({ id: 'noms', type: 'raster', source: 'noms', minzoom: NOMS_ZOOM_MIN - 1, maxzoom: nomsMasques ? 9.5 : 24, paint: { 'raster-fade-duration': 0 } });
         }
         couchesTraits(couches, sources);
         couchesTraces(couches, sources, ['rtbaAVenir', 'rtbaActif']);
@@ -1430,7 +1468,7 @@ function creerCarte() {
     m.touchZoomRotate.disableRotation();
     try { m.keyboard.disableRotation(); } catch (_) {}
     /* v18.25 — durée du dessin d'une image (DIAG des images lentes) ; sans effet si la bibliothèque change de forme. */
-    if (typeof m._render === 'function') { const dessiner = m._render; m._render = function (...a) { return mesurer('dessin de la carte GPU', () => dessiner.apply(this, a)); }; }
+    if (typeof m._render === 'function') { const dessiner = m._render; m._render = function (...a) { return mesurer('dessin de la carte', () => dessiner.apply(this, a)); }; }
     if (!DONNEES.absentes) preparerImages();
     ajouterBoite('boite-commune', 'rgba(255,255,255,0.93)', 'transparent', 0, 6, 'rgba(0,0,0,0.22)');
     [2, 3].forEach(e => ajouterBoite('boite-dep-' + e, 'rgba(255,255,255,0.92)', '#000000', e, 8, 'rgba(0,0,0,0.45)'));
@@ -1457,7 +1495,7 @@ function creerCarte() {
     sur('moveend', e => {
         majSelonEchelle();
         majRoutes();
-        /* Geste du pilote : la carte actuelle (référence) suit. Recentrage venu d'elle : rien à lui rendre. */
+        /* Geste du pilote : la carte de l'app (référence) suit. Recentrage venu d'elle : rien à lui rendre. */
         if (!(e && e.npfRecentrage)) {
             const c = m.getCenter();
             pont.vueDuPilote(c.lat, c.lng, m.getZoom() + 1);
@@ -1508,6 +1546,10 @@ function poserProtocole() {
     if (protocolePose) return;
     protocolePose = true;
     bibliotheque.addProtocol('npfimg', async (params, annulation) => ({ data: await lireImage(decodeURIComponent(params.url.slice(9)), annulation && annulation.signal) }));
+    bibliotheque.addProtocol('npfcom', async (params, annulation) => {
+        const m = /^npfcom:\/\/(\d+)\/(\d+)\/(\d+)/.exec(params.url), d = pont && m ? await pont.contours(+m[1], +m[2], +m[3], annulation && annulation.signal) : null;
+        return { data: d || new ArrayBuffer(0) };
+    });
     bibliotheque.addProtocol('npfidb', async (params, annulation) => {
         const signal = annulation && annulation.signal;
         const m = /^npfidb:\/\/(fond|noms)\/(\d+)\/(\d+)\/(\d+)/.exec(params.url);
@@ -1570,12 +1612,12 @@ function couverture() {
     return { total: tuiles.length, chargees: contextePerduA ? 0 : chargees };
 }
 function memoire() {
-    if (!map) return { mo: 0, texte: 'carte GPU fermée' };
+    if (!map) return { mo: 0, texte: 'carte fermée' };
     const canvas = map.getCanvas();
     const gestionnaires = (map.style && map.style.tileManagers) || {};
     const parties = [];
     let dalles = 0;
-    ['fond', 'noms', 'ht', 'zones', 'points', 'routes'].forEach(id => {
+    ['fond', 'noms', 'ht', 'zones', 'points', 'routes', 'contours'].forEach(id => {
         const g = gestionnaires[id];
         if (!g) return;
         let vues = 0, cache = 0;
@@ -1613,9 +1655,9 @@ export async function ouvrir(p) {
         POINTS_URL = sia.points;
     } else {
         DONNEES = { regles: {}, styles: {}, index: [], indexPoints: [], icones: {}, iconesRetournees: {}, comptes: {}, absentes: true };
-        afficherMessage('Données SIA de la carte GPU non fabriquées : zones, points VFR et terrains NON affichés sur la carte GPU. La carte actuelle les affiche.');
+        afficherMessage('Données SIA de la carte non fabriquées : zones, points VFR et terrains NON affichés.');
     }
-    if (!siaConforme()) afficherMessage('Données SIA de la carte GPU différentes de celles de l’app : zones et points SIA NON affichés sur la carte GPU.');
+    if (!siaConforme()) afficherMessage('Données SIA de la carte différentes de celles de l’app : zones et points SIA NON affichés.');
     lirePreferences(DONNEES);
     revisionPrefs = JSON.stringify(PREFS);
     ETAT.ht = !!p.ht();
@@ -1663,6 +1705,13 @@ export function remplacerSia(sia) {
         majSelonEchelle(true);
     });
 }
+/* Calque Routier importé, remplacé, supprimé ou son index fabriqué : tout est relu. */
+export function routesChangees() {
+    if (filRoutes) { try { filRoutes.terminate(); } catch (_) {} filRoutes = null; }
+    Object.assign(ROUTES, { enCours: false, attente: false });
+    ROUTES.boite = null;
+    if (partiesRoutes().length) majRoutes();
+}
 /* Lignes HT allumées mais absentes du cache au premier affichage : l'app vient de les y ranger. */
 export async function chargerHt() {
     if (htUrl || !map || !stylePret) return !!htUrl;
@@ -1673,7 +1722,7 @@ export async function chargerHt() {
     majSelonEchelle(true);
     return true;
 }
-/* v18.30 — autre carte choisie dans l'app : fond, noms et zones refaits sur place, sans fermer la carte GPU. */
+/* v18.30 — autre carte choisie dans l'app : fond, noms et zones refaits sur place, sans fermer la carte NG. */
 let fondRevision = 0, fondCle = '', changementA = -Infinity;
 export async function changerFond(force = false) {
     if (!map || !pont) return;
@@ -1705,7 +1754,7 @@ export function recentrer(lat, lng, zoomLeaflet) {
     demandeVueA = demandeVueA || performance.now();
     map.jumpTo({ center: [lng, lat], zoom: zoomLeaflet - 1 }, { npfRecentrage: true });
 }
-/* v18.26 — hauteur non visible de la carte actuelle (px) : la marge garde le même centre à l'écran que chez elle. */
+/* v18.26 — hauteur non visible de la carte de l'app (px) : la marge garde le même centre à l'écran que chez elle. */
 export function poserMarge(px) {
     if (!map) return;
     const c = map.getCenter();
@@ -1737,7 +1786,7 @@ export function recreer() {
 /* Point de l'écran (px dans la carte) d'une position : fenêtre du feu suivie pendant un geste. */
 export function projeter(lat, lng) { return map ? map.project([lng, lat]) : null; }
 const enGeste = () => !!(map && (map.dragPan.isActive() || map.touchZoomRotate.isActive() || map.scrollZoom.isActive()));
-/* Travaux de la carte GPU et lectures de dalles finies entre deux instants (DIAG des images lentes). */
+/* Travaux de la carte NG et lectures de dalles finies entre deux instants (DIAG des images lentes). */
 export function activitesEntre(t0, t1) {
     return {
         travaux: activites.filter(a => a.t0 < t1 && a.t1 >= t0).sort((a, b) => (b.t1 - b.t0) - (a.t1 - a.t0)).slice(0, 4).map(a => a.nom + (a.t1 - a.t0 >= 1 ? ' ' + Math.round(a.t1 - a.t0) + ' ms' : '')),
@@ -1786,5 +1835,5 @@ export function fermer() {
 }
 export { majAvion, majVecteur, majFeu, enGeste, couverture, memoire, texteCouches, echelleCourante, journal, MAPLIBRE_VERSION };
 export const carte = () => map;
-/* « conforme » ne dépend plus de la carte ouverte (v18.25) : le DIAG lu carte GPU fermée annonçait à tort « DIFFÉRENTES ». */
+/* « conforme » ne dépend plus de la carte ouverte (v18.25) : le DIAG lu carte NG fermée annonçait à tort « DIFFÉRENTES ». */
 export const donneesSia = () => ({ gpu: DONNEES && DONNEES.sia || '', absentes: !!(DONNEES && DONNEES.absentes), conforme: siaConforme() });

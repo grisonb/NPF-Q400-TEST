@@ -961,7 +961,6 @@ function updateBaseLabels() {
 }
 function refreshUI() {
     drawPermanentAirportMarkers();
-    drawNpfRunwayMapLayer();
     if (currentCommune) displayCommuneDetails(currentCommune, false);
 }
 

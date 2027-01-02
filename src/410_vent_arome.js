@@ -274,7 +274,7 @@ function npfVentDessiner() {
     npfVent.heureAffichee = etat.heure ? new Date(etat.heure.valide) : null;
     if (!npfVent.visible || !etat.heure) {
         npfVentRetirerCouche();
-        if (npfCarteGpuActive) majNpfCarteGpuVent(null);
+        majNpfCarteGpuVent(null);
         npfVentMajLegende(etat); npfVentMajBouton(etat);
         return;
     }
@@ -284,7 +284,7 @@ function npfVentDessiner() {
     if (typeof npfVentAnimActive === 'function' && npfVentAnimActive()) {   // v18.20 : particules à la place des barbules (src/440)
         npfVent.barbules = 0;
         npfVentAnimPreparer(etat, canvas);
-        if (npfCarteGpuActive) { majNpfCarteGpuVent(null); poserNpfCarteGpuParticules(canvas); }     // v18.30 (src/450)
+        majNpfCarteGpuVent(null); poserNpfCarteGpuParticules(canvas);     // v18.30 (src/450)
         npfVentMajLegende(etat); npfVentMajBouton(etat);
         return;
     }
@@ -292,79 +292,12 @@ function npfVentDessiner() {
     const doc = etat.doc;
     const g = doc.grille;
     const dec = npfVentDecoder(doc, etat.heure);
-    if (npfCarteGpuActive) {        // v18.30 : mêmes barbules, dessinées par la carte GPU : elles suivent le doigt (src/450)
-        npfVentRetirerCouche();
+    npfVentRetirerCouche();
         majNpfCarteGpuVent(etat, dec);
         npfVent.dessins += 1;
         npfVent.drawMs = Math.round(performance.now() - t0);
         npfVentMajLegende(etat); npfVentMajBouton(etat);
         return;
-    }
-    const taille = map.getSize();
-    const mx = Math.round(taille.x * NPF_VENT_MARGE), my = Math.round(taille.y * NPF_VENT_MARGE);
-    const W = taille.x + 2 * mx, H = taille.y + 2 * my;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
-        canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-        canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
-    }
-    L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([-mx, -my]));
-    const ctx = canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    /* Mercator : x ne dépend que de la longitude, y que de la latitude -> une projection par colonne et par ligne. */
-    const latMil = g.nord - (g.nj - 1) * g.pas / 2;
-    const lonMil = g.ouest + (g.ni - 1) * g.pas / 2;
-    const xs = new Float32Array(g.ni), ys = new Float32Array(g.nj);
-    for (let i = 0; i < g.ni; i += 1) xs[i] = map.latLngToContainerPoint([latMil, g.ouest + i * g.pas]).x + mx;
-    for (let j = 0; j < g.nj; j += 1) ys[j] = map.latLngToContainerPoint([g.nord - j * g.pas, lonMil]).y + my;
-    const dx = Math.abs(xs[1] - xs[0]) || 1;
-    const dy = Math.abs(ys[Math.floor(g.nj / 2)] - ys[Math.floor(g.nj / 2) - 1]) || 1;
-    const [si, sj] = npfVentPas(dx, dy);
-    npfVent.pas = Math.max(si, sj);
-    /* Barbules regroupées par couleur : un tracé par couleur (et un halo sombre commun) pour toutes. */
-    const traits = NPF_VENT_CLASSES.map(() => new Path2D());
-    const pleins = NPF_VENT_CLASSES.map(() => new Path2D());
-    const halo = new Path2D(), haloPlein = new Path2D();
-    const calmes = new Path2D();
-    let n = 0;
-    for (let j = 0; j < g.nj; j += sj) {
-        const y = ys[j];
-        if (y < -30 || y > H + 30) continue;
-        for (let i = 0; i < g.ni; i += si) {
-            const x = xs[i];
-            if (x < -30 || x > W + 30) continue;
-            const k = j * g.ni + i;
-            const f = dec.f[k], d = dec.d[k];
-            if (f === 255 || d === 255) continue;
-            n += 1;
-            if (f < 3) { calmes.moveTo(x + 3.5, y); calmes.arc(x, y, 3.5, 0, Math.PI * 2); continue; }
-            const a = d * 2 * Math.PI / 180;
-            const ux = Math.sin(a), uy = -Math.cos(a);
-            const n5 = Math.round(f / 5);
-            const c = npfVentClasse(f);
-            npfVentTracer(traits[c], pleins[c], x, y, ux, uy, n5);
-            npfVentTracer(halo, haloPlein, x, y, ux, uy, n5);
-        }
-    }
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.62)';
-    ctx.lineWidth = 3.6;
-    ctx.stroke(halo); ctx.stroke(haloPlein); ctx.stroke(calmes);
-    ctx.lineWidth = 1.8;
-    for (let c = 0; c < NPF_VENT_CLASSES.length; c += 1) {
-        ctx.strokeStyle = NPF_VENT_CLASSES[c].couleur;
-        ctx.fillStyle = NPF_VENT_CLASSES[c].couleur;
-        ctx.stroke(traits[c]);
-        ctx.fill(pleins[c]);
-    }
-    ctx.strokeStyle = NPF_VENT_CLASSES[0].couleur;
-    ctx.stroke(calmes);
-    npfVent.barbules = n;
-    npfVent.dessins += 1;
-    npfVent.drawMs = Math.round(performance.now() - t0);
-    npfVentMajLegende(etat); npfVentMajBouton(etat);
 }
 
 /* ---------- Bloc « Vent <niveau> » de la barre météo (src/420) ---------- */

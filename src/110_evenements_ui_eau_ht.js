@@ -727,8 +727,6 @@ function setupEventListeners() {
         });
     }
 
-
-
     if (simulationModeButton) {
         refreshSimulationModeButtonState();
         simulationModeButton.addEventListener('click', () => {
@@ -1540,81 +1538,14 @@ function isNpfHeavyOverlayBaseMapAllowed() {
     return isNpfOfflinePackSelection();
 }
 
-let npfHeavyOverlayBaseMapAllowedLast = null;
-let npfHeavyOverlayBaseMapSyncTimer = null;
-
-/*
- * Appelé au démarrage puis à chaque reconstruction du fond de carte. Au
- * premier passage, seul l'état est mémorisé : le démarrage applique déjà la
- * règle. Ensuite, rien n'est fait tant que « fond autorisé » ne change pas.
- */
-function syncNpfHeavyOverlaysWithBaseMap(source = 'fond-de-carte') {
-    const allowed = isNpfHeavyOverlayBaseMapAllowed();
-    const previous = npfHeavyOverlayBaseMapAllowedLast;
-    npfHeavyOverlayBaseMapAllowedLast = allowed;
-
-    try { refreshHighVoltageLinesButtonState(); } catch (_) {}
-    try { refreshRoadOverlayButtonState(); } catch (_) {}
-
-    if (previous === null || previous === allowed || !map) return;
-
-    if (!allowed) {
-        if (showHighVoltageLinesLayer) {
-            highVoltageLinesRetryToken += 1;
-            suppressHighVoltageLinesForWideScale(source);
-            /*
-             * Comme au passage OFF (v17.33) : le dessin HT quitte la carte.
-             * Retrait à l'image suivante : Leaflet a pu programmer un dernier
-             * effacement du dessin, qui doit passer avant son retrait.
-             */
-            const removeHighVoltageRenderer = () => {
-                try {
-                    if (
-                        !isNpfHeavyOverlayBaseMapAllowed()
-                        && highVoltageLinesRenderer
-                        && map.hasLayer(highVoltageLinesRenderer)
-                        && !(highVoltageLinesLayer && map.hasLayer(highVoltageLinesLayer))
-                    ) {
-                        map.removeLayer(highVoltageLinesRenderer);
-                    }
-                    /* v18.06 — verrou de redessin remis à zéro (voir le passage OFF de toggleHighVoltageLinesLayer). */
-                    if (highVoltageLinesRenderer && !highVoltageLinesRenderer._map) highVoltageLinesRenderer._redrawRequest = null;
-                } catch (_) {}
-            };
-            if (typeof requestAnimationFrame === 'function') {
-                requestAnimationFrame(removeHighVoltageRenderer);
-            } else {
-                setTimeout(removeHighVoltageRenderer, 50);
-            }
-        }
-        if (showRoadOverlayLayer) {
-            /* Niveau 0 (« tier0-inerte ») : géométries libérées, aucune attente. */
-            toggleRoadOverlayLayer(true, { silent: true, source }).catch(() => {});
-        }
-        return;
-    }
-
-    /* Retour sur un fond autorisé : les calques reviennent selon les réglages. */
-    if (showHighVoltageLinesLayer) {
-        toggleHighVoltageLinesLayer(true, { silent: true, retry: true, source }).catch(() => {});
-    }
-    if (showRoadOverlayLayer) {
-        toggleRoadOverlayLayer(true, { silent: true, source }).catch(() => {});
-    }
-}
-
-function scheduleNpfHeavyOverlayBaseMapSync(source = 'fond-de-carte') {
-    clearTimeout(npfHeavyOverlayBaseMapSyncTimer);
-    npfHeavyOverlayBaseMapSyncTimer = setTimeout(() => {
-        npfHeavyOverlayBaseMapSyncTimer = null;
-        try { syncNpfHeavyOverlaysWithBaseMap(source); } catch (_) {}
-    }, 60);
+/* Carte changée (src/100) : boutons HT et Routes grisés ou rendus. Les lignes suivent la règle sur la carte NG (src/450). */
+function syncNpfHeavyOverlaysWithBaseMap() {
+    refreshHighVoltageLinesButtonState();
+    refreshRoadOverlayButtonState();
 }
 
 function isHighVoltageLayerEffectiveAtCurrentScale() {
     if (!map) return false;
-    /* v18.24 — carte GPU affichée : HT dessinées par elle (src/450). */
-    if (npfCarteGpuActive) return false;
     /* v17.42 — fond hors ligne autre que NPF-Q400 : HT jamais actif. */
     if (!isNpfHeavyOverlayBaseMapAllowed()) return false;
     const scaleNm = getCurrentNpfScaleNm();
@@ -1622,32 +1553,6 @@ function isHighVoltageLayerEffectiveAtCurrentScale() {
     return scaleNm < HIGH_VOLTAGE_LINES_HIDE_SCALE_NM - 0.000001;
 }
 
-function suppressHighVoltageLinesForWideScale(source = 'scale-50nm') {
-    if (!map || !highVoltageLinesLayer || isHighVoltageLayerEffectiveAtCurrentScale()) return false;
-
-    const hadVisual = !!(
-        map.hasLayer(highVoltageLinesLayer)
-        || highVoltageLinesRenderedGeoJsonLayer
-        || highVoltageLinesRenderedFeatureCount > 0
-    );
-    highVoltageLinesScaleSuppressed = true;
-    highVoltageLinesRefreshToken += 1;
-    clearTimeout(highVoltageLinesRefreshTimer);
-    highVoltageLinesRefreshTimer = null;
-    clearRenderedHighVoltageLines();
-    try {
-        if (map.hasLayer(highVoltageLinesLayer)) map.removeLayer(highVoltageLinesLayer);
-    } catch (_) {}
-    refreshHighVoltageLinesButtonState();
-    if (hadVisual) {
-        recordNpfStartupDiagnosticOverlaySnapshot(
-            isNpfHeavyOverlayBaseMapAllowed()
-                ? `lignes-ht masquées 50 NM · ${source}`
-                : `lignes-ht masquées · fond autre que NPF-Q400 · ${source}`
-        );
-    }
-    return true;
-}
 
 function refreshHighVoltageLinesButtonState() {
     const button = document.getElementById('high-voltage-lines-button');
@@ -1753,13 +1658,6 @@ function shouldRenderHighVoltageFeatureAtZoom(feature, zoom) {
     return true;
 }
 
-function getHighVoltageViewportPadForZoom(zoom) {
-    const z = Number(zoom);
-    if (Number.isFinite(z) && z <= 8) return 0.02;
-    if (Number.isFinite(z) && z <= 10) return 0.06;
-    if (Number.isFinite(z) && z <= 11) return 0.12;
-    return HIGH_VOLTAGE_LINES_VIEWPORT_PAD;
-}
 
 function appendHighVoltageGeometryLines(geometry, target) {
     if (!geometry || !target) return;
@@ -1781,452 +1679,8 @@ function appendHighVoltageGeometryLines(geometry, target) {
     }
 }
 
-function buildHighVoltageAggregatedRenderGeojson(features) {
-    const groups = new Map();
-
-    for (const feature of features || []) {
-        const band = getHighVoltageAggregationBand(feature);
-        if (!groups.has(band)) groups.set(band, []);
-        appendHighVoltageGeometryLines(feature?.geometry, groups.get(band));
-    }
-
-    const order = ['400', '225', '90', '63', 'autres'];
-    return {
-        type: 'FeatureCollection',
-        features: order
-            .filter(band => groups.get(band)?.length)
-            .map(band => ({
-                type: 'Feature',
-                properties: { tension: band, __npfHtGroup: band },
-                geometry: {
-                    type: 'MultiLineString',
-                    coordinates: groups.get(band)
-                }
-            }))
-    };
-}
-
-function clearRenderedHighVoltageLines() {
-    try {
-        if (highVoltageLinesRenderedGeoJsonLayer && highVoltageLinesLayer) {
-            highVoltageLinesLayer.removeLayer(highVoltageLinesRenderedGeoJsonLayer);
-        }
-    } catch (_) {}
-    try { highVoltageLinesLayer?.clearLayers?.(); } catch (_) {}
-    try { highVoltageLinesRenderer?._redraw?.(); } catch (_) {}
-    highVoltageLinesRenderedGeoJsonLayer = null;
-    highVoltageLinesRenderedFeatureCount = 0;
-    highVoltageLinesRenderedBounds = null;
-}
-
-function isHighVoltageCoverageValidForCurrentView() {
-    if (!map || !highVoltageLinesRenderedBounds || !highVoltageLinesRenderedGeoJsonLayer) return false;
-    try {
-        return roadOverlayBoundsContainBounds(highVoltageLinesRenderedBounds, map.getBounds());
-    } catch (_) {
-        return false;
-    }
-}
-
-async function refreshVisibleHighVoltageLines(source = 'refresh') {
-    if (!map || !highVoltageLinesLayer || !showHighVoltageLinesLayer || !hasLoadedHighVoltageLines) return;
-    if (!isHighVoltageLayerEffectiveAtCurrentScale()) {
-        suppressHighVoltageLinesForWideScale(source);
-        return;
-    }
-    highVoltageLinesScaleSuppressed = false;
-
-    const token = ++highVoltageLinesRefreshToken;
-
-    /*
-     * v17.08 — priorité absolue au fond NPF.
-     * Aucun scan, filtrage ni rendu HT ne commence tant que les tuiles ne sont
-     * pas totalement peintes et le scheduler IndexedDB au repos, puis calme
-     * pendant 320 ms. Cela vaut aussi pour les chemins sérialisés et pour la
-     * restitution Tuiles -> VFR -> HT -> Routes.
-     */
-    const tilesReady = await waitForNpfHeavyOverlayTileWindow('HT', {
-        maxWaitMs: 30000,
-        /* v17.38 — restitution : tuiles déjà vérifiées par le séquenceur. */
-        sequencerTilesSettled: source === 'overlay-priority-ht',
-        /* v17.39 — restitution après geste et relance après un déplacement hors
-         * geste : les tuiles visibles peintes suffisent. Démarrage, allumage du
-         * calque et nouvelles tentatives gardent l'attente complète. */
-        visibleTilesEnough: source === 'overlay-priority-ht'
-            || source === 'map-change'
-            || source === 'gps-follow-edge',
-        isCancelled: () => (
-            token !== highVoltageLinesRefreshToken
-            || !showHighVoltageLinesLayer
-        )
-    });
-    if (!tilesReady) {
-        if (token === highVoltageLinesRefreshToken && showHighVoltageLinesLayer) {
-            scheduleHighVoltageLinesRefresh('tile-priority-retry');
-        }
-        return;
-    }
-
-    const zoom = Number(map.getZoom?.());
-    const bounds = map.getBounds().pad(getHighVoltageViewportPadForZoom(zoom));
-    const visibleFeatures = [];
-
-    for (const feature of highVoltageLinesIndexedFeatures) {
-        if (!shouldRenderHighVoltageFeatureAtZoom(feature, zoom)) continue;
-        if (feature?.__npfBbox && !roadOverlayBboxIntersectsBounds(feature.__npfBbox, bounds)) continue;
-        visibleFeatures.push(feature);
-    }
-
-    if (token !== highVoltageLinesRefreshToken || !showHighVoltageLinesLayer) return;
-
-    const previousLayer = highVoltageLinesRenderedGeoJsonLayer;
-
-    if (!visibleFeatures.length) {
-        highVoltageLinesRenderedGeoJsonLayer = null;
-        highVoltageLinesRenderedFeatureCount = 0;
-        highVoltageLinesRenderedBounds = L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast());
-        try { if (previousLayer) highVoltageLinesLayer.removeLayer(previousLayer); } catch (_) {}
-        if (source !== 'map-change') {
-            recordNpfStartupDiagnosticOverlaySnapshot(`lignes-ht visible=0 · ${source}`);
-        }
-        return;
-    }
-
-    /*
-     * v17.10 — swap HT atomique.
-     * L'ancien rendu n'est JAMAIS supprimé avant que le nouveau soit construit
-     * et que le token soit encore valide. Si un pan/zoom interrompt ce calcul,
-     * la fonction quitte simplement et l'ancien HT reste disponible.
-     *
-     * Le bref chevauchement mémoire ancien+nouveau se produit uniquement après
-     * la fenêtre de priorité tuiles ; pendant un geste le renderer HT est
-     * suspendu, ce qui évite le coût graphique de ce double-buffer.
-     */
-    const renderGeojson = buildHighVoltageAggregatedRenderGeojson(visibleFeatures);
-    if (!renderGeojson.features.length) return;
-
-    const replacementLayer = L.geoJSON(renderGeojson, {
-        style: getHighVoltageLineStyle,
-        pane: 'highVoltageLinesPane',
-        renderer: highVoltageLinesRenderer || undefined,
-        interactive: false,
-        filter: feature => !!feature?.geometry
-    });
-
-    if (token !== highVoltageLinesRefreshToken || !showHighVoltageLinesLayer) return;
-
-    /*
-     * Commit atomique : nouveau d'abord, ancien ensuite. Après ce point, une
-     * interruption ne peut plus laisser la couche HT vide.
-     */
-    replacementLayer.addTo(highVoltageLinesLayer);
-    highVoltageLinesRenderedGeoJsonLayer = replacementLayer;
-    highVoltageLinesRenderedFeatureCount = visibleFeatures.length;
-    highVoltageLinesRenderedBounds = L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast());
-    try {
-        if (previousLayer && previousLayer !== replacementLayer) {
-            highVoltageLinesLayer.removeLayer(previousLayer);
-        }
-    } catch (_) {}
-
-    if (source !== 'map-change') {
-        recordNpfStartupDiagnosticOverlaySnapshot(`lignes-ht rendu ${source}`);
-    }
-}
-
-async function waitForNpfFinalZoomFirstTiles(options = {}) {
-    /*
-     * v16.70 — pendant un zoom arrière OFFLINE NPF, ne pas remettre les gros
-     * calques vectoriels au-dessus d'un fond encore vide. On attend seulement
-     * un premier noyau de tuiles du zoom final, pas la totalité de la file.
-     */
-    if (
-        !offlineTilesMode
-        || !isNpfOfflinePackSelection()
-        || !map
-        || !baseTileLayer
-    ) {
-        return true;
-    }
-
-    const startedAt = NPF_STARTUP_DIAGNOSTIC.now();
-    const timeoutMs = Number.isFinite(Number(options.timeoutMs))
-        ? Math.max(300, Number(options.timeoutMs))
-        : 2200;
-    const targetVisibleMax = Number.isFinite(Number(options.targetVisibleMax))
-        ? Math.max(1, Math.floor(Number(options.targetVisibleMax)))
-        : 8;
-    const pollMs = Number.isFinite(Number(options.pollMs))
-        ? Math.max(30, Math.floor(Number(options.pollMs)))
-        : 55;
-    const diagnosticMode = String(options.diagnosticMode || 'heavy');
-    const isCancelled = typeof options.isCancelled === 'function'
-        ? options.isCancelled
-        : () => false;
-    let maxQueued = 0;
-    let maxActive = 0;
-
-    while ((NPF_STARTUP_DIAGNOSTIC.now() - startedAt) < timeoutMs) {
-        if (isCancelled()) return false;
-
-        const retained = Math.max(0, getNpfRetainedBaseTileCount());
-        const visible = Math.max(0, countVisibleLoadedBaseTiles());
-        const queued = Math.max(0, Number(directOfflineNpfReadQueue?.length || 0));
-        const active = Math.max(0, Number(directOfflineNpfActiveReads || 0));
-        maxQueued = Math.max(maxQueued, queued);
-        maxActive = Math.max(maxActive, active);
-
-        const targetVisible = retained > 0
-            ? Math.max(
-                1,
-                Math.min(
-                    targetVisibleMax,
-                    Math.ceil(retained * 0.25)
-                )
-            )
-            : 1;
-
-        if (visible >= targetVisible) {
-            npfDiagSiaInteraction(
-                'TUILES ZOOM FINAL',
-                `état=premier-noyau-prêt · mode=${diagnosticMode} · zoom=${map.getZoom()} · visibles=${visible}/${retained}`,
-                {
-                    waitMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - startedAt),
-                    maxQueued,
-                    maxActive,
-                    targetVisible,
-                    concurrency: getDirectOfflineNpfMaxConcurrentReads()
-                }
-            );
-            return true;
-        }
-
-        await new Promise(resolve => setTimeout(resolve, pollMs));
-    }
-
-    npfDiagSiaInteraction(
-        'TUILES ZOOM FINAL',
-        `état=timeout · mode=${diagnosticMode} · zoom=${map?.getZoom?.() ?? '—'} · visibles=${npfDiagTilesVisibleLabel()}/${getNpfRetainedBaseTileCount()}`,
-        {
-            waitMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - startedAt),
-            maxQueued,
-            maxActive,
-            targetVisibleMax,
-            concurrency: getDirectOfflineNpfMaxConcurrentReads()
-        }
-    );
-    return false;
-}
-
-async function runSerializedHeavyOverlayZoomOut(startZoom, finalZoom) {
-    const token = ++npfHeavyOverlayZoomSerialToken;
-
-    roadOverlayRefreshToken += 1;
-    highVoltageLinesRefreshToken += 1;
-    clearTimeout(roadOverlayRefreshTimer);
-    clearTimeout(highVoltageLinesRefreshTimer);
-    roadOverlayRefreshTimer = null;
-    highVoltageLinesRefreshTimer = null;
-
-    /* v16.60 — les panes ont normalement déjà été masqués au zoomstart. On
-     * force l'état ici également pour les zooms programmatiques/limites. */
-    setNpfHeavyOverlayPanesHidden(true);
-    recordNpfStartupDiagnosticOverlaySnapshot(`zoom-out série · panes masqués z${startZoom}->${finalZoom}`);
-
-    /*
-     * v17.08 — même la séquence combinée Routes+HT attend désormais le repos
-     * complet des tuiles avant le moindre nettoyage/recalcul lourd.
-     */
-    const heavyWindowReady = await waitForNpfHeavyOverlayTileWindow('Routes+HT', {
-        maxWaitMs: 30000,
-        isCancelled: () => token !== npfHeavyOverlayZoomSerialToken || !map
-    });
-    if (!heavyWindowReady || token !== npfHeavyOverlayZoomSerialToken || !map) {
-        if (token === npfHeavyOverlayZoomSerialToken && map) {
-            setNpfHeavyOverlayPanesHidden(false);
-        }
-        return;
-    }
-
-    await yieldRoadOverlayRenderTurn();
-    if (token !== npfHeavyOverlayZoomSerialToken || !map) return;
-
-    /* 1 — Routes : aucune destruction monolithique. Sous le seuil, chaque
-     * partie Canvas est retirée sur une frame distincte. Si Routes restent
-     * visibles, refreshRoadOverlayVisibleParts applique la même libération
-     * progressive lors d'un changement de tier. */
-    if (showRoadOverlayLayer) {
-        const tier = getRoadOverlayZoomTier();
-        if (tier === 0) {
-            const cleared = await clearRoadOverlayRenderedPartsProgressively(
-                { resetTier: false, clearSources: true },
-                token
-            );
-            if (!cleared || token !== npfHeavyOverlayZoomSerialToken) return;
-            roadOverlayLoadedZoomTier = 0;
-        } else {
-            await refreshRoadOverlayVisibleParts('zoom-out-serial-routes');
-            if (token !== npfHeavyOverlayZoomSerialToken) return;
-            releaseRoadOverlaySourceCacheIfHeavy('zoom-out-serial-apres-routes');
-        }
-    }
-
-    await yieldRoadOverlayRenderTurn();
-    if (token !== npfHeavyOverlayZoomSerialToken || !map) return;
-
-    /* 2 — HT seulement après Routes. Son ancien rendu reste caché pendant la
-     * suppression ; un frame est rendu avant la reconstruction du viewport. */
-    if (
-        showHighVoltageLinesLayer
-        && hasLoadedHighVoltageLines
-        && isHighVoltageLayerEffectiveAtCurrentScale()
-    ) {
-        clearRenderedHighVoltageLines();
-        await yieldRoadOverlayRenderTurn();
-        if (token !== npfHeavyOverlayZoomSerialToken) return;
-        await refreshVisibleHighVoltageLines('zoom-out-serial-ht');
-        if (token !== npfHeavyOverlayZoomSerialToken) return;
-    } else if (showHighVoltageLinesLayer) {
-        suppressHighVoltageLinesForWideScale('zoom-out-serial-ht');
-    }
-
-    await yieldRoadOverlayRenderTurn();
-    if (token !== npfHeavyOverlayZoomSerialToken || !map) return;
-
-    /* Réafficher seulement les panes des calques qui doivent réellement rester
-     * visibles au zoom final. Le SIA ne repart qu'après résolution de Promise. */
-    if (roadOverlayLayer) {
-        try {
-            if (showRoadOverlayLayer && getRoadOverlayZoomTier() > 0 && !map.hasLayer(roadOverlayLayer)) roadOverlayLayer.addTo(map);
-            if ((!showRoadOverlayLayer || getRoadOverlayZoomTier() === 0) && map.hasLayer(roadOverlayLayer)) map.removeLayer(roadOverlayLayer);
-        } catch (_) {}
-    }
-    try {
-        if (
-            showHighVoltageLinesLayer
-            && hasLoadedHighVoltageLines
-            && isHighVoltageLayerEffectiveAtCurrentScale()
-            && highVoltageLinesLayer
-            && !map.hasLayer(highVoltageLinesLayer)
-        ) {
-            highVoltageLinesLayer.addTo(map);
-        }
-    } catch (_) {}
-    /*
-     * v17.08 — la reconstruction Routes+HT reste sérialisée, mais elle ne
-     * démarre qu'après repos complet du fond NPF. Le fond conserve donc la
-     * priorité absolue ; les panes ne reviennent qu'après reconstruction.
-     */
-    if (token !== npfHeavyOverlayZoomSerialToken || !map) return;
-
-    setNpfHeavyOverlayPanesHidden(false);
-    recordNpfStartupDiagnosticOverlaySnapshot(`zoom-out série · terminé z${startZoom}->${finalZoom}`);
-}
-
-function cancelPendingSerializedHeavyOverlayZoomOut(reason = 'annulé') {
-    if (npfHeavyOverlayZoomSettleTimer) {
-        clearTimeout(npfHeavyOverlayZoomSettleTimer);
-        npfHeavyOverlayZoomSettleTimer = null;
-    }
-    const pendingPromise = npfHeavyOverlayZoomOutPromise;
-    const resolvePending = npfHeavyOverlayPendingResolve;
-    npfHeavyOverlayPendingStartZoom = null;
-    npfHeavyOverlayPendingFinalZoom = null;
-    npfHeavyOverlayPendingResolve = null;
-    npfHeavyOverlayZoomOutPromise = null;
-    npfHeavyOverlayZoomSerialToken += 1;
-    try { setNpfHeavyOverlayPanesHidden(false); } catch (_) {}
-    if (typeof resolvePending === 'function') resolvePending();
-    try {
-        if (typeof siaHeavyZoomObservedPromise !== 'undefined' && siaHeavyZoomObservedPromise === pendingPromise) {
-            siaHeavyZoomObservedPromise = null;
-            siaHeavyZoomFinalRefreshPending = false;
-        }
-    } catch (_) {}
-    if (reason) recordNpfStartupDiagnosticOverlaySnapshot(`zoom-out différé · ${reason}`);
-}
-
-function cancelNpfHeavyOverlayWaitsForRoadStateChange(reason = 'routes-state-change') {
-    const hasSerializedPending = !!(
-        npfHeavyOverlayZoomOutPromise
-        || npfHeavyOverlayZoomSettleTimer
-    );
-
-    if (hasSerializedPending) {
-        cancelPendingSerializedHeavyOverlayZoomOut(reason);
-    } else {
-        /*
-         * Invalide toute transaction lourde déjà engagée.
-         */
-        npfHeavyOverlayZoomSerialToken += 1;
-        npfHeavyOverlayZoomStartLevel = null;
-        try { setNpfHeavyOverlayPanesHidden(false); } catch (_) {}
-    }
-}
-
-function scheduleSerializedHeavyOverlayZoomOut(startZoom, finalZoom) {
-    if (!Number.isFinite(npfHeavyOverlayPendingStartZoom)) {
-        npfHeavyOverlayPendingStartZoom = Number(startZoom);
-    }
-    npfHeavyOverlayPendingFinalZoom = Number(finalZoom);
-
-    if (!npfHeavyOverlayZoomOutPromise) {
-        npfHeavyOverlayZoomOutPromise = new Promise(resolve => {
-            npfHeavyOverlayPendingResolve = resolve;
-        });
-    }
-    const pendingPromise = npfHeavyOverlayZoomOutPromise;
-
-    if (npfHeavyOverlayZoomSettleTimer) clearTimeout(npfHeavyOverlayZoomSettleTimer);
-    npfHeavyOverlayZoomSettleTimer = setTimeout(async () => {
-        npfHeavyOverlayZoomSettleTimer = null;
-        const settledStart = Number(npfHeavyOverlayPendingStartZoom);
-        const settledFinal = Number(map?.getZoom?.());
-        const resolvePending = npfHeavyOverlayPendingResolve;
-        npfHeavyOverlayPendingStartZoom = null;
-        npfHeavyOverlayPendingFinalZoom = null;
-        npfHeavyOverlayPendingResolve = null;
-        npfHeavyOverlayZoomStartLevel = null;
-
-        try {
-            if (
-                Number.isFinite(settledStart)
-                && Number.isFinite(settledFinal)
-                && settledFinal < settledStart - 0.01
-                && showRoadOverlayLayer
-                && showHighVoltageLinesLayer
-                && hasLoadedHighVoltageLines
-            ) {
-                await runSerializedHeavyOverlayZoomOut(settledStart, settledFinal);
-            } else {
-                setNpfHeavyOverlayPanesHidden(false);
-            }
-        } catch (error) {
-            console.warn('Zoom out Routes/HT sérialisé impossible:', error);
-            setNpfHeavyOverlayPanesHidden(false);
-        } finally {
-            if (npfHeavyOverlayZoomOutPromise === pendingPromise) {
-                npfHeavyOverlayZoomOutPromise = null;
-            }
-            if (typeof resolvePending === 'function') resolvePending();
-        }
-    }, NPF_HEAVY_OVERLAY_ZOOM_SETTLE_MS);
-
-    return pendingPromise;
-}
-
-function scheduleHighVoltageLinesRefresh(source = 'scheduled') {
-    clearTimeout(highVoltageLinesRefreshTimer);
-    highVoltageLinesRefreshTimer = setTimeout(() => {
-        highVoltageLinesRefreshTimer = null;
-        refreshVisibleHighVoltageLines(source).catch(error => {
-            console.warn('Actualisation des lignes HT impossible:', source, error);
-        });
-    }, source === 'map-change' ? HIGH_VOLTAGE_LINES_MAP_CHANGE_DELAY_MS : 80);
-}
-
 async function loadHighVoltageLinesLayerData() {
-    if (!map || !highVoltageLinesLayer) return;
+    if (!map) return;
     if (hasLoadedHighVoltageLines) return;
 
     isHighVoltageLinesLoading = true;
@@ -2254,129 +1708,19 @@ async function loadHighVoltageLinesLayerData() {
     }
 }
 
-function scheduleHighVoltageLinesRetry(source = 'retry') {
-    const token = ++highVoltageLinesRetryToken;
-    const delays = [2500, 7000, 15000, 30000];
-    delays.forEach((delay) => {
-        setTimeout(() => {
-            if (token !== highVoltageLinesRetryToken) return;
-            if (!showHighVoltageLinesLayer || hasLoadedHighVoltageLines) return;
-            toggleHighVoltageLinesLayer(true, { silent: true, retry: false, source }).catch(() => {});
-        }, delay);
-    });
-}
 
+/* Réglage ON / OFF. Les lignes sont dessinées par la carte NG, qui lit ce réglage (src/450). */
 async function toggleHighVoltageLinesLayer(forceState = null, options = {}) {
     /* v17.42 — appui sur le bouton sur un fond autre que NPF-Q400 : réglage inchangé. */
     if (forceState === null && !isNpfHeavyOverlayBaseMapAllowed()) {
         refreshHighVoltageLinesButtonState();
         return;
     }
-
-    const shouldShow = forceState === null ? !showHighVoltageLinesLayer : Boolean(forceState);
-    const silent = !!options.silent;
-    const allowRetry = options.retry !== false;
-
-    showHighVoltageLinesLayer = shouldShow;
+    showHighVoltageLinesLayer = forceState === null ? !showHighVoltageLinesLayer : Boolean(forceState);
     localStorage.setItem(HIGH_VOLTAGE_LINES_LAYER_KEY, String(showHighVoltageLinesLayer));
     refreshHighVoltageLinesButtonState();
-
-    if (!showHighVoltageLinesLayer) {
-        highVoltageLinesScaleSuppressed = false;
-        highVoltageLinesRefreshToken += 1;
-        highVoltageLinesRetryToken += 1;
-        clearTimeout(highVoltageLinesRefreshTimer);
-        if (highVoltageLinesLayer && map?.hasLayer(highVoltageLinesLayer)) {
-            map.removeLayer(highVoltageLinesLayer);
-        }
-        /*
-         * v17.33 — R6 : HT OFF -> le canvas HT quitte la carte (mémoire libérée,
-         * plus de remise à zéro à chaque moveend). Leaflet le recrée dans son
-         * pane dès que des tracés HT reviennent sur la carte (HT ON). Jamais
-         * pendant un geste : uniquement ici, au passage OFF.
-         */
-        /*
-         * v18.06 — retrait du canvas à l'IMAGE SUIVANTE (comme au changement de fond de carte, plus haut) : retirer les
-         * lignes vient de programmer un dernier redessin ; retiré dans le même instant, Leaflet l'annulait sans remettre
-         * son verrou à zéro (_redrawRequest) et, au rallumage, plus rien n'était dessiné avant un déplacement de la carte
-         * (défaut introduit en v17.33). Retrait seulement si les HT sont toujours éteintes ; verrou remis à zéro par
-         * sécurité (comme le clignotement HT en v17.83).
-         */
-        const removeHighVoltageRendererOff = () => {
-            try {
-                if (
-                    !showHighVoltageLinesLayer
-                    && highVoltageLinesRenderer
-                    && map?.hasLayer(highVoltageLinesRenderer)
-                    && !(highVoltageLinesLayer && map.hasLayer(highVoltageLinesLayer))
-                ) {
-                    map.removeLayer(highVoltageLinesRenderer);
-                }
-                if (highVoltageLinesRenderer && !highVoltageLinesRenderer._map) highVoltageLinesRenderer._redrawRequest = null;
-            } catch (_) {}
-        };
-        if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(removeHighVoltageRendererOff);
-        } else {
-            setTimeout(removeHighVoltageRendererOff, 50);
-        }
-        recordNpfStartupDiagnosticOverlaySnapshot(`lignes-ht OFF · ${options.source || 'toggle'}`);
-        return;
-    }
-
-    if (!isHighVoltageLayerEffectiveAtCurrentScale()) {
-        suppressHighVoltageLinesForWideScale(options.source || 'toggle');
-        recordNpfStartupDiagnosticOverlaySnapshot(
-            `lignes-ht ON mémorisé · masquées 50 NM · ${options.source || 'toggle'}`
-        );
-        return;
-    }
-    highVoltageLinesScaleSuppressed = false;
-
-    if (
-        highVoltageLinesLayer
-        && map
-        && !npfMapOverlayPriorityActive
-        && !map.hasLayer(highVoltageLinesLayer)
-    ) {
-        highVoltageLinesLayer.addTo(map);
-    }
-
-    if (!hasLoadedHighVoltageLines) {
-        const ready = await waitForNpfLayerActivationTileWindow('HT', {
-            maxWaitMs: 12000,
-            isCancelled: () => !showHighVoltageLinesLayer
-        });
-        if (!ready || !showHighVoltageLinesLayer) {
-            if (allowRetry && showHighVoltageLinesLayer) scheduleHighVoltageLinesRetry(options.source || 'tile-priority');
-            recordNpfStartupDiagnosticOverlaySnapshot(`lignes-ht ON · ${options.source || 'toggle'} · attente tuiles`);
-            return;
-        }
-
-        const loadStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-        try {
-            await loadHighVoltageLinesLayerData();
-            npfDiagSiaInteraction('FILTRE CARTE', 'couche=HT · données-prêtes', {
-                layerMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - loadStartedAt),
-                htSegments: Number(highVoltageLinesFeatureCount || 0),
-                ...npfDiagTilesVisibleFields(),
-                npfReadsQueued: Number(directOfflineNpfReadQueue?.length || 0),
-                npfReadsActive: Number(directOfflineNpfActiveReads || 0)
-            });
-        } catch (error) {
-            console.warn('Chargement lignes HT différé:', options.source || 'manual', error);
-            if (allowRetry) scheduleHighVoltageLinesRetry(options.source || 'load-error');
-            if (!silent) {
-                alert("Chargement Lignes HT différé. L'application va réessayer automatiquement.");
-            }
-            return;
-        }
-    }
-
-    if (!showHighVoltageLinesLayer) return;
-    await refreshVisibleHighVoltageLines(options.source || 'toggle');
-    refreshHighVoltageLinesButtonState();
-    recordNpfStartupDiagnosticOverlaySnapshot(`lignes-ht ON · ${options.source || 'toggle'}`);
+    relireNpfCarteGpuReglages();
+    recordNpfStartupDiagnosticOverlaySnapshot(`lignes-ht ${showHighVoltageLinesLayer ? 'ON' : 'OFF'} · ${options.source || 'toggle'}`);
 }
 
 /*
@@ -2438,20 +1782,7 @@ function saveNpfHtBlinkSettings() {
 }
 
 function isNpfHtBlinkHtDisplayed() {
-    if (npfCarteGpuActive) return isNpfCarteGpuHtVisible();       // v18.30 : lignes HT dessinées par la carte GPU (src/450)
-    try {
-        return !!(
-            map
-            && showHighVoltageLinesLayer
-            && hasLoadedHighVoltageLines
-            && highVoltageLinesLayer
-            && map.hasLayer(highVoltageLinesLayer)
-            && highVoltageLinesRenderedGeoJsonLayer
-            && isHighVoltageLayerEffectiveAtCurrentScale()
-        );
-    } catch (_) {
-        return false;
-    }
+    return isNpfCarteGpuHtVisible();
 }
 
 function getNpfHtBlinkCenters() {
@@ -2494,19 +1825,11 @@ function clearNpfHtBlinkLayer() {
 function setNpfHtBlinkHtCanvasDimmed(dimmed) {
     if (npfHtBlinkHtCanvasDimmed === !!dimmed) return;
     npfHtBlinkHtCanvasDimmed = !!dimmed;
-    if (npfCarteGpuActive) { opaciteNpfCarteGpu('ht', dimmed ? 0.2 : 1); return; }       // v18.30
-    try {
-        const canvas = highVoltageLinesRenderer?._container;
-        if (canvas) canvas.style.opacity = dimmed ? '0.2' : '';
-    } catch (_) {}
+    opaciteNpfCarteGpu('ht', dimmed ? 0.2 : 1);
 }
 
 function setNpfHtBlinkLayerVisible(visible) {
-    if (npfCarteGpuActive) { opaciteNpfCarteGpu('htCligne', visible ? 1 : 0); return; }       // v18.30
-    try {
-        const canvas = npfHtBlinkRenderer?._container;
-        if (canvas) canvas.style.opacity = visible ? '1' : '0';
-    } catch (_) {}
+    opaciteNpfCarteGpu('htCligne', visible ? 1 : 0);
 }
 
 /* Portions d'une ligne [lon, lat]… comprises dans le cercle (calcul plan local, en NM). */

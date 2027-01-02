@@ -887,7 +887,7 @@ function initializeTeamChat() {
             interactive: true
         }).bindPopup(popupHtml);
 
-        if (npfCarteGpuActive) npfCarteGpuCalques.equipe.add(marker); else marker.addTo(map);       // v18.31 : dessinée par la carte GPU
+        npfCarteGpuCalques.equipe.add(marker);       // v18.31 : dessinée par la carte NG
         remoteLocationMarkers.set(payload.senderClientId, {
             marker,
             user,

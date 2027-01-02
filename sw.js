@@ -1,5 +1,5 @@
-const SW_VERSION = 'sw-v18-33_ouverture-protegee-trafic-leger';
-const APP_VERSION = 'v18.33';
+const SW_VERSION = 'sw-v18-34_carte-ng-v1';
+const APP_VERSION = 'v18.34';
 const SIA_DATA_REVISION = 'sia-2026-12-24-v01-g15';
 const SIA_DATA_URL = './sia.js';
 /*
@@ -54,8 +54,13 @@ const CORE_APP_SHELL_URLS = [
     './style.css',
     './script.js',
     './manifest.json',
-    './leaflet.css',
-    './leaflet.min.js',
+    /* v18.34 — carte NPF-Q400 NG v1 : indispensable, donc installée avec le reste (une installation incomplète est refusée). */
+    './noyau-carte.js',
+    './carte-gpu.js',
+    './carte-gpu-routes.js',
+    './maplibre-6.17.0/maplibre-gl.mjs',
+    './maplibre-6.17.0/maplibre-gl-worker.mjs',
+    './maplibre-6.17.0/maplibre-gl.css',
     './suncalc.js',
     './jszip.min.js',
     /* v17.96 (repris de NPF-Q400-RUN v1.14) — visionneuse PDF (src/218) : dans l'app, disponible hors ligne */
@@ -84,112 +89,8 @@ const APP_DATA_URLS = [
 
 const APP_SHELL_URLS = [...CORE_APP_SHELL_URLS, ...APP_DATA_URLS];
 
-/*
- * v18.03 — PROTOTYPE de carte MapLibre (page à part prototype-carte.html, ouverte par le DIAG) :
- * - cache SÉPARÉ du shell, propre à chaque version ; rempli à l'installation sans JAMAIS la faire échouer
- *   (20 s au plus) ; MapLibre (dossier versionné, contenu fixe) est recopié du cache précédent s'il y est ;
- * - ses fichiers sont servis depuis ce cache (réseau en secours, alors rangés dans ce même cache) ;
- * - la page n'est JAMAIS servie à la place de index.html, ni rangée sous index.html (le shell n'est pas touché).
- * v18.04 — même cache pour le fil des routes (prototype-carte-routes.js) et les données préparées sur le PC
- * (prototype-carte-donnees.json, -zones.geojson, -points.geojson : ≈ 3 Mo) ; les données ne sont jamais recopiées
- * d'un ancien cache (elles changent avec le jeu SIA).
- * v18.24 — même cache pour carte-gpu.js, module de la « Carte GPU (essai) » de index.html (src/450) : mêmes fichiers MapLibre
- * et mêmes données que le prototype.
- */
-const PROTOTYPE_CARTE_CACHE_PREFIX = 'npf-q400-test-prototype-carte-';
-const PROTOTYPE_CARTE_CACHE = `${PROTOTYPE_CARTE_CACHE_PREFIX}${SW_VERSION}`;
-const PROTOTYPE_CARTE_PAGE_URLS = [
-    './prototype-carte.html',
-    './prototype-carte.js',
-    './prototype-carte.css',
-    './prototype-carte-routes.js',
-    './carte-gpu.js'
-];
-const PROTOTYPE_CARTE_DATA_URLS = [
-    './prototype-carte-donnees.json',
-    './prototype-carte-zones.geojson',
-    './prototype-carte-points.geojson'
-];
-const PROTOTYPE_CARTE_LIB_URLS = [
-    './maplibre-6.17.0/maplibre-gl.mjs',
-    './maplibre-6.17.0/maplibre-gl-worker.mjs',
-    './maplibre-6.17.0/maplibre-gl.css'
-];
-const PROTOTYPE_CARTE_INSTALL_MAX_MS = 20000;
-
-function isPrototypeCarteRequest(request) {
-    try {
-        const parsed = new URL(request.url);
-        if (parsed.origin !== self.location.origin) return false;
-        const name = parsed.pathname.split('/').pop() || '';
-        if (['prototype-carte.html', 'prototype-carte.js', 'prototype-carte.css', 'prototype-carte-routes.js', 'carte-gpu.js',
-            'prototype-carte-donnees.json', 'prototype-carte-zones.geojson', 'prototype-carte-points.geojson'].includes(name)) return true;
-        return /\/maplibre-6\.17\.0\/[^/]+$/.test(parsed.pathname);
-    } catch (_) {
-        return false;
-    }
-}
-
-async function isValidPrototypeCartePageResponse(url, response) {
-    if (!response || !response.ok) return false;
-    if (PROTOTYPE_CARTE_LIB_URLS.includes(url) || PROTOTYPE_CARTE_DATA_URLS.includes(url)) return true;
-    try {
-        return (await response.clone().text()).includes(APP_VERSION);
-    } catch (_) {
-        return false;
-    }
-}
-
-async function cacheNpfPrototypeCarteFiles() {
-    const cache = await caches.open(PROTOTYPE_CARTE_CACHE);
-    const previous = (await caches.keys()).filter(name => (
-        name.startsWith(PROTOTYPE_CARTE_CACHE_PREFIX) && name !== PROTOTYPE_CARTE_CACHE
-    ));
-    await Promise.all([...PROTOTYPE_CARTE_PAGE_URLS, ...PROTOTYPE_CARTE_LIB_URLS, ...PROTOTYPE_CARTE_DATA_URLS].map(async url => {
-        if (await cache.match(url, { ignoreSearch: true })) return;
-        if (PROTOTYPE_CARTE_LIB_URLS.includes(url)) {
-            for (const name of previous) {
-                try {
-                    const old = await (await caches.open(name)).match(url, { ignoreSearch: true });
-                    if (old) {
-                        await cache.put(url, old);
-                        return;
-                    }
-                } catch (_) {}
-            }
-        }
-        try {
-            const response = await fetchForAppShell(url, 15000, 1);
-            if (await isValidPrototypeCartePageResponse(url, response)) await cache.put(url, response.clone());
-        } catch (_) {}
-    }));
-}
-
-async function handlePrototypeCarteRequest(request) {
-    const cache = await caches.open(PROTOTYPE_CARTE_CACHE);
-    const cached = await cache.match(request, { ignoreSearch: true });
-    if (cached) return cached;
-    try {
-        const fresh = await swFetchWithTimeout(new Request(request, { cache: 'reload' }), {}, 15000);
-        if (fresh && fresh.ok) {
-            const path = new URL(request.url).pathname;
-            const libIndex = path.lastIndexOf('/maplibre-6.17.0/');
-            const key = libIndex >= 0 ? `.${path.slice(libIndex)}` : `./${path.split('/').pop()}`;
-            if ([...PROTOTYPE_CARTE_PAGE_URLS, ...PROTOTYPE_CARTE_LIB_URLS, ...PROTOTYPE_CARTE_DATA_URLS].includes(key)
-                && await isValidPrototypeCartePageResponse(key, fresh)) {
-                await cache.put(key, fresh.clone()).catch(() => null);
-            }
-            return fresh;
-        }
-    } catch (_) {}
-    return new Response('Prototype carte GPU indisponible hors ligne (fichiers absents du cache).', {
-        status: 504,
-        statusText: 'Offline prototype unavailable',
-        headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-    });
-}
-
-
+/* Cache séparé des versions v18.03 à v18.33 (essai de la carte) : effacé à l'activation. */
+const ANCIEN_CACHE_ESSAI_CARTE = 'npf-q400-test-prototype-carte-';
 
 /*
  * IMPORTANT :
@@ -219,7 +120,10 @@ const VERSION_SENSITIVE_CORE_FILES = new Set([
     'index.html',
     'script.js',
     'style.css',
-    'manifest.json'
+    'manifest.json',
+    'noyau-carte.js',
+    'carte-gpu.js',
+    'carte-gpu-routes.js'
 ]);
 
 function getAppShellFilename(url) {
@@ -264,6 +168,7 @@ async function validateVersionSensitiveCoreResponse(url, response) {
         if (filename === 'script.js') {
             return text.includes(`const NPF_SCRIPT_BUILD_VERSION = '${APP_VERSION}'`);
         }
+        if (/^(noyau-carte|carte-gpu|carte-gpu-routes)\.js$/.test(filename)) return text.includes(`NPF-Q400 TEST ${APP_VERSION}`);
         if (filename === 'style.css') {
             return text.includes(`NPF_STYLE_BUILD_VERSION: ${APP_VERSION}`);
         }
@@ -394,13 +299,13 @@ self.addEventListener('install', event => {
         /*
          * Bibliothèques statiques : réutiliser d'abord le shell déjà validé.
          * Aucun téléchargement n'est lancé à chaque changement de version si
-         * Leaflet / SunCalc / JSZip sont déjà disponibles hors ligne.
+         * MapLibre / SunCalc / JSZip sont déjà disponibles hors ligne.
          */
         await Promise.all(stableCoreUrls.map(async url => {
             let stored = await copyExistingCachedAsset(url, cache);
             if (!stored) {
                 try {
-                    const response = await fetchForAppShell(url, /\/pdfjs\//.test(url) ? 30000 : 8000, 1);
+                    const response = await fetchForAppShell(url, /\/(pdfjs|maplibre-[\d.]+)\//.test(url) ? 30000 : 8000, 1);
                     if (response && response.ok) {
                         await cache.put(url, response.clone());
                         stored = true;
@@ -440,11 +345,6 @@ self.addEventListener('install', event => {
             'shell-ready',
             `${Date.now() - installStartedAt} ms`
         );
-        /* v18.03 — fichiers du prototype de carte : jamais bloquants, 20 s au plus. */
-        await Promise.race([
-            cacheNpfPrototypeCarteFiles().catch(() => null),
-            swDelay(PROTOTYPE_CARTE_INSTALL_MAX_MS, null)
-        ]);
         await self.skipWaiting();
     })());
 });
@@ -462,10 +362,7 @@ self.addEventListener('activate', event => {
         const leftoverInstallCaches = cacheNames.filter(
             name => name.startsWith(APP_SHELL_INSTALL_CACHE_PREFIX)
         );
-        /* v18.03 — anciens caches du prototype de carte (le courant est gardé). */
-        const previousPrototypeCaches = cacheNames.filter(
-            name => name.startsWith(PROTOTYPE_CARTE_CACHE_PREFIX) && name !== PROTOTYPE_CARTE_CACHE
-        );
+        const anciensCachesEssaiCarte = cacheNames.filter(name => name.startsWith(ANCIEN_CACHE_ESSAI_CARTE));
 
         /*
          * Conserver le shell précédent comme secours. Les shells plus anciens
@@ -480,7 +377,7 @@ self.addEventListener('activate', event => {
                 ...legacyTestShells
             ]
             : legacyTestShells.slice(0, Math.max(0, legacyTestShells.length - 1));
-        await Promise.all([...shellsToDelete, ...leftoverInstallCaches, ...previousPrototypeCaches].map(name => caches.delete(name)));
+        await Promise.all([...shellsToDelete, ...leftoverInstallCaches, ...anciensCachesEssaiCarte].map(name => caches.delete(name)));
 
         /*
          * L'ouverture de la grande base IndexedDB ne doit jamais retenir le
@@ -730,12 +627,6 @@ self.addEventListener('fetch', event => {
         return;
     }
 
-    /* v18.03 — avant le shell : une navigation vers prototype-carte.html ne doit jamais recevoir index.html. */
-    if (isPrototypeCarteRequest(request)) {
-        event.respondWith(handlePrototypeCarteRequest(request));
-        return;
-    }
-
     if (isAppShellRequest(request)) {
         event.respondWith(handleAppShellRequest(request));
         return;
@@ -899,8 +790,12 @@ function isAppShellRequest(request) {
             'style.css',
             'script.js',
             'manifest.json',
-            'leaflet.css',
-            'leaflet.min.js',
+            'noyau-carte.js',
+            'carte-gpu.js',
+            'carte-gpu-routes.js',
+            'maplibre-gl.mjs',
+            'maplibre-gl-worker.mjs',
+            'maplibre-gl.css',
             'suncalc.js',
             'jszip.min.js',
             'pdf.min.mjs',
@@ -919,8 +814,12 @@ function isCriticalAppShellRequest(request) {
             'script.js',
             'style.css',
             'manifest.json',
-            'leaflet.css',
-            'leaflet.min.js',
+            'noyau-carte.js',
+            'carte-gpu.js',
+            'carte-gpu-routes.js',
+            'maplibre-gl.mjs',
+            'maplibre-gl-worker.mjs',
+            'maplibre-gl.css',
             'suncalc.js',
             'jszip.min.js',
             'pdf.min.mjs',
@@ -1007,6 +906,7 @@ async function handleAppShellRequest(request) {
      * mais conserve toujours le shell mis en cache en secours.
      */
     if (cached && !forcedTransition) {
+        if (requestUrl.pathname.includes('/maplibre-6.17.0/')) return cached;      // contenu fixe : jamais retéléchargé
         refreshFromNetwork(4500).catch(() => {});
         return cached;
     }

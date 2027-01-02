@@ -2398,7 +2398,7 @@ function displayQuickOfflineMapSelector() {
         });
         list.appendChild(button);
     });
-    /* v18.24 — ligne « Carte GPU (essai) » (src/450). */
+    /* v18.24 — ligne « Carte NG » (src/450). */
     ajouterNpfCarteGpuLigne(list);
 
     setQuickOfflineMapStatus(
@@ -2649,7 +2649,6 @@ async function applyOfflineMapGroupSelectionInPlace(groupName, checked, packName
         }
     }).catch(() => {});
 
-    scheduleSiaLayerRefresh('basemap-switch-v15.51');
     return true;
 }
 
@@ -3497,6 +3496,19 @@ const NPF_SERVER_MAPS = {
         /* Place une fois installé (routes + index par zone), mesurée sur desktop le 09/10/2026. */
         besoinOctets: 450 * 1024 * 1024
     },
+    /* v18.34 — contours détaillés des communes (src/252) : morceaux gardés un par un, mise à jour partielle. */
+    'contours-communes': {
+        type: 'morceaux',
+        nom: 'Contours des communes',
+        manifestUrl: `${NPF_SERVER_BASE_URL}contours-communes/manifest.json`,
+        format: 'npf-q400-contours-v1',
+        stateKey: 'npfServerSectionDownloadV1:contours-communes',
+        logKey: 'npfServerSectionLogV1:contours-communes',
+        ui: 'contours-download',
+        libelle: 'Télécharger les contours détaillés des communes (33 Mo)',
+        libelleReprise: 'Reprendre le téléchargement des contours des communes',
+        ranger: rangerNpfContoursMorceau
+    },
     'doc-fdf': {
         type: 'fichier',
         protege: true,
@@ -4163,8 +4175,9 @@ async function downloadAndStoreNpfServerMapChunk(context, index) {
                     dlMs: downloadMs, wMs: Date.now() - writeStartedAt, essais: attempt, at: Date.now()
                 }, cfg);
             } else {
-                const cache = await caches.open(NPF_SERVER_SECTION_CHUNK_CACHE);
-                await cache.put(buildNpfServerSectionChunkRequest(cfg, chunk.fichier), new Response(buffer, { headers: { 'Content-Type': 'application/octet-stream' } }));
+                const cache = cfg.ranger ? null : await caches.open(NPF_SERVER_SECTION_CHUNK_CACHE);
+                if (cfg.ranger) await cfg.ranger(chunk, buffer);
+                else await cache.put(buildNpfServerSectionChunkRequest(cfg, chunk.fichier), new Response(buffer, { headers: { 'Content-Type': 'application/octet-stream' } }));
                 setNpfServerMapLogChunk({
                     i: index + 1, octets, tuiles: 0,
                     dlMs: downloadMs, wMs: Date.now() - writeStartedAt, essais: attempt, at: Date.now()
@@ -4306,6 +4319,7 @@ async function runNpfServerMapDownload(mapId) {
         alert(`Un import est déjà en cours. Attends la fin avant de télécharger ${cfg.nom}.`);
         return;
     }
+    if (cfg.type === 'morceaux') return telechargerNpfContours(cfg);
     const targetDbName = cfg.type === 'tuiles' ? getOfflineMapDatabaseNameForGroup(cfg.groupName) : '';
     let state = readNpfServerMapState(cfg);
     const resuming = !!(state && state.mapId === mapId && state.status !== 'terminé');

@@ -136,7 +136,7 @@ function updateUserPosition(pos) {
     try { if (userMarker && typeof userMarker.setZIndexOffset === 'function') userMarker.setZIndexOffset(500); } catch (_) {}
 
     applyOwnGpsPlaneHeading(motionHeading);
-    if (npfCarteGpuActive) majNpfCarteGpuAvion();   // v18.24 : même icône, même position sur la carte GPU
+    majNpfCarteGpuAvion();   // v18.24 : même icône, même position sur la carte NG
 
     /* v16.09 — acquisition automatique du WP actif à 1 NM, jamais sur une position GPS stockée. */
     if (window.__npfWaypointRouteReady === true && pos?.npfIsStoredPosition !== true && typeof handleNpfWaypointAutoAdvance === 'function') {

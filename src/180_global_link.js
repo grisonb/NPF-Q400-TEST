@@ -1235,12 +1235,6 @@ function noteGlobalLinkAltitudeTrends(positions) {
     });
 }
 
-function getGlobalLinkTrendHtml(item) {
-    const trend = npfGlobalLinkAltitudeTrends.get(getGlobalLinkTrendKey(item))?.trend;
-    if (trend === 'climb') return '<span class="traffic-vertical-trend traffic-trend-climb" aria-label="Montée">↗︎</span>';
-    if (trend === 'descent') return '<span class="traffic-vertical-trend traffic-trend-descent" aria-label="Descente">↘︎</span>';
-    return '';
-}
 
 function getGlobalLinkLabelStyle() {
     /* v18.06 (décision de Bastien) — les Moyens Nationaux gardent TOUJOURS leur étiquette complète actuelle (nom +
@@ -1382,7 +1376,7 @@ function renderGlobalLinkPositions(positions) {
         npfGlobalLinkOffTotalCount = 0;
         npfGlobalLinkSafeSkyMatches = [];
         updateGlobalLinkButton();
-        if (npfCarteGpuActive) majNpfCarteGpuMoyens([]);
+        majNpfCarteGpuMoyens([]);
         return;
     }
     const now = Date.now();
@@ -1479,7 +1473,7 @@ function renderGlobalLinkPositions(positions) {
          * Le trait est ajouté avant le symbole et l'étiquette afin qu'ils
          * restent graphiquement au premier plan, tout en reliant leurs centres.
          */
-        if (labelLatLng && placement && !npfCarteGpuActive) {
+        if (false) {
             /*
              * v15.30 — connecteur DOM. Les deux extrémités sont calculées à
              * partir des centres en pixels du trafic et de l'étiquette.
@@ -1551,55 +1545,15 @@ function renderGlobalLinkPositions(positions) {
         const glrProximityAlert = !item.off && isTrafficProximityAlert(item, getTrafficRelativeAltitudeState({
             altitudeFeet: Number.isFinite(glrAltitudeFeet) ? glrAltitudeFeet : undefined
         }));
-        /* v18.31 — carte GPU : mêmes appareils, mêmes places d'étiquettes, dessinés par elle ; aucun élément de page. */
-        if (npfCarteGpuActive) {
+        /* v18.31 — carte NG : mêmes appareils, mêmes places d'étiquettes, dessinés par elle ; aucun élément de page. */
+        {
             const p = placement ? map.latLngToContainerPoint([item.lat, item.lon]) : null;
             pourGpu.push({ item, visuel: glrVisual, alerte: glrProximityAlert, safeName, altitude: formatGlobalLinkAltitudeFeet(item.altitude), altSeule: isGlobalLinkLabelAltOnly(),
                 etiquette: placement ? { dx: placement.point.x - p.x, dy: placement.point.y - p.y, w: placement.width, h: placement.height } : null });
             return;
         }
-        const symbolIcon = L.divIcon({
-            className: 'global-link-aircraft-marker',
-            html: `<div class="global-link-aircraft-symbol${item.stale ? ' stale' : ''} glr-type-${escapeGlobalLinkHtml(glrVisual.className)}${glrProximityAlert ? ' traffic-proximity-alert' : ''}">${glrProximityAlert ? '<span class="traffic-proximity-ring" aria-hidden="true"></span>' : ''}<span class="global-link-aircraft-silhouette" aria-label="${escapeGlobalLinkHtml(glrVisual.label)}">${glrSymbolSvg}</span></div>`,
-            iconSize: [38,38],
-            iconAnchor: [19,19]
-        });
-        const marker = creerGlobalLinkMarqueur(item, safeName, symbolIcon);
-        marker.addTo(layer);
-
-        if (placement && labelLatLng) {
-            const altitudeLabel = formatGlobalLinkAltitudeFeet(item.altitude);
-            const safeAltitudeLabel = altitudeLabel
-                ? escapeGlobalLinkHtml(altitudeLabel)
-                : '';
-            const labelHtml = isGlobalLinkLabelAltOnly()
-                ? `<div class="global-link-aircraft-label glr-label-alt-seule${item.stale ? ' stale' : ''}"><span class="glr-label-altitude">${safeAltitudeLabel}</span>${getGlobalLinkTrendHtml(item)}</div>`
-                : `<div class="global-link-aircraft-label${item.stale ? ' stale' : ''}${safeAltitudeLabel ? ' glr-with-altitude' : ''}"><span class="glr-label-name">${safeName}</span>${safeAltitudeLabel ? `<span class="glr-label-altitude">${safeAltitudeLabel}</span>` : ''}</div>`;
-            const labelIcon = L.divIcon({
-                className: 'global-link-aircraft-label-marker',
-                html: labelHtml,
-                iconSize: [placement.width, placement.height],
-                iconAnchor: [placement.width / 2, placement.height / 2]
-            });
-            const labelMarker = L.marker(labelLatLng, {
-                pane: NPF_GLOBAL_LINK_PANE_NAME,
-                npfAncre: [item.lat, item.lon],
-                icon: labelIcon,
-                interactive: true,
-                bubblingMouseEvents: false,
-                keyboard: false,
-                title: item.name
-            });
-            labelMarker.on('click', event => {
-                try {
-                    if (event?.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
-                } catch (_) {}
-                try { marker.openPopup(); } catch (_) {}
-            });
-            labelMarker.addTo(layer);
-        }
     });
-    if (npfCarteGpuActive) majNpfCarteGpuMoyens(pourGpu);
+    majNpfCarteGpuMoyens(pourGpu);
     updateGlobalLinkButton();
 }
 
@@ -1808,7 +1762,7 @@ function setGlobalLinkEnabled(enabled, options = {}) {
     if (!npfGlobalLinkEnabled) {
         stopGlobalLinkRefreshTimer();
         if (npfGlobalLinkLayer) npfGlobalLinkLayer.clearLayers();
-        if (npfCarteGpuActive) majNpfCarteGpuMoyens([]);
+        majNpfCarteGpuMoyens([]);
         purgeGlobalLinkDomArtifacts();
         hideGlobalLinkSessionHint();   // v18.00 — OFF : bandeau retiré, session gardée
         updateGlobalLinkButton();
@@ -1975,7 +1929,7 @@ function initializeGlobalLinkUi() {
         npfGlobalLinkEnabled = false;
         stopGlobalLinkRefreshTimer();
         if (npfGlobalLinkLayer) npfGlobalLinkLayer.clearLayers();
-        if (npfCarteGpuActive) majNpfCarteGpuMoyens([]);
+        majNpfCarteGpuMoyens([]);
         purgeGlobalLinkDomArtifacts();
         try {
             localStorage.setItem(NPF_GLOBAL_LINK_LAYER_ENABLED_KEY, '0');

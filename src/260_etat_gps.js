@@ -1470,59 +1470,7 @@ function noteNpfDiagVrpCount() {
     return stats;
 }
 
-/*
- * v17.52 — DIAG : tuiles hors ligne créées / retirées / encore en mémoire.
- * Compteurs PASSIFS (événements Leaflet tileloadstart / tileunload des
- * GridLayer, et FinalizationRegistry du navigateur pour les tuiles réellement
- * libérées). Aucune ligne du moteur de tuiles (src/100) n'est touchée.
- */
-function installNpfDiagOfflineTileCounters() {
-    if (!map || window.__npfDiagTileCounters) return;
-    const stats = window.__npfDiagTileCounters = {
-        created: 0,
-        unloaded: 0,
-        collected: 0,
-        maxAlive: 0,
-        seen: typeof WeakSet === 'function' ? new WeakSet() : null,
-        registry: typeof FinalizationRegistry === 'function'
-            ? new FinalizationRegistry(() => { stats.collected += 1; })
-            : null
-    };
-    const attach = layer => {
-        if (!layer || layer.__npfDiagTileCountersAttached || !(layer instanceof L.GridLayer)) return;
-        layer.__npfDiagTileCountersAttached = true;
-        layer.on('tileloadstart', event => {
-            if (typeof mapSourceMode !== 'undefined' && mapSourceMode !== 'offline') return;
-            stats.created += 1;
-            try { if (stats.seen && event?.tile) stats.seen.add(event.tile); } catch (_) {}
-            try { if (stats.registry && event?.tile) stats.registry.register(event.tile, 1); } catch (_) {}
-            stats.maxAlive = Math.max(stats.maxAlive, stats.created - stats.collected);
-        });
-        layer.on('tileunload', event => {
-            /* Seules les tuiles vues à leur création sont comptées. */
-            if (stats.seen && !(event?.tile && stats.seen.has(event.tile))) return;
-            stats.unloaded += 1;
-        });
-    };
-    map.on('layeradd', event => attach(event?.layer));
-    try { map.eachLayer(attach); } catch (_) {}
-}
 
-function appendNpfDiagV1752TileLine(lines) {
-    const stats = window.__npfDiagTileCounters;
-    if (!stats) {
-        lines.push('Tuiles hors ligne : compteurs indisponibles');
-        return;
-    }
-    let shown = 0;
-    try { shown = document.querySelectorAll('.leaflet-tile-pane img.leaflet-tile').length; } catch (_) {}
-    const alive = stats.created - stats.collected;
-    lines.push(
-        'Tuiles hors ligne : créées ' + stats.created + ' · retirées ' + stats.unloaded
-        + ' · encore en mémoire ' + (stats.registry ? alive + ' (maximum ' + Math.max(stats.maxAlive, alive) + ')' : '— (mesure indisponible sur ce Safari)')
-        + ' · affichées ' + shown
-    );
-}
 
 /*
  * v17.56 — DIAG : mémoire ESTIMÉE par l'appli (Safari iPad ne donne pas la
@@ -1539,14 +1487,6 @@ function appendNpfDiagV1756MemoryLine(lines) {
     const mo = bytes => (Math.round(bytes / 1048576 * 10) / 10).toString().replace('.', ',');
     let canvasBytes = 0;
     try { document.querySelectorAll('canvas').forEach(c => { canvasBytes += c.width * c.height * 4; }); } catch (_) {}
-    let tileImages = 0;
-    let tileBytes = 0;
-    try {
-        document.querySelectorAll('img.leaflet-tile').forEach(img => {
-            tileImages += 1;
-            tileBytes += (img.naturalWidth || 256) * (img.naturalHeight || 256) * 4;
-        });
-    } catch (_) {}
     let blobBytes = 0;
     let blobCount = 0;
     try {
@@ -1565,11 +1505,10 @@ function appendNpfDiagV1756MemoryLine(lines) {
     try { if (highVoltageLinesData) { dataMo += 13; data.push('lignes HT ≈ 13 Mo'); } } catch (_) {}
     let heap = '';
     try { if (performance.memory) heap = ' · tas JavaScript mesuré ' + mo(performance.memory.usedJSHeapSize); } catch (_) {}
-    const total = canvasBytes + tileBytes + blobBytes + dataMo * 1048576;
+    const total = canvasBytes + blobBytes + dataMo * 1048576;
     lines.push(
         'Mémoire estimée (calcul de l\'appli, pas une mesure iOS) : total ≈ ' + mo(total) + ' Mo'
         + ' | dessins carte ' + mo(canvasBytes) + ' Mo'
-        + ' | images de tuiles ' + tileImages + ' (' + mo(tileBytes) + ' Mo)'
         + ' | caches de tuiles ' + blobCount + ' (' + mo(blobBytes) + ' Mo)'
         + ' | données ' + (data.length ? data.join(', ') : 'aucune') + heap
     );
@@ -2375,9 +2314,6 @@ function applyOwnGpsPlaneHeading(courseDegrees) {
     plane.style.transform = `rotate(${courseDegrees}deg)`;
 }
 
-
-
-
 function calculateDestinationLatLng(lat, lon, bearingDeg, distanceMeters) {
     const earthRadiusMeters = 6371000;
     const angularDistance = distanceMeters / earthRadiusMeters;
@@ -2448,7 +2384,7 @@ function ensureOwnGpsVectorLayer() {
 }
 
 function clearOwnGpsVector() {
-    if (npfCarteGpuActive) majNpfCarteGpuVecteur();   // v18.24
+    majNpfCarteGpuVecteur();   // v18.24
     if (ownGpsVectorLayer) {
         ownGpsVectorLayer.clearLayers();
     }
@@ -2474,7 +2410,7 @@ function updateOwnGpsVector(latitude, longitude, headingDeg, speedMps) {
 
     layer.clearLayers();
     ownGpsVectorMarkers = [];
-    if (npfCarteGpuActive) majNpfCarteGpuVecteur();   // v18.24 : même tracé relu par la carte GPU
+    majNpfCarteGpuVecteur();   // v18.24 : même tracé relu par la carte NG
 
     if (!Number.isFinite(headingDeg) || !Number.isFinite(speedMps) || speedMps < 1) {
         return;

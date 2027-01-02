@@ -1,10 +1,10 @@
 
 /* ==========================================================================
    v18.33 — OUVERTURE PROTÉGÉE : trace de chaque étape et mode allégé après une ouverture ratée
-   - Chaque étape du démarrage est gardée avec la mémoire estimée (images du trafic comprises) et le nombre d'éléments Leaflet. Si iPadOS arrête
+   - Chaque étape du démarrage est gardée avec la mémoire estimée (images du trafic comprises) et le nombre d'objets posés. Si iPadOS arrête
      l'app, la trace de cette ouverture est dans le DIAG suivant.
    - Ensuite une ligne par minute, tant que l'app est à l'écran. Ouverture « finie » après 60 s à l'écran. Une page quittée, passée en arrière-plan ou rechargée volontairement (mise à jour) n'est pas ratée.
-   - MODE ALLÉGÉ après une ouverture ratée : SafeSky limité aux avions suivis, carte GPU non ouverte ; après deux ratées de suite ou plus, lignes HT et Routes
+   - MODE ALLÉGÉ après une ouverture ratée : SafeSky limité aux avions suivis, après deux ratées de suite ou plus, lignes HT et Routes
      masquées aussi. Message avec un bouton « Réglage normal ». Les réglages gardés ne changent pas : l'ouverture suivante est normale si celle-ci se
      termine. Les zones SIA restent toujours affichées.
    ========================================================================== */
@@ -73,15 +73,14 @@ const npfOuverture = window.npfOuverture = (() => {
             if (!showRoadOverlayLayer && memorise('showRoadOverlayLayer')) toggleRoadOverlayLayer(true, { silent: true, source: 'reglage-normal' });
         }
         if (showTrafficLayer) refreshTrafficLayer({ force: true, reason: 'reglage-normal' });
-        if (isNpfCarteGpuDemandee()) ouvrirNpfCarteGpu();
     };
     if (O.allegee) window.addEventListener('load', () => setTimeout(() => afficherNpfCarteGpuMessage(
-        'MODE ALLÉGÉ — NPF-Q400 s’est arrêtée ' + (echecs > 1 ? echecs + ' fois de suite ' : '') + 'pendant son ouverture. SafeSky : avions suivis seulement. Carte GPU ' + (npfCarteGpu.retours.length ? 'désactivée (arrêt pendant sa dernière ouverture).' : 'non ouverte.')
+        'MODE ALLÉGÉ — NPF-Q400 s’est arrêtée ' + (echecs > 1 ? echecs + ' fois de suite ' : '') + 'pendant son ouverture. SafeSky : avions suivis seulement.'
             + (echecs > 1 ? ' Lignes HT et Routes masquées.' : '') + ' Zones SIA affichées. Tes réglages sont gardés.',
         { dureeMs: 0, boutons: [{ texte: 'Réglage normal', action: O.reglageNormal }, { texte: 'Rester en mode allégé', secondaire: true }] }), 1500), { once: true });
     O.lignes = lines => {
         const etapes = (x, n) => x.etapes.slice(-n).forEach(([s, nom, mo, avions, leaflet, n]) => lines.push('  ' + String(s).replace('.', ',') + ' s | ' + nom + ' | '
-            + (mo === null ? 'mémoire —' : 'mémoire estimée ' + (mo + (avions || 0)) + ' Mo (images du trafic ' + (avions || 0) + ')') + ' | avions ' + (n ?? '—') + ' | éléments Leaflet ' + (leaflet ?? '—')));
+            + (mo === null ? 'mémoire —' : 'mémoire estimée ' + (mo + (avions || 0)) + ' Mo (images du trafic ' + (avions || 0) + ')') + ' | avions ' + (n ?? '—') + ' | objets posés ' + (leaflet ?? '—')));
         lines.push('Ouverture protégée : ' + (O.allegee ? 'MODE ALLÉGÉ (' + echecs + ' ouverture(s) ratée(s) de suite)' + (O.suivisSeulement ? '' : ', réglage normal repris') : 'normale') + ' | cette ouverture : ' + O.moi.etat
             + ' | précédente : ' + (!avant ? 'inconnue' : ratee ? 'ARRÊTÉE avant la fin' : arreteeApres ? 'ARRÊTÉE après l’ouverture, app à l’écran' : avant.etat === 'ouverture' ? 'rechargement voulu' : avant.etat));
         etapes(O.moi, 12);

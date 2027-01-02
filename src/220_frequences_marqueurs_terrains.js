@@ -1,20 +1,6 @@
 /* ========================================================================== 
    v16.66 — noms + fréquence opérationnelle des terrains à partir de 2 NM
    ========================================================================== */
-function getNpfDisplayedAirportRecordsForLabels() {
-    const byOaci = new Map();
-    const add = airport => {
-        const oaci = String(airport?.oaci || '').trim().toUpperCase();
-        const lat = Number(airport?.lat);
-        const lon = Number(airport?.lon);
-        if (!/^[A-Z]{4}$/.test(oaci) || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
-        if (!byOaci.has(oaci)) byOaci.set(oaci, { ...airport, oaci, lat, lon });
-    };
-    (pelicanAirports || []).forEach(add);
-    (otherAirports || []).forEach(add);
-    (additionalAerodromes || []).forEach(add);
-    return [...byOaci.values()];
-}
 
 /* v16.58 — fréquences aérodrome.
  * Priorité : valeurs explicitement vérifiées > services SIA déjà en mémoire
@@ -313,7 +299,6 @@ function refreshAirportFrequencyFallbackInBackground() {
     fetchAirportFrequencyFallbackIndex().then(index => {
         airportFrequencyFallbackIndex = index;
         persistAirportFrequencyFallbackIndex(index);
-        scheduleAirportOperationalLabelsRefresh(0);
     }).catch(() => {});
 }
 
@@ -335,7 +320,6 @@ function ensureAirportFrequencyFallbackLoaded() {
         .then(index => {
             airportFrequencyFallbackIndex = index;
             persistAirportFrequencyFallbackIndex(index);
-            scheduleAirportOperationalLabelsRefresh(0);
             return index;
         })
         .catch(error => {
@@ -652,7 +636,6 @@ function refreshAirportServiceSupplementInBackground() {
         airportServiceSupplementIndex = index;
         buildAirportServiceSupplementByOaciIndex(index);
         persistAirportServiceSupplementIndex(index);
-        scheduleAirportOperationalLabelsRefresh(0);
     }).catch(() => {});
 }
 
@@ -676,7 +659,6 @@ function ensureAirportServiceSupplementLoaded() {
             airportServiceSupplementIndex = index;
             buildAirportServiceSupplementByOaciIndex(index);
             persistAirportServiceSupplementIndex(index);
-            scheduleAirportOperationalLabelsRefresh(0);
             return index;
         })
         .catch(error => {
@@ -798,76 +780,6 @@ function getAirportOperationalFrequency(oaci) {
     };
 }
 
-function clearAirportOperationalLabelsForMapMotion() {
-    clearTimeout(airportOperationalLabelRefreshTimer);
-    airportOperationalLabelRefreshTimer = null;
-    if (!airportOperationalLabelLayer) return;
-    try {
-        airportOperationalLabelLayer.clearLayers();
-    } catch (_) {}
-}
-
-function refreshAirportOperationalLabels() {
-    if (!map) return;
-    /* v18.26 — carte GPU affichée : noms des terrains en pause ; repris au retour (src/450). */
-    if (npfCarteGpuActive) return;
-    if (!airportOperationalLabelLayer) airportOperationalLabelLayer = L.layerGroup().addTo(map);
-    const scaleNm = getCurrentNpfScaleNm();
-    if (!Number.isFinite(scaleNm) || scaleNm > 2.000001) {
-        /* v16.90 — nettoyage strict hors seuil, timer compris. */
-        clearAirportOperationalLabelsForMapMotion();
-        return;
-    }
-
-    const bounds = map.getBounds().pad(0.05);
-    airportOperationalLabelLayer.clearLayers();
-    getNpfDisplayedAirportRecordsForLabels().forEach(airport => {
-        const latlng = L.latLng(airport.lat, airport.lon);
-        if (!bounds.contains(latlng)) return;
-        const freq = getAirportOperationalFrequency(airport.oaci);
-        const airportName = String(airport.name || '').trim();
-        const airportOaci = String(airport.oaci || '').trim().toUpperCase();
-        const airportDisplayName = airportName
-            ? `${airportName} (${airportOaci})`
-            : airportOaci;
-        const frequencyHtml = freq
-            ? (
-                Array.isArray(freq.groups) && freq.groups.length
-                    ? freq.groups.map(group =>
-                        `<span class="airport-operational-frequency">${group.type ? `${escapeHtml(group.type)} ` : ''}${escapeHtml(group.value)}</span>`
-                    ).join('')
-                    : `<span class="airport-operational-frequency">${freq.type ? `${escapeHtml(freq.type)} ` : ''}${escapeHtml(freq.value)}</span>`
-            )
-            : '';
-        L.marker(latlng, {
-            interactive: false,
-            keyboard: false,
-            zIndexOffset: 1650,
-            icon: L.divIcon({
-                className: 'airport-operational-label-icon',
-                html: `<span class="airport-operational-label"><span class="airport-operational-name">${escapeHtml(airportDisplayName)}</span>${frequencyHtml}</span>`,
-                iconSize: [1, 1],
-                iconAnchor: [0, 0]
-            })
-        }).addTo(airportOperationalLabelLayer);
-    });
-
-    /* v16.58 — les libellés terrain ne chargent jamais le gros jeu SIA.
-     * Si le référentiel léger n'est pas encore en cache, il est récupéré en
-     * arrière-plan puis les libellés sont redessinés. */
-    if (!(airportFrequencyFallbackIndex instanceof Map) || !airportFrequencyFallbackIndex.size) {
-        ensureAirportFrequencyFallbackLoaded().catch(() => {});
-    }
-}
-
-function scheduleAirportOperationalLabelsRefresh(delay = 120) {
-    clearTimeout(airportOperationalLabelRefreshTimer);
-    airportOperationalLabelRefreshTimer = setTimeout(() => {
-        airportOperationalLabelRefreshTimer = null;
-        refreshAirportOperationalLabels();
-    }, Math.max(0, Number(delay) || 0));
-}
-
 /*
  * v17.49 — PÉLIC et terrains proches de la vue seulement.
  * Mesure Chrome (iPad simulé, CPU ×4/×6) : les ~434 marqueurs (éléments de
@@ -938,16 +850,6 @@ function registerNpfViewWindowMarker(manager, marker, lat, lng, key) {
     return marker;
 }
 
-function scheduleNpfViewWindow(manager) {
-    manager.generation += 1;
-    manager.job = { generation: manager.generation, changes: null, index: 0 };
-    if (manager.rafPending) return;
-    manager.rafPending = true;
-    npfNextFrame(() => {
-        manager.rafPending = false;
-        manager.step();
-    });
-}
 
 function runNpfViewWindowStep(manager) {
     const job = manager.job;
@@ -1092,9 +994,8 @@ function getNpfOpenAirportPopupOaci() {
 
 function applyNpfAirportMarkerViewWindow() {
     if (!map || !permanentAirportLayer) return;
-    /* v18.26 — carte GPU affichée : marqueurs des terrains en pause ; repris au retour (src/450). */
-    if (npfCarteGpuActive) return;
-    scheduleNpfViewWindow(npfAirportViewWindow);
+    /* v18.26 — carte NG affichée : marqueurs des terrains en pause ; repris au retour (src/450). */
+    return;
 }
 
 function drawPermanentAirportMarkers() {
@@ -1189,12 +1090,10 @@ function drawPermanentAirportMarkers() {
     });
 
     applyNpfAirportMarkerViewWindow();
-    if (npfCarteGpuActive) prevoirNpfCarteGpuFeu();     // v18.26 : PÉLIC redonnés à la carte GPU (src/450)
+    prevoirNpfCarteGpuFeu();     // v18.26 : PÉLIC redonnés à la carte NG (src/450)
 
     /* v16.58 — précharge non bloquante du petit référentiel fréquence pour
      * qu'il soit déjà mémorisé lorsque l'utilisateur atteint l'échelle 2 NM. */
     ensureAirportFrequencyFallbackLoaded().catch(() => {});
 }
-
-
 

@@ -326,7 +326,8 @@ async function initializeApp() {
 
     npfStartupDiagMark('map_init_start', 'Création carte — début');
     initMap();
-    npfStartupDiagMark('map_init_ready', 'Carte Leaflet créée');
+    npfStartupDiagMark('map_init_ready', 'Vue de la carte créée');
+    ouvrirNpfCarteGpu();        // v18.34 : la carte NG s'ouvre tout de suite (src/450)
     scheduleRememberedOfflineMapStartupRecovery(
         'initializeApp-v15.96-map-first'
     );
@@ -614,7 +615,6 @@ async function initializeApp() {
     startupMapPriorityGate.then(() => {
         setTimeout(() => {
             try {
-                runNpfStartupMeasuredSync('startup_runways', 'Pistes carte', () => drawNpfRunwayMapLayer());
                 runNpfStartupMeasuredSync('startup_fire_history', 'Historique feux', () => drawFireHistoryMarkers());
                 runNpfStartupMeasuredSync('startup_gaar', 'Circuits GAAR', () => redrawGaarCircuits());
             } catch (_) {}

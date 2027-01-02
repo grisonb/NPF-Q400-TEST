@@ -219,7 +219,7 @@ async function executeMapLongPressAction(latlng) {
     });
 }
 
-/* v18.26 — règle inchangée, sortie de installMapFireLongPressDelay : la carte GPU (src/450) s'en sert aussi. */
+/* v18.26 — règle inchangée, sortie de installMapFireLongPressDelay : la carte NG (src/450) s'en sert aussi. */
 function isNpfAppuiLongCibleInteractive(target) {
     try {
         if (target?.closest?.('.sia-airspace-touch-surface')) return false;

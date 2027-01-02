@@ -1,4 +1,51 @@
-/* NPF_STYLE_BUILD_VERSION: v18.33 */
+/* NPF_STYLE_BUILD_VERSION: v18.34 */
+/* ==== v18.34 — BASE DE LA CARTE (remplace leaflet.css) : niveaux, objets posés, fenêtres et étiquettes de noyau-carte.js ==== */
+.leaflet-pane, .leaflet-marker-icon, .leaflet-marker-shadow, .leaflet-pane > svg, .leaflet-pane > canvas, .leaflet-layer { position: absolute; left: 0; top: 0; }
+.leaflet-container {
+    overflow: hidden; outline-offset: 1px; -webkit-tap-highlight-color: transparent;
+    font-family: "Helvetica Neue", Arial, Helvetica, sans-serif; font-size: 12px; font-size: 0.75rem; line-height: 1.5;
+}
+.leaflet-container a { color: #0078A8; -webkit-tap-highlight-color: rgba(51, 181, 229, 0.4); }
+.leaflet-marker-icon, .leaflet-marker-shadow { display: block; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.leaflet-container .leaflet-overlay-pane svg { max-width: none !important; max-height: none !important; }
+.leaflet-container .leaflet-marker-pane img, .leaflet-container .leaflet-shadow-pane img { max-width: none !important; max-height: none !important; width: auto; padding: 0; }
+.leaflet-pane { z-index: 400; }
+.leaflet-overlay-pane { z-index: 400; }
+.leaflet-shadow-pane { z-index: 500; }
+.leaflet-marker-pane { z-index: 600; }
+.leaflet-tooltip-pane { z-index: 650; }
+.leaflet-popup-pane { z-index: 700; cursor: auto; }
+.leaflet-map-pane canvas { z-index: 100; }
+.leaflet-map-pane svg { z-index: 200; }
+.leaflet-pane > svg path { pointer-events: none; }
+.leaflet-interactive { cursor: pointer; }
+.leaflet-marker-icon.leaflet-interactive, .leaflet-pane > svg path.leaflet-interactive { pointer-events: visiblePainted; pointer-events: auto; }
+.leaflet-popup { position: absolute; text-align: center; margin-bottom: 20px; }
+.leaflet-popup-content-wrapper { padding: 1px; text-align: left; border-radius: 12px; }
+.leaflet-popup-content { margin: 13px 24px 13px 20px; line-height: 1.3; font-size: 13px; font-size: 1.08333em; min-height: 1px; }
+.leaflet-popup-content p { margin: 17px 0; margin: 1.3em 0; }
+.leaflet-popup-tip-container { width: 40px; height: 20px; position: absolute; left: 50%; margin-top: -1px; margin-left: -20px; overflow: hidden; pointer-events: none; }
+.leaflet-popup-tip { width: 17px; height: 17px; padding: 1px; margin: -10px auto 0; pointer-events: auto; transform: rotate(45deg); }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: white; color: #333; box-shadow: 0 3px 14px rgba(0,0,0,0.4); }
+.leaflet-container a.leaflet-popup-close-button { position: absolute; top: 0; right: 0; border: none; text-align: center; width: 24px; height: 24px; font: 16px/24px Tahoma, Verdana, sans-serif; color: #757575; text-decoration: none; background: transparent; }
+.leaflet-container a.leaflet-popup-close-button:hover, .leaflet-container a.leaflet-popup-close-button:focus { color: #585858; }
+.leaflet-popup-scrolled { overflow: auto; }
+.leaflet-div-icon { background: #fff; border: 1px solid #666; }
+.leaflet-tooltip { position: absolute; padding: 6px; background-color: #fff; border: 1px solid #fff; border-radius: 3px; color: #222; white-space: nowrap; -webkit-user-select: none; user-select: none; pointer-events: none; box-shadow: 0 1px 3px rgba(0,0,0,0.4); }
+.leaflet-tooltip.leaflet-interactive { cursor: pointer; pointer-events: auto; }
+.leaflet-tooltip-top:before, .leaflet-tooltip-bottom:before, .leaflet-tooltip-left:before, .leaflet-tooltip-right:before { position: absolute; pointer-events: none; border: 6px solid transparent; background: transparent; content: ""; }
+.leaflet-tooltip-bottom { margin-top: 6px; }
+.leaflet-tooltip-top { margin-top: -6px; }
+.leaflet-tooltip-bottom:before, .leaflet-tooltip-top:before { left: 50%; margin-left: -6px; }
+.leaflet-tooltip-top:before { bottom: 0; margin-bottom: -12px; border-top-color: #fff; }
+.leaflet-tooltip-bottom:before { top: 0; margin-top: -12px; margin-left: -6px; border-bottom-color: #fff; }
+.leaflet-tooltip-left { margin-left: -6px; }
+.leaflet-tooltip-right { margin-left: 6px; }
+.leaflet-tooltip-left:before, .leaflet-tooltip-right:before { top: 50%; margin-top: -6px; }
+.leaflet-tooltip-left:before { right: 0; margin-right: -12px; border-left-color: #fff; }
+.leaflet-tooltip-right:before { left: 0; margin-left: -12px; border-right-color: #fff; }
+/* ==== fin de la base de la carte ==== */
+
 /* v14.83 — nettoyage des références techniques et limitation des cartouches routiers. */
 /* v14.81 — recherche phonétique nationale élargie aux fragments sur deux lettres. */
 /* v14.80 — Brive conservé uniquement sous LFSL. */
@@ -1025,9 +1072,7 @@ body.npf-main-search-open #ui-overlay {
 #map,
 .leaflet-container,
 .leaflet-pane,
-.leaflet-map-pane,
-.leaflet-tile-pane,
-.leaflet-tile {
+.leaflet-map-pane {
     background: transparent !important;
     background-color: transparent !important;
 }
@@ -2343,19 +2388,7 @@ body.fuel-keyboard-open .fuel-split-hint {
         word-break: normal !important;
     }
 
-    /* Zoom Leaflet : plus petit, laisse de la place au bandeau */
-    .leaflet-control-zoom {
-        margin-left: 8px !important;
-        margin-bottom: 38px !important;
-    }
-
-    .leaflet-control-zoom a {
-        width: 31px !important;
-        height: 31px !important;
-        line-height: 31px !important;
-        font-size: 18px !important;
-    }
-
+    
     /* Modales : ne débordent pas sur mobile */
     .modal-content,
     .offline-map-modal-content,
@@ -2831,18 +2864,6 @@ body.fuel-keyboard-open .fuel-split-hint {
     }
 
     #nearest-commune-display b { font-size: 24px !important; }
-
-    .leaflet-control-zoom {
-        margin-left: 8px !important;
-        margin-bottom: 58px !important;
-    }
-
-    .leaflet-control-zoom a {
-        width: 34px !important;
-        height: 34px !important;
-        line-height: 34px !important;
-        font-size: 20px !important;
-    }
 
     .controls-container { gap: 8px !important; }
 
@@ -5125,9 +5146,7 @@ body {
     filter: grayscale(1);
     cursor: not-allowed;
 }
-
-.leaflet-pane.highVoltageLinesPane,
-.leaflet-high-voltage-lines-pane {
+.leaflet-pane.highVoltageLinesPane {
     pointer-events: none;
 }
 
@@ -10595,18 +10614,6 @@ body.gaar-point-search-open .gaar-editing-banner {
     color: #b45309 !important;
 }
 
-.leaflet-pane.roadOverlayCasingPane,
-.leaflet-pane.roadOverlayLinePane,
-.leaflet-pane.roadOverlayLabelPane {
-    pointer-events: none !important;
-}
-
-.road-overlay-label-marker {
-    background: transparent !important;
-    border: 0 !important;
-    pointer-events: none !important;
-}
-
 .road-overlay-ref {
     display: inline-flex !important;
     align-items: center !important;
@@ -10680,15 +10687,6 @@ body.gaar-point-search-open .gaar-editing-banner {
 }
 
 
-/* ==========================================================================
-   v14.16 — stabilité du calque routier
-   ========================================================================== */
-
-.leaflet-roadOverlayCasingPane-pane canvas,
-.leaflet-roadOverlayLinePane-pane canvas {
-    pointer-events: none !important;
-    will-change: transform !important;
-}
 
 
 /* ==========================================================================
@@ -15777,13 +15775,45 @@ body.gaar-point-search-open .gaar-editing-banner {
     display: none !important;
 }
 
-.sia-profile-swipe-handle span {
+/* v18.34 — échelle dans la poignée : trait de longueur fixe (NPF_ECHELLE_TRAIT_PX, src/080) et valeur en dessous. */
+.sia-profile-swipe-handle .npf-echelle-trait {
     display: block;
-    width: 72px;
-    height: 5px;
-    margin: 0 auto;
-    border-radius: 999px;
-    background: rgba(17,24,39,.72);
+    box-sizing: border-box;
+    width: 110px;
+    height: 9px;
+    margin: 0 auto 3px;
+    border: 2px solid #003f6b;
+    border-top: 0;
+    border-bottom-width: 3px;
+}
+.sia-profile-swipe-handle .npf-echelle-valeur {
+    display: block;
+    color: #003f6b;
+    font: 900 15px/1 Arial, Helvetica, sans-serif;
+    text-align: center;
+    white-space: nowrap;
+}
+/* v18.34 — l'échelle n'est jamais couverte par « Survolée » (560 px au plus, à 18 px du bord droit), même avec un nom long :
+   en paysage la poignée s'arrête avant le bandeau ; en portrait, où la place manque, elle est au-dessus (nom sur 3 lignes au plus). */
+@media (orientation: landscape) and (min-width: 761px) {
+    .sia-profile-swipe-handle { left: min(50%, calc(100vw - 666px)); }
+}
+@media (orientation: portrait) {
+    .sia-profile-swipe-handle { bottom: calc(var(--npf-zone-bas) + 150px); }
+}
+/* v18.34 — boutons masqués par un toucher sur la poignée (src/340). */
+.npf-boutons-masques #main-action-buttons,
+.npf-boutons-masques #left-map-action-buttons,
+.npf-boutons-masques #ui-overlay,
+.npf-boutons-masques #npf-startup-diag-button,
+.npf-boutons-masques #yul-trace-button,
+.npf-boutons-masques #npf-meteo-barre,
+.npf-boutons-masques #npf-meteo-temps,
+.npf-boutons-masques #npf-meteo-detail,
+.npf-boutons-masques #simulation-motion-button,
+.npf-boutons-masques #traffic-status-display,
+.npf-boutons-masques #npf-waypoint-route-banner {
+    display: none !important;
 }
 
 .sia-profile-header {
@@ -17393,10 +17423,6 @@ body.pelic-notams-modal-open {
     height: 42px !important;
     border-radius: 21px !important;
 }
-.sia-profile-swipe-handle span {
-    width: 96px !important;
-    height: 7px !important;
-}
 
 /* Ajout WP depuis appui long / VRP. */
 .npf-map-longpress-wp {
@@ -17720,7 +17746,7 @@ body.npf-waypoint-search-open {
    ========================================================================== */
 .npf-startup-diag-button {
     position: fixed !important;
-    left: var(--npf-diag-left, calc(env(safe-area-inset-left, 0px) + 265px)) !important;
+    left: calc(env(safe-area-inset-left, 0px) + 125px) !important;
     right: auto !important;
     top: auto !important;
     bottom: calc(var(--npf-zone-bas) + 0px) !important;
@@ -17736,7 +17762,7 @@ body.npf-waypoint-search-open {
 }
 @media (max-width: 760px) {
     .npf-startup-diag-button {
-        left: var(--npf-diag-left, calc(env(safe-area-inset-left, 0px) + 212px)) !important;
+        left: calc(env(safe-area-inset-left, 0px) + 72px) !important;
         width: 58px !important;
         height: 42px !important;
     }
@@ -18050,14 +18076,6 @@ body.npf-waypoint-search-open {
 }
 
 
-/* ========================================================================== 
-   v16.57 — libellés terrains OACI/fréquences + verrouillage overscroll calculateur
-   ========================================================================== */
-.airport-operational-label-icon {
-    background: transparent !important;
-    border: 0 !important;
-    pointer-events: none !important;
-}
 .airport-operational-label {
     display: inline-flex;
     flex-direction: column;
@@ -18108,7 +18126,7 @@ body.npf-calculator-modal-open {
 /* v16.64 — TRACE : bouton enregistrement indépendant, à droite de DIAG. */
 .npf-trace-record-button {
     position: fixed !important;
-    left: calc(var(--npf-diag-left, calc(env(safe-area-inset-left, 0px) + 265px)) + 74px) !important;
+    left: calc(calc(env(safe-area-inset-left, 0px) + 125px) + 74px) !important;
     right: auto !important;
     top: auto !important;
     bottom: calc(var(--npf-zone-bas) + 0px) !important;
@@ -18151,7 +18169,7 @@ body.npf-calculator-modal-open {
 }
 @media (max-width: 760px) {
     .npf-trace-record-button {
-        left: calc(var(--npf-diag-left, calc(env(safe-area-inset-left, 0px) + 212px)) + 66px) !important;
+        left: calc(calc(env(safe-area-inset-left, 0px) + 72px) + 66px) !important;
         width: 58px !important;
         height: 42px !important;
     }
@@ -18633,17 +18651,6 @@ body.npf-calculator-modal-open {
     color: #0b5394;
 }
 
-/* v17.79 — calque « Noms des communes ». Tuiles transparentes : sans le fond gris
-   imposé à toutes les tuiles (.leaflet-tile, applyMapNoBackgroundStyle). */
-.leaflet-pane.calque-noms-communes-pane,
-.leaflet-pane.calque-noms-communes-pane .leaflet-tile-container,
-.leaflet-pane.calque-noms-communes-pane .leaflet-tile {
-    background: transparent !important;
-    background-color: transparent !important;
-}
-.leaflet-pane.calque-noms-communes-pane {
-    pointer-events: none;
-}
 
 /* v17.82 — pastille du clignotement des lignes HT : coin bas-droit du bouton HT (comme l'œil du bouton France),
    36 px (zone tactile au moins 32 px), jaune + dessin foncé = en marche, gris = arrêté. */
@@ -18861,8 +18868,10 @@ body.npf-calculator-modal-open {
     :root { --npf-barre-haut: max(env(safe-area-inset-top, 0px), 32px); }
 }
 :root.npf-app-installee { --npf-barre-haut: max(env(safe-area-inset-top, 0px), 32px); }
+/* v18.34 — PC (app installée dans Chrome ou Edge) : aucune barre du système sur la page ; les 32 px réservés couvraient le haut du bandeau BINGO. */
+html:root.npf-pc { --npf-barre-haut: 0px; }
 /* v18.27 — bande PLEINE et permanente (méthode de Fiche Suivi Vol v1.54), au-dessus de tout, fenêtres comprises ; elle remplace la bande
-   invisible de la v18.26, sans effet sur l'iPad. La carte (#map ; la carte GPU la suit) commence juste dessous : rien ne passe derrière l'heure. */
+   invisible de la v18.26, sans effet sur l'iPad. La carte (#map ; la carte NG la suit) commence juste dessous : rien ne passe derrière l'heure. */
 #npf-fond-barre-haut {
     position: fixed;
     top: 0;
@@ -19013,7 +19022,6 @@ html:root.npf-app-installee.npf-bas-remonte {
     :root { --npf-barre-bas: max(var(--npf-zone-bas), 20px); }
 }
 :root.npf-app-installee { --npf-barre-bas: max(var(--npf-zone-bas), 20px); }
-#npf-nautical-scale-fixed.npf-nautical-scale { bottom: var(--npf-barre-bas) !important; }
 #npf-startup-diag-button.npf-startup-diag-button { bottom: var(--npf-barre-bas) !important; }
 #yul-trace-button.npf-trace-record-button { bottom: var(--npf-barre-bas) !important; }
 
@@ -19198,18 +19206,14 @@ html:root.npf-app-installee.npf-bas-remonte {
     cursor: pointer;
 }
 
-/* v18.03 — DIAG : bouton discret « Prototype carte GPU » (page à part prototype-carte.html), en bas de la fenêtre. */
-.npf-startup-diag-proto-gpu-row {
+/* v18.04 — DIAG : boutons du trajet simulé du banc, en bas de la fenêtre. */
+.npf-startup-diag-trajet-row {
     display: flex;
     justify-content: flex-end;
     padding: 0 10px 8px;
-}
-/* v18.04 — DIAG : boutons du trajet simulé du banc (même aspect discret), à gauche du bouton du prototype. */
-.npf-startup-diag-proto-gpu-row {
     gap: 6px;
     flex-wrap: wrap;
 }
-#npf-startup-diag-proto-gpu,
 .npf-startup-diag-trajet {
     min-height: 30px;
     padding: 3px 10px;

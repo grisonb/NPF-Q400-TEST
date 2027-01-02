@@ -1,11 +1,9 @@
 /*
- * v18.03 — BANC CARTE GPU, côté carte NPF-Q400 actuelle (Leaflet) : mêmes mesures que le prototype MapLibre
- * (prototype-carte.html), pour comparer les deux DIAG sur l'iPad. Rien ne change à l'affichage.
- * v18.04 — couches de chaque geste, gestes à 20 NM, session longue par tranches de 10 min, trajet simulé
- * (boutons du DIAG) ; l'affichage de la carte actuelle ne change toujours pas.
- * v18.13 — trajet de comparaison LFTW, route magnétique 360,0°, 250 kt, 8000 ft (code commun) ; départ et positions au DIAG.
+ * v18.03 — BANC DE MESURE de la carte (DIAG) : images par seconde, saccades, dalles blanches, mémoire, retours au premier
+ * plan ; trajet simulé lancé par les boutons du DIAG.
+ * v18.13 — trajet LFTW, route magnétique 360,0°, 250 kt, 8000 ft ; départ et positions au DIAG.
+ * v18.34 — une seule carte (NG v1, branchée par src/450) : mesures de l'ancienne carte et page « Prototype » retirées.
  */
-/* ==== BANC CARTE GPU — DÉBUT DU CODE COMMUN (identique dans src/360_banc_carte_gpu.js et prototype-carte.js) ==== */
 /*
  * v18.03 — même mesure des deux côtés (Leaflet = carte NPF-Q400 actuelle, MapLibre = prototype) :
  * - images par seconde pendant un geste (cadence requestAnimationFrame, de la pose du doigt à la fin de l'inertie) ;
@@ -394,7 +392,7 @@ function npfBancCreer(adaptateur) {
             let ecran = '—';
             try { ecran = Math.round(window.innerWidth) + '×' + Math.round(window.innerHeight) + ' CSS ×' + (window.devicePixelRatio || 1); } catch (_) {}
             L.push('');
-            L.push('################ BANC CARTE GPU (v18.04) ################');
+            L.push('################ BANC CARTE NG (v18.04) ################');
             L.push('Moteur : ' + adaptateur.nom + ' | écran ' + ecran + ' | mesure depuis ' + heure(B.debut));
             L.push('Méthode : images/s = cadence d’affichage (requestAnimationFrame) de la pose du doigt à la fin de l’inertie ; saccade = image de plus de ' + SACCADE_MS + ' ms ; échelle lue au début du geste');
             L.push('Couches maintenant : ' + lireCouches());
@@ -500,187 +498,7 @@ function npfBancTextePosition(volSimuleS, lat, lon, depart, declinaison) {
         + npfBancPosition(lat, lon) + ' | ' + npfBancFr(npfBancDistanceNm(depart.lat, depart.lon, lat, lon), 2) + ' NM du départ'
         + (Number.isFinite(declinaison) ? ' | déclinaison ' + npfBancFr(declinaison, 2) + '°' : '');
 }
-/* ==== BANC CARTE GPU — FIN DU CODE COMMUN ==== */
-
-/* ==================== CÔTÉ LEAFLET (carte NPF-Q400 actuelle) ==================== */
-/*
- * v18.03 — mesures du banc branchées en ÉCOUTE SEULE : écouteurs passifs sur le conteneur de la carte, écouteurs
- * « move » de la carte et « tileloadstart / tileload / tileerror / tileunload » du fond (aucun réglage du moteur de
- * tuiles, aucun redessin, rien d'enregistré). Résultat dans le DIAG exporté (section « BANC CARTE GPU »).
- */
-let npfBancCarteLeaflet = null;
-let npfBancCarteLeafletDernierMouvement = 0;
-
-function getNpfBancCarteLeafletMemoire() {
-    let dalles = 0;
-    try { dalles = baseTileLayer && baseTileLayer._tiles ? Object.keys(baseTileLayer._tiles).length : 0; } catch (_) {}
-    let images = 0;
-    let canvasN = 0;
-    let canvasOctets = 0;
-    let plusGrand = '';
-    let plusGrandPx = 0;
-    try {
-        const conteneur = map.getContainer();
-        images = conteneur.querySelectorAll('img.leaflet-tile').length;
-        conteneur.querySelectorAll('canvas').forEach(c => {
-            canvasN += 1;
-            const px = (Number(c.width) || 0) * (Number(c.height) || 0);
-            canvasOctets += px * 4;
-            if (px > plusGrandPx) { plusGrandPx = px; plusGrand = c.width + '×' + c.height; }
-        });
-    } catch (_) {}
-    let tas = '';
-    try { if (performance.memory) tas = ' | tas JS ' + Math.round(performance.memory.usedJSHeapSize / 1048576) + ' Mo'; } catch (_) {}
-    return dalles + ' dalles gardées par Leaflet (≈ ' + Math.round(dalles * 0.25) + ' Mo décodées) | ' + images + ' images de dalles | '
-        + canvasN + ' canvas (≈ ' + Math.round(canvasOctets / 1048576) + ' Mo' + (plusGrand ? ', le plus grand ' + plusGrand : '') + ')' + tas;
-}
-
-/*
- * v18.04 — couches affichées par la carte actuelle (lecture des états de l'app, aucun calcul, aucune action) :
- * même ligne que le prototype dans le DIAG (« couches : … »), relevée au début de chaque geste.
- */
-function getNpfBancCarteLeafletCouches() {
-    const parties = ['fond'];
-    const nb = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
-    try { if (typeof npfCalqueNomsLayer !== 'undefined' && npfCalqueNomsLayer && map.hasLayer(npfCalqueNomsLayer)) parties.push('noms'); } catch (_) {}
-    try { if (showHighVoltageLinesLayer && isHighVoltageLayerEffectiveAtCurrentScale()) parties.push('HT'); } catch (_) {}
-    try {
-        if (isRoadOverlayEffectiveAtCurrentZoom()) {
-            const t = getRoadOverlayZoomTier();
-            parties.push('Routes (' + (t >= 2 ? 'A N D M T' : 'autoroutes') + ')');
-        }
-    } catch (_) {}
-    let echelle = Infinity;
-    try { echelle = getCurrentNpfScaleNm(); } catch (_) {}
-    try {
-        const zones = siaMapAirspacesVisible && Array.isArray(siaRenderedAirspaceFeatures) ? siaRenderedAirspaceFeatures.length : 0;
-        if (zones) {
-            const details = [];
-            if (map.getZoom() >= SIA_AIRSPACE_OUTLINE_MIN_ZOOM) details.push('contours');
-            if (siaAirspaceVeilLayers.length && getSiaAirspaceVeilOpacity('P') > 0) details.push('voiles P/D');
-            let bordures = 0;
-            try { bordures = siaInnerBandLayerGroup ? siaInnerBandLayerGroup.getLayers().length : 0; } catch (_) {}
-            if (bordures) details.push('bordures ' + bordures);
-            const noms = Array.isArray(siaZoomDependentLayers) ? siaZoomDependentLayers.length : 0;
-            if (noms) details.push('noms ' + noms);
-            parties.push('zones SIA ' + zones + ' posées' + (details.length ? ' (' + details.join(', ') + ')' : ''));
-        }
-    } catch (_) {}
-    try {
-        const vfr = Array.isArray(siaRenderedPointItems) ? siaRenderedPointItems.length : 0;
-        if (vfr) parties.push('VFR / points ' + vfr);
-        const ter = Array.isArray(siaRenderedTerrainItems) ? siaRenderedTerrainItems.length : 0;
-        if (ter) parties.push('terrains SIA ' + ter);
-        if (typeof siaDotherIconStats !== 'undefined' && nb(siaDotherIconStats.drawn)) parties.push('icônes AER/VOL/PJE ' + nb(siaDotherIconStats.drawn));
-    } catch (_) {}
-    try {
-        let terrains = 0;
-        if (typeof permanentAirportLayer !== 'undefined' && permanentAirportLayer) {
-            permanentAirportLayer.eachLayer(l => { if (l instanceof L.Marker && l._icon) terrains += 1; });
-        }
-        if (terrains) parties.push('PÉLIC / terrains ' + terrains);
-        const noms = typeof airportOperationalLabelLayer !== 'undefined' && airportOperationalLabelLayer ? airportOperationalLabelLayer.getLayers().length : 0;
-        if (noms) parties.push('noms des terrains ' + noms);
-        const pistes = typeof npfRunwayMapLayer !== 'undefined' && npfRunwayMapLayer ? Math.round(npfRunwayMapLayer.getLayers().length / 2) : 0;
-        if (pistes) parties.push('pistes ' + pistes);
-    } catch (_) {}
-    void echelle;
-    return parties.join(' + ');
-}
-
-function brancherNpfBancCarteLeafletFond() {
-    const banc = npfBancCarteLeaflet;
-    if (!banc || typeof baseTileLayer === 'undefined' || !baseTileLayer || baseTileLayer.__npfBancCarte) return;
-    const couche = baseTileLayer;
-    couche.__npfBancCarte = true;
-    const cle = e => {
-        const c = e && e.coords;
-        return c ? (L.Util.stamp(couche) + ':' + c.z + '/' + c.x + '/' + c.y) : '';
-    };
-    couche.on('tileloadstart', e => banc.tuileDemandee(cle(e)));
-    couche.on('tileload', e => banc.tuileAffichee(cle(e)));
-    couche.on('tileerror', e => banc.tuileAbsente(cle(e)));
-    couche.on('tileunload', e => banc.tuileOubliee(cle(e)));
-}
-
-function installNpfBancCarteLeaflet() {
-    if (npfBancCarteLeaflet) return true;
-    if (typeof map === 'undefined' || !map || typeof map.getContainer !== 'function' || !window.L) return false;
-    const banc = npfBancCreer({
-        nom: 'Leaflet ' + (L.version || '') + ' (carte NPF-Q400 actuelle)',
-        contexteSansObjet: true,
-        /* Essais sur PC seulement : tranches plus courtes si l'adresse contient « npfBancTranche=<secondes> ». */
-        trancheMs: (() => { try { const v = Number(new URLSearchParams(location.search).get('npfBancTranche')); return v > 0 ? v * 1000 : 0; } catch (_) { return 0; } })(),
-        conteneur: () => map.getContainer(),
-        dernierMouvement: () => npfBancCarteLeafletDernierMouvement,
-        echelleNm: () => getCurrentNpfScaleNm(),
-        couverture: () => {
-            const c = getNpfCurrentZoomVisibleTileCoverage();
-            return { total: c.total, chargees: c.loaded };
-        },
-        memoire: getNpfBancCarteLeafletMemoire,
-        couches: getNpfBancCarteLeafletCouches
-    });
-    if (!banc.brancher()) return false;
-    npfBancCarteLeaflet = banc;
-    map.on('move', () => { npfBancCarteLeafletDernierMouvement = performance.now(); });
-    brancherNpfBancCarteLeafletFond();
-    /* Le fond est recréé à chaque changement de carte (src/100) : la nouvelle couche est branchée dans les 2 s. */
-    setInterval(brancherNpfBancCarteLeafletFond, 2000);
-    return true;
-}
-
-(function demarrerNpfBancCarteLeaflet() {
-    let essais = 0;
-    const essayer = () => {
-        essais += 1;
-        let ok = false;
-        try { ok = installNpfBancCarteLeaflet(); } catch (_) { ok = false; }
-        if (!ok && essais < 240) setTimeout(essayer, 1000);
-    };
-    setTimeout(essayer, 1000);
-})();
-
-/* Section du DIAG exporté (src/010 appendNpfDiagDetailExportSections). */
-function appendNpfBancCarteGpuSection(lines) {
-    if (!npfBancCarteLeaflet) {
-        lines.push('');
-        lines.push('################ BANC CARTE GPU (v18.04) ################');
-        lines.push('Moteur : Leaflet (carte NPF-Q400 actuelle) | mesure pas encore branchée (carte non prête)');
-        return;
-    }
-    npfBancCarteLeaflet.lignes().forEach(line => lines.push(line));
-}
-
-/*
- * v18.03 — bouton « Prototype carte GPU » du DIAG : ouvre la page à part prototype-carte.html dans la même fenêtre
- * (l'app installée sur l'écran d'accueil garde ses propres bases ; une autre fenêtre ne les verrait pas). Le centre,
- * le zoom de la carte et le trajet de la simulation lui sont passés dans l'adresse ; rien n'est modifié ici.
- */
-function openNpfPrototypeCarteGpu() {
-    const p = new URLSearchParams();
-    p.set('appv', String(window.APP_VERSION || ''));
-    p.set('sia', String(window.NPF_SIA_DATA_REVISION || ''));      // v18.32 : le prototype n'affiche pas les zones d'une autre révision
-    try {
-        const c = map.getCenter();
-        p.set('lat', c.lat.toFixed(5));
-        p.set('lon', c.lng.toFixed(5));
-        p.set('z', String(map.getZoom()));
-    } catch (_) {}
-    try {
-        if (isSimulationMode && Number.isFinite(Number(simulationMotionLatitude)) && Number.isFinite(Number(simulationMotionLongitude))) {
-            p.set('alat', Number(simulationMotionLatitude).toFixed(5));
-            p.set('alon', Number(simulationMotionLongitude).toFixed(5));
-        }
-    } catch (_) {}
-    try {
-        p.set('kt', String(Number(simulationSpeedKt) || 0));
-        p.set('route', String(Math.round(getSimulationTrueRouteDeg())));
-    } catch (_) {}
-    try { npfDiagPersist(); } catch (_) {}
-    window.location.href = 'prototype-carte.html?' + p.toString();
-}
-window.openNpfPrototypeCarteGpu = openNpfPrototypeCarteGpu;
+/* ==== BANC CARTE NG — FIN DU CODE COMMUN ==== */
 
 /*
  * v18.04 — TRAJET SIMULÉ du banc, lancé seulement par les boutons du DIAG (« Trajet 30 min », « Trajet 60 min »).
@@ -717,7 +535,7 @@ function arreterNpfBancTrajet(raison = 'arrêté') {
 }
 
 function demarrerNpfBancTrajet(minutes) {
-    if (!map || !npfBancCarteLeaflet) return false;
+    if (!map || !npfCarteGpu.banc) return false;
     const T = NPF_BANC_TRAJET_COMMUN;
     const depart = npfBancDepartTrajet();
     if (!depart) { try { alert('Trajet impossible : terrain ' + T.oaci + ' absent des données de l\'app.'); } catch (_) {} return false; }
@@ -738,12 +556,10 @@ function demarrerNpfBancTrajet(minutes) {
     try { refreshSimulationMotionButtonState(); } catch (_) {}
     if (!centerGpsFollowActive) enableCenterGpsFollow();
     const debut = new Date();
-    /* v18.24 — mesuré sur la carte affichée : carte GPU (src/450) si elle est active, sinon carte actuelle. */
-    const surGpu = npfCarteGpuActive && !!npfCarteGpu.banc;
-    const banc = surGpu ? npfCarteGpu.banc : npfBancCarteLeaflet;
+    const banc = npfCarteGpu.banc;
     const t = { banc, minutes: duree, volS: 0, prochaineNote: 600, lat: depart.lat, lon: depart.lon, depart, avant, gpsAvant, minuterie: null };
     npfBancTrajetEnCours = t;
-    banc.trajetDebut(npfBancTexteDepart(duree, depart, debut, surGpu ? 'carte GPU (MapLibre)' : 'carte actuelle (Leaflet)'));
+    banc.trajetDebut(npfBancTexteDepart(duree, depart, debut, NPF_CARTE_NOM));
     banc.trajetNote('départ : ' + npfBancTextePosition(0, depart.lat, depart.lon, depart, Number(getNpfMagneticDeclination())));
     t.minuterie = setInterval(() => {
         if (npfBancTrajetEnCours !== t) return;

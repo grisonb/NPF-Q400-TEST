@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
-Mise à jour : 01/01/2027
-Version de travail actuelle : TEST v18.33
+Mise à jour : 02/01/2027
+Version de travail actuelle : TEST v18.34
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -689,7 +689,10 @@ NON IMPLÉMENTÉ / OUVERT :
   380 avions SafeSky) : défaut ancien, corrigé en v18.33.
 - v18.33 : carte actuelle : image de chaque avion SafeSky limitée à son vecteur (1 984 Mo -> 75 Mo pour 400 avions) ; SafeSky éteint reste éteint ;
   plus de rendu du trafic à chaque commune ; mode allégé après une ouverture ratée et trace de chaque ouverture (src/025) ; données SIA de la carte
-  GPU jamais fabriquées pendant l'ouverture. COMMIT LOCAL, NON POUSSÉE ; À MESURER sur iPad.
+  GPU jamais fabriquées pendant l'ouverture. POUSSÉE le 01/01/2027 (42d5881) ; VALIDÉE sur iPad le 02/01/2027 (DIAG 09:30).
+- v18.34 : ÉTAPE 8, « Carte NPF-Q400 NG v1 » seule carte de l'app, Leaflet retiré ; échelle NM dans la poignée du bas, toucher de la poignée = boutons
+  masqués ; bandeau BINGO entier sur PC ; contours des communes détaillés (IGN ADMIN EXPRESS, src/252), un seul nom par commune. COMMIT LOCAL,
+  NON POUSSÉE ; À MESURER sur iPad. Fichier des communes : PRÊT, NON INSTALLÉ sur le VPS.
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2591,6 +2594,71 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+
+VERSION TEST v18.34 — ÉTAPE 8 : « CARTE NPF-Q400 NG v1 » SEULE CARTE ; ÉCHELLE DANS LA POIGNÉE ; CONTOURS DES COMMUNES DÉTAILLÉS ; ESSAIS EN UNE COMMANDE
+Date : 02/01/2027
+Base fonctionnelle : v18.33 (commit 42d5881, poussée le 01/01/2027). Seule la TEST change. sia.js, formules et calculs : INCHANGÉS. Lecture des
+cartes hors ligne (src/100) : gardée, l'affichage Leaflet des dalles est retiré.
+Fichiers : noyau-carte.js et src/252 (NOUVEAUX), carte-gpu-routes.js (ex prototype-carte-routes.js), carte-gpu.js, index.html, style.css, sw.js, manifest.json,
+la plupart des src/*.js (retraits). Service worker : sw-v18-34_carte-ng-v1.
+
+0. CONTEXTE (notes reportées depuis ~/vps-a-copier/NOTE-journal-prochaine-version.txt)
+- v18.33 poussée le 01/01/2027 (42d5881) ; GitHub Pages vérifié (11 fichiers identiques au dépôt). VALIDÉE sur iPad le 02/01/2027 (DIAG 09:30) : environ
+  480 avions SafeSky sans plantage, mémoire autour de 90 Mo, zones SIA fabriquées en 694 ms puis gardées, AIRAC 13/26 identique sur les deux cartes.
+- Décision de l'utilisateur : la carte GPU devient la seule carte, sans vols préalables.
+- Pérenne v2026.69, mêmes défauts SafeSky : réglés par la future v2027.1. Plafond d'avions (150) : À DÉCIDER. Trois VRP de Valence (LU-NW, LU-SE, LU-E) et
+  fréquences CTR : À REVOIR avec un eAIP.
+
+1. UNE SEULE CARTE
+- La NG v1 s'ouvre directement. Plus de réglage « Carte GPU (essai) », plus de bouton « Carte actuelle », plus de retour vers Leaflet. Nom affiché dans « Cartes
+  Offline » et le DIAG. L'app n'a pas de fenêtre « À propos » : rien à y changer.
+- RETIRÉ : leaflet.min.js (147 552 octets), leaflet.css (14 145), prototype-carte.html / .css / .js (120 256), prototype-carte-donnees.json (401 903),
+  -points.geojson (718 427), -zones.geojson (3 490 454) ; environ 414 Ko de code dans script.js (4 177 221 -> 3 763 529 octets) : affichage Leaflet des dalles, calques
+  cachés, mesures DIAG de Leaflet. AJOUTÉ : noyau-carte.js (60 223). Gain net : 5,2 Mo environ.
+- noyau-carte.js : petit remplaçant écrit pour l'app (fenêtres, repères, positions, zones de toucher). Il garde le nom « L » et les classes « leaflet-... » que
+  le reste du code utilise ; la bibliothèque Leaflet, elle, n'est plus là.
+- DONNÉES SUPPRIMÉES dans la TEST : réglages npfCarteGpuEssaiV1 et npfCarteGpuLancementV1 ; cache npf-q400-test-prototype-carte-*. Cartes téléchargées, autres
+  réglages et caches de la pérenne : JAMAIS touchés (vérifié).
+- PROTECTION : contexte graphique perdu = la carte revient seule ; sinon elle se recharge elle-même, 3 fois au plus en 2 min, puis « CARTE NON AFFICHÉE » avec
+  « Réessayer ». Jamais de rechargement de l'app, donc pas de boucle. Mode allégé gardé (SafeSky limité aux suivis, puis HT et Routes différées).
+- DÉFAUT TROUVÉ PAR LES ESSAIS ET CORRIGÉ avant livraison : le retrait avait supprimé la création du groupe des zones de toucher SIA ; les appuis sur les points
+  SIA et D-OTHER n'ouvraient plus rien. Le groupe est créé au premier appui.
+
+2. ÉCRAN
+- Échelle NM dans la poignée du bas : trait fixe de 110 points, la valeur change (NM entiers à partir de 2, une décimale en dessous). Ancien cadre retiré.
+  Jamais couverte par « Survolée », même avec un nom long : poignée décalée à gauche en paysage, remontée en portrait.
+- Poignée : glisser vers le haut = profil (inchangé) ; toucher = boutons masqués, sauf BINGO, destination, poignée et « Survolée » ; second toucher = retour. Jamais
+  gardé au lancement suivant.
+- PC : le haut du bandeau BINGO était couvert par une bande de 32 points réservée à la barre de l'iPad, app installée. Bande retirée sur PC seulement.
+
+3. COMMUNES
+- Avant : communes-500m.geojson (contours simplifiés à 500 m) sur iPad. Il reste pour « Survolée » et les noms de feux, et comme secours.
+- Nouveau : ADMIN EXPRESS de l'IGN, édition du 15/12/2026, 17 293 tuiles en 18 morceaux (32,6 Mo), un détail par zoom ; seules les tuiles à l'écran sont lues.
+  Téléchargement dans « Cartes Offline », avec reprise et mise à jour des seuls morceaux changés. Sans le fichier : contours actuels, ligne DIAG claire.
+- Un seul nom : carte V11 : sa couche de noms est masquée quand les communes sont affichées et l'app écrit toutes les communes ; OACI : noms de l'app ; V10, IGN,
+  OSM : noms déjà dans l'image, l'app n'ajoute rien. Conséquence sur la V11, communes affichées : villages non communes et noms étrangers masqués.
+- VPS : fichiers et installateur avec sauvegarde et retour arrière PRÊTS, hors dépôt. RIEN D'INSTALLÉ : attente de « OK installe ».
+
+ESSAIS (PC, aucun appel aux vrais services ; données inventées)
+- UNE COMMANDE, bloquante, environ 8 min : outils_tests_NPF-Q400-TEST/v134/essais-rapides.sh (Chrome et WebKit, paysage et portrait, tableau OK / KO).
+  Résultat : 183 contrôles sur 183, 22 parties sur 22.
+- Dont : 400 faux avions, Moyens Nationaux, équipe, mon avion au-dessus ; appuis terrains, points SIA, D-OTHER, eau, feux, WP ; règle, GAAR, adresse ; météo,
+  vent, RTBA ; communes ; HT ; poignée ; FdS / GAAR et code Moyens Nationaux sur NAS simulé ; contexte graphique perdu, pannes répétées, mode allégé ;
+  vrai service worker v18.33 -> v18.34 puis ouverture hors ligne avec les cartes déjà installées (12/12).
+- Critère « terrains, zoom 11 » CORRIGÉ : chaque point est jugé sur sa nature (son nom ou sa fenêtre), les points recouverts sont écartés et comptés.
+- ESSAI LONG (vol simulé de 2 h 10, WebKit) : essai-long.sh PRÊT ; démarrage vérifié sur 4 minutes (10/10), vrai essai NON FAIT, à lancer avant v2027.1.
+
+LIMITES
+- Rien n'est mesuré sur iPad. L'essai long n'a PAS été fait dans cette version (décision de l'utilisateur) : fuites et plantages après plusieurs heures NON PROUVÉS.
+- L'appui court exactement sur le feu n'ouvre pas sa fenêtre (le trait PÉLIC est au-dessus) : déjà le cas en v18.33, non modifié.
+
+À FAIRE POUR LA PÉRENNE v2027.1 : NON IMPLÉMENTÉ
+- Essai long puis vol sans enjeu avant la décision. Porter la NG v1 avec les noms de caches de la pérenne ; supprimer Leaflet et ses données au premier lancement ;
+  ne jamais toucher aux cartes installées. La NG v1 LIT LES CARTES DÉJÀ INSTALLÉES : aucun nouveau téléchargement obligatoire. Proposer la V11 à qui a une carte
+  plus ancienne, et le fichier des communes (33 Mo).
+
+STATUT : À MESURER sur iPad. COMMIT LOCAL, NON POUSSÉE.
+
 
 VERSION TEST v18.33 — PLANTAGES EN BOUCLE AVEC BEAUCOUP D'AVIONS SAFESKY SUR LA CARTE ACTUELLE ; BOUTON SAFESKY ; MODE ALLÉGÉ ; TRACE DES OUVERTURES
 Date : 01/01/2027

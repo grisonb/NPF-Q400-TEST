@@ -260,7 +260,7 @@ function npfMeteoObstacles() {
         const c = document.getElementById(id);
         if (c) Array.from(c.children).forEach(ajouter);
     });
-    ['npf-nautical-scale-fixed', 'npf-startup-diag-button', 'yul-trace-button', 'sia-profile-swipe-handle', 'nearest-commune-display',
+    ['npf-startup-diag-button', 'yul-trace-button', 'sia-profile-swipe-handle', 'nearest-commune-display',
         'app-version-display', 'bingo-map-display', 'commune-info-display', 'traffic-status-display', 'simulation-motion-button']
         .forEach(id => ajouter(document.getElementById(id)));
     try { map.getContainer().querySelectorAll('.leaflet-control').forEach(ajouter); } catch (_) {}

@@ -99,127 +99,29 @@ function setSiaMapVrpVisible(visible) {
 
     siaMapVrpVisible = next;
     updateQuickSiaVrpToggleButton();
-    scheduleSiaLayerRefresh(
-        next ? 'quick-vrp-show' : 'quick-vrp-hide'
-    );
 }
 
-// v15.75 — tampon de rendu et cache de géométries pour limiter les reconstructions iPad.
-const SIA_RENDER_BOUNDS_PAD_RATIO = 0.25;
-const SIA_COMBINED_HEAVY_RENDER_PAD_RATIO = 0.04;
-const SIA_POINT_ONLY_RENDER_BOUNDS_PAD_RATIO = 0.80;
-/* v17.99 — points VFR (et terrains SIA) dessinés plus loin que l'écran, de cette fraction de l'écran au-delà de chaque
- * bord, même quand les zones n'ont qu'une petite marge (HT + Routes + zones : 0,04) : la partie qui entre en
- * glissant a déjà ses points. Choisie par mesure (CPU x6, Arles-Nîmes-Avignon-Istres, 5 NM, 3 passages contre la
- * v17.98) : 25 % = seule marge sans images lentes de plus pendant le glisser (35 % et 50 % : environ un tiers de plus) ;
- * les images des autres points et des zones de toucher dépassent l'écran de 35 % (renderers, padding 0.35). */
-const SIA_POINT_MARGIN_RATIO = 0.25;
 let siaRenderedCoverageBounds = null;
 let siaRenderedZoom = null;
 let siaRenderedSignature = '';
 let siaRenderedAirspaceFeatures = [];
 let siaZoomDependentLayers = [];
-let siaRenderedShowDesignatedPoints = null;
-let siaRenderedPointLabelsEnabled = null;
 
-/*
- * v16.87 — détail réel du contenu SIA visible.
- * Le simple compteur `siaLayers` ne permettait pas de savoir si la charge
- * provenait des zones, terrains, VRP, autres points ou décorations.
- */
-let siaRenderedDiagnosticCounts = {
-    zones: 0,
-    terrains: 0,
-    vrp: 0,
-    otherPoints: 0,
-    decorations: 0,
-    touchEntries: 0
-};
 
 let siaRefreshInProgress = false;
 let siaRefreshPendingReason = null;
-let siaRefreshCurrentReason = null;
-let siaRefreshScheduledReason = null;
 /*
  * Fluidité iPad : pendant un pan, Leaflet déplace le rendu existant sans
  * reconstruire le SIA. Les décorations dépendantes de l'écran sont recalculées
  * seulement après la fin du geste et après une courte période d'inactivité.
  */
 let siaMoveDecorationRefreshTimer = null;
-/*
- * v16.87 — 560 ms était trop court sur iPad : lors de petits déplacements
- * successifs, les bandes/libellés pouvaient être reconstruits entre deux gestes.
- * On exige désormais une vraie période de stabilité, puis on vérifie à nouveau
- * juste avant de commencer le travail.
- */
-const SIA_MOVE_DECORATION_IDLE_MS = 950;
-const SIA_DECORATION_STABLE_RECHECK_MS = 180;
-let siaLastMapMotionAt = 0;
-let siaLastDecorationViewKey = '';
 
-function markSiaDecorationMapMotion() {
-    siaLastMapMotionAt = NPF_STARTUP_DIAGNOSTIC.now();
-}
-
-function getSiaDecorationViewKey() {
-    if (!map) return '';
-    try {
-        const bounds = map.getBounds();
-        const round = value => Number(value).toFixed(4);
-        return [
-            map.getZoom(),
-            round(bounds.getSouth()),
-            round(bounds.getWest()),
-            round(bounds.getNorth()),
-            round(bounds.getEast()),
-            String(siaRenderedSignature || ''),
-            Number(siaRenderedAirspaceFeatures?.length || 0)
-        ].join('|');
-    } catch (_) {
-        return '';
-    }
-}
-
-/* v16.32 — décorations SIA construites par petits lots pour ne plus figer WebKit. */
-/* v16.70 — budget temporel plutôt qu'un nombre fixe de zones : une géométrie
- * complexe peut coûter beaucoup plus cher que deux géométries simples. */
-const SIA_DECORATION_TIME_BUDGET_MS = 9;
 const SIA_DECORATION_VIEW_PAD_RATIO = 0.015;
 const SIA_DECORATION_LIGHTWEIGHT_SCALE_NM = 10;
 const SIA_TOUCH_SURFACE_BATCH_SIZE = 24;
 const SIA_TOUCH_SURFACE_LIGHTWEIGHT_BATCH_SIZE = 512;
 let siaDecorationProgressiveRun = 0;
-/*
- * v16.34 — garde one-shot : certains ajustements Leaflet de fin de démarrage
- * émettent un moveend sans movestart utilisateur juste après startup-prefs.
- * Ne pas relancer une deuxième fois les mêmes décorations dans ce cas.
- */
-let siaStartupPassiveMoveendGuardUntil = 0;
-const SIA_STARTUP_PASSIVE_MOVEEND_GUARD_MS = 2500;
-/* v16.57 — tant que startup-prefs est programmé, un moveend passif de démarrage
- * ne doit pas lancer une seconde reconstruction SIA sur la même vue. */
-let siaStartupInitialRefreshPending = false;
-/* v16.58 — empêche moveend de lancer un rendu intermédiaire pendant un zoom. */
-let siaZoomGestureActive = false;
-/* v17.99 (2e commit, choix de Bastien du 17/11) — points VFR masqués SEULEMENT pendant un zoom (pincement, boutons, double
- * toucher), comme en v17.98 : panes en display:none (aucun dessin pendant le zoom) ; les calques restent en mémoire, à
- * leurs coordonnées, et réapparaissent dès la fin du zoom (zoomend), jusqu'au remplacement d'un seul coup (src/350). */
-let siaPointPanesHiddenForZoom = false;
-function setSiaPointPanesHiddenForZoom(hidden) {
-    siaPointPanesHiddenForZoom = !!hidden;
-    ['siaPointPane', 'siaPointTouchPane'].forEach(name => {
-        try {
-            const pane = map && map.getPane ? map.getPane(name) : null;
-            if (!pane) return;
-            pane.style.display = hidden ? 'none' : '';
-            pane.style.visibility = hidden ? 'hidden' : 'visible';
-        } catch (_) {}
-    });
-}
-/* v16.62 — lorsqu'un zoom out HT+Routes est en cours, le moveend associé ne
- * doit pas déclencher un rendu SIA avant la vue finale stabilisée. */
-let siaHeavyZoomFinalRefreshPending = false;
-let siaHeavyZoomObservedPromise = null;
 /* Ancien préchargement conservé pour compatibilité mais non déclenché pendant le pan. */
 let siaMovePreloadLastTriggerAt = 0;
 const SIA_MOVE_PRELOAD_MIN_INTERVAL_MS = 400;
@@ -585,97 +487,6 @@ function siaBoundsFullyContains(outer, inner) {
     }
 }
 
-function armSiaStartupPassiveMoveendGuard() {
-    siaStartupPassiveMoveendGuardUntil = NPF_STARTUP_DIAGNOSTIC.now()
-        + SIA_STARTUP_PASSIVE_MOVEEND_GUARD_MS;
-}
-
-function consumeSiaStartupPassiveMoveendGuard() {
-    if (!siaStartupPassiveMoveendGuardUntil) return false;
-    const now = NPF_STARTUP_DIAGNOSTIC.now();
-    const active = now <= siaStartupPassiveMoveendGuardUntil;
-    siaStartupPassiveMoveendGuardUntil = 0;
-    return active;
-}
-
-function cancelObsoleteSiaMapMotionWork(reason = 'gps-contained') {
-    const mapMotionReasons = new Set([
-        'gps-follow',
-        'moveend',
-        'move-preload',
-        'moveend-refresh-contained',
-        'moveend-contained'
-    ]);
-
-    clearTimeout(siaMoveDecorationRefreshTimer);
-    siaMoveDecorationRefreshTimer = null;
-    siaDecorationProgressiveRun += 1;
-
-    if (mapMotionReasons.has(String(siaRefreshScheduledReason || '')) && siaRefreshTimer) {
-        clearTimeout(siaRefreshTimer);
-        siaRefreshTimer = null;
-        siaRefreshScheduledReason = null;
-    }
-    if (mapMotionReasons.has(String(siaRefreshPendingReason || ''))) {
-        siaRefreshPendingReason = null;
-    }
-    if (mapMotionReasons.has(String(siaRefreshCurrentReason || ''))) {
-        window.__npfSiaRefreshGeneration = (Number(window.__npfSiaRefreshGeneration) || 0) + 1;
-    }
-
-    npfDiagSiaInteraction(
-        'SIA GPS',
-        `raison=${reason} · aucun traitement SIA`,
-        { totalMs: 0 }
-    );
-}
-
-/* v16.57 — un changement de zoom rend obsolète TOUT travail SIA calculé
- * pour l'ancienne projection, quel qu'en soit le motif d'origine. */
-function cancelAllSiaWorkForZoomStart() {
-    clearTimeout(siaRefreshTimer);
-    siaRefreshTimer = null;
-    siaRefreshScheduledReason = null;
-    siaRefreshPendingReason = null;
-    clearTimeout(siaMoveDecorationRefreshTimer);
-    siaMoveDecorationRefreshTimer = null;
-    siaDecorationProgressiveRun += 1;
-    window.__npfSiaRefreshGeneration = (Number(window.__npfSiaRefreshGeneration) || 0) + 1;
-
-    /*
-     * v16.70 — bandes intérieures et libellés dépendent directement de la
-     * projection écran. Ils ne doivent jamais survivre au début d'un zoom :
-     * lors d'un zoom-out ils se tassent sinon au centre avant la reconstruction
-     * finale. Les contours principaux peuvent, eux, rester en double-buffer.
-     */
-    clearSiaZoomDependentLayers();
-    /* v17.52 — les bordures dépendent aussi de la projection : retirées au début du zoom. */
-    try { clearSiaInnerBands(); } catch (_) {}
-
-    /* v16.58 — ne plus transporter un ancien jeu de centaines de calques SIA
-     * pendant un zoom out. Sous charge combinée, ou dès que le rendu SIA est
-     * déjà volumineux, on libère l'ancien groupe au début du geste. Le rendu
-     * final sera reconstruit une seule fois au zoomend. */
-    const renderedZoneCount = Array.isArray(siaRenderedAirspaceFeatures)
-        ? siaRenderedAirspaceFeatures.length
-        : 0;
-    const releaseOldSiaNow = !!(
-        siaMapAirspacesVisible
-        && renderedZoneCount > 0
-        && (showRoadOverlayLayer || showHighVoltageLinesLayer || renderedZoneCount >= 120)
-    );
-    if (releaseOldSiaNow) {
-        /* v17.99 — zones et libellés libérés comme avant ; les points VFR restent affichés pendant le pincement. */
-        clearSiaRenderedLayers({ keepPoints: true });
-    }
-
-    npfDiagSiaInteraction(
-        'SIA ZOOM',
-        `raison=zoomstart · génération précédente invalidée · ancien-rendu=${releaseOldSiaNow ? 'libéré' : 'conservé'} · courant=${String(siaRefreshCurrentReason || 'aucun')}`,
-        { totalMs: 0, zonesAvant: renderedZoneCount }
-    );
-}
-
 function scheduleSiaMovePreloadRefresh() {
     if (!map || !hasAnyEnabledSiaFilter() || !siaRenderedCoverageBounds) return;
 
@@ -707,48 +518,8 @@ function scheduleSiaMovePreloadRefresh() {
     const now = Date.now();
     if ((now - siaMovePreloadLastTriggerAt) < SIA_MOVE_PRELOAD_MIN_INTERVAL_MS) return;
     siaMovePreloadLastTriggerAt = now;
-    scheduleSiaLayerRefresh('move-preload');
 }
 
-function scheduleSiaCoverageRefresh(reason = 'moveend') {
-    if (!map || !hasAnyEnabledSiaFilter()) return;
-    const currentBounds = map.getBounds();
-    const currentZoom = map.getZoom();
-    const signature = getSiaRenderSignature();
-    const contained = !!(
-        siaRenderedCoverageBounds
-        && siaRenderedZoom === currentZoom
-        && siaRenderedSignature === signature
-        && siaBoundsFullyContains(siaRenderedCoverageBounds, currentBounds)
-    );
-
-    /*
-     * v16.55 — suivi GPS dans une couverture déjà valide = ZÉRO travail SIA.
-     * Pas de profil, pas de décorations, pas de scan points/zones. Les calques
-     * existants suivent nativement le déplacement Leaflet.
-     */
-    if (reason === 'gps-follow' && contained) {
-        cancelObsoleteSiaMapMotionWork('gps-follow-contained');
-        return;
-    }
-
-    if (contained) {
-        /*
-         * v16.70 — couverture, zoom et filtres inchangés : ZÉRO recalcul.
-         * Les contours, bandes et libellés sont déjà des calques Leaflet et
-         * suivent nativement le pan. Ne plus lancer la redécoration différée
-         * qui pouvait reprendre 0,5–1,3 s après chaque déplacement contenu.
-         */
-        cancelObsoleteSiaMapMotionWork('moveend-contained-v16.70-zero-work');
-        return;
-    }
-
-    /*
-     * GPS hors couverture : recalcul uniquement parce que la couverture est
-     * réellement devenue insuffisante. Aucun throttle artificiel de 12 s.
-     */
-    scheduleSiaLayerRefresh(reason);
-}
 
 function updateSiaProfileMapZonesToggleButton() {
     const hidden = !siaMapAirspacesVisible;
@@ -805,7 +576,6 @@ function setSiaMapAirspacesVisible(visible) {
             siaRefreshPendingReason = null;
         }
     }
-    scheduleSiaLayerRefresh(next ? 'profile-show-map-zones' : 'profile-hide-map-zones');
 }
 
 /*
@@ -1126,61 +896,6 @@ function ensureSiaMapPanes() {
     }
 }
 
-/*
- * v17.70 — la zone sélectionnée (coloration + fenêtre) n'est plus oubliée quand les couches SIA sont
- * libérées ou redessinées (zoom, seuils, suivi) : sa coloration est dans une couche à part et ne
- * disparaît qu'à la fermeture de sa fenêtre. Seule la suppression des données efface la sélection.
- */
-/* v17.99 — ne garder dans un groupe SIA que les points VFR / terrains (siaPointPane) et leurs zones de toucher
- * (siaPointTouchPane) ; zones, surfaces tactiles des zones et libellés sont retirés. Les points gardés restent à
- * leur position géographique jusqu'au remplacement d'un seul coup par le nouveau dessin (src/350). */
-function keepOnlySiaPointLayers(group) {
-    if (!group) return;
-    const toRemove = [];
-    group.eachLayer(layer => {
-        const pane = layer?.options?.pane;
-        if (pane !== 'siaPointPane' && pane !== 'siaPointTouchPane') toRemove.push(layer);
-    });
-    toRemove.forEach(layer => { try { group.removeLayer(layer); } catch (_) {} });
-}
-
-function clearSiaRenderedLayers(options = {}) {
-    siaRenderedCoverageBounds = null;
-    siaRenderedZoom = null;
-    siaRenderedSignature = '';
-    siaRenderedAirspaceFeatures = [];
-    siaZoomDependentLayers = [];
-    siaRenderedShowDesignatedPoints = null;
-    siaRenderedPointLabelsEnabled = null;
-    siaRenderedDiagnosticCounts = {
-        zones: 0,
-        terrains: 0,
-        vrp: 0,
-        otherPoints: 0,
-        decorations: 0,
-        touchEntries: 0
-    };
-    siaLastDecorationViewKey = '';
-    siaSelectedCtrTouchLayer = null;
-    if (options.clearSelection === true) {
-        clearSiaSelectionHighlight();
-        siaSelectedCtrKey = null;
-        siaSelectedAirspaceItem = null;
-        siaSelectedAirspaceGeometry = null;
-    }
-    siaAirspaceTouchEntries = [];
-    if (siaLayerGroup) {
-        /* v17.99 — keepPoints : début de zoom sous charge, les points VFR restent affichés. */
-        if (options.keepPoints === true) {
-            try { keepOnlySiaPointLayers(siaLayerGroup); } catch (_) {}
-        } else {
-            try { siaLayerGroup.clearLayers(); } catch (_) {}
-        }
-    }
-    /* v17.52 — bordures dans leur calque à part. */
-    try { clearSiaInnerBands(); } catch (_) {}
-}
-
 function normalizeSiaFilterCounts(dataset) {
     const counts = new Map();
     const add = (key) => counts.set(key, (counts.get(key) || 0) + 1);
@@ -1386,7 +1101,6 @@ function ensureSiaFilterModal() {
             input.checked = true;
             setSiaFilterEnabled(input.dataset.siaFilterKey, true);
         });
-        scheduleSiaLayerRefresh('filters-all');
     });
 
     modal.querySelector('#sia-filter-hide-all')?.addEventListener('click', () => {
@@ -1394,7 +1108,6 @@ function ensureSiaFilterModal() {
             input.checked = false;
             setSiaFilterEnabled(input.dataset.siaFilterKey, false);
         });
-        scheduleSiaLayerRefresh('filters-none');
     });
 
     const altitudeFilterInput = modal.querySelector('#sia-filter-hide-above-fl115');
@@ -1402,7 +1115,6 @@ function ensureSiaFilterModal() {
         altitudeFilterInput.checked = isSiaHideAboveFl115Enabled();
         altitudeFilterInput.addEventListener('change', () => {
             setSiaHideAboveFl115Enabled(altitudeFilterInput.checked);
-            scheduleSiaLayerRefresh('altitude-filter-change');
             scheduleSiaProfileRefresh('altitude-filter-change');
         });
     }
@@ -1411,7 +1123,6 @@ function ensureSiaFilterModal() {
         const input = event.target?.closest?.('input[data-sia-filter-key]');
         if (!input) return;
         setSiaFilterEnabled(input.dataset.siaFilterKey, input.checked);
-        scheduleSiaLayerRefresh('filter-change');
     });
 
     return modal;
@@ -1462,7 +1173,6 @@ async function openSiaFilterDialog() {
         });
         renderSiaFilterModal(dataset);
         await refreshSiaManagementStatus();
-        scheduleSiaLayerRefresh('filter-open');
     } catch (error) {
         console.error('[SIA] Ouverture filtres impossible:', error);
         if (container) {
@@ -2014,328 +1724,6 @@ function buildSiaPointPopup(item) {
     `;
 }
 
-function getVisibleBaseTileLoadStateForSia() {
-    if (!map || !baseTileLayer) return { total: 0, loaded: 0, tileZoomReady: true };
-
-    try {
-        const layerContainer = baseTileLayer.getContainer?.();
-        const mapContainer = map.getContainer?.();
-        if (!layerContainer || !mapContainer) {
-            return { total: 0, loaded: countVisibleLoadedBaseTiles(), tileZoomReady: true };
-        }
-
-        const mapRect = mapContainer.getBoundingClientRect();
-        const tiles = layerContainer.querySelectorAll('img.leaflet-tile');
-        let total = 0;
-        let loaded = 0;
-
-        tiles.forEach(tile => {
-            if (!tile || tile.style.display === 'none') return;
-            const rect = tile.getBoundingClientRect();
-            if (
-                rect.width <= 1
-                || rect.height <= 1
-                || rect.right <= mapRect.left
-                || rect.left >= mapRect.right
-                || rect.bottom <= mapRect.top
-                || rect.top >= mapRect.bottom
-            ) {
-                return;
-            }
-
-            total += 1;
-            if (
-                tile.classList.contains('leaflet-tile-loaded')
-                || (tile.complete && Number(tile.naturalWidth) > 0)
-            ) {
-                loaded += 1;
-            }
-        });
-
-        const layerZoom = Number(baseTileLayer._tileZoom);
-        const mapZoom = Number(map.getZoom?.());
-        /*
-         * v17.41 — le zoom des tuiles est comparé au zoom que le fond peut
-         * réellement fournir : zoom de la carte plafonné au zoom natif du fond.
-         * Un fond qui agrandit ses tuiles (OACI 1/500 000 : tuiles jusqu'au
-         * zoom 10, affichage jusqu'au 11) garde ses tuiles au zoom 10 ; la
-         * comparaison au zoom de la carte ne devenait alors jamais vraie.
-         * Sans agrandissement (NPF-Q400 et autres fonds), rien ne change.
-         */
-        const nativeMaxZoom = Number(baseTileLayer.options?.maxNativeZoom);
-        const nativeMinZoom = Number(baseTileLayer.options?.minNativeZoom);
-        let expectedTileZoom = mapZoom;
-        if (Number.isFinite(nativeMaxZoom) && expectedTileZoom > nativeMaxZoom) {
-            expectedTileZoom = nativeMaxZoom;
-        }
-        if (Number.isFinite(nativeMinZoom) && expectedTileZoom < nativeMinZoom) {
-            expectedTileZoom = nativeMinZoom;
-        }
-        const tileZoomReady = !Number.isFinite(layerZoom)
-            || !Number.isFinite(mapZoom)
-            || Math.abs(layerZoom - expectedTileZoom) < 0.001;
-
-        return { total, loaded, tileZoomReady };
-    } catch (_) {
-        return { total: 0, loaded: countVisibleLoadedBaseTiles(), tileZoomReady: true };
-    }
-}
-
-function shouldSiaWaitForBaseMap(reason) {
-    return reason === 'moveend'
-        || reason === 'zoomend'
-        || reason === 'startup-prefs'
-        || reason === 'profile-show-map-zones'
-        || reason === 'filters-all'
-        || reason === 'filter-change'
-        || reason === 'altitude-filter-change'
-        || reason === 'filter-open'
-        || reason === 'management-check';
-}
-
-async function waitForBaseMapBeforeSiaRefresh(reason, refreshGeneration) {
-    if (!shouldSiaWaitForBaseMap(reason) || !map || !baseTileLayer) return;
-
-    const isFilterActivation = reason === 'profile-show-map-zones'
-        || reason === 'filters-all'
-        || reason === 'filter-change'
-        || reason === 'altitude-filter-change'
-        || reason === 'filter-open'
-        || reason === 'management-check';
-
-    if (isFilterActivation) {
-        const ready = await waitForNpfLayerActivationTileWindow(`SIA:${reason}`, {
-            maxWaitMs: 12000,
-            isCancelled: () => {
-                try {
-                    throwIfSiaRefreshObsolete(refreshGeneration);
-                    return false;
-                } catch (_) {
-                    return true;
-                }
-            }
-        });
-        throwIfSiaRefreshObsolete(refreshGeneration);
-        if (!ready) {
-            const error = new Error('Priorité tuiles SIA');
-            error.name = SIA_REFRESH_ABORT_ERROR_NAME;
-            throw error;
-        }
-        return;
-    }
-
-    const directNpfOffline = !!(
-        offlineTilesMode
-        && typeof isNpfOfflinePackSelection === 'function'
-        && isNpfOfflinePackSelection()
-    );
-    const maxWaitMs = directNpfOffline ? 6500 : 1000;
-    const pollMs = directNpfOffline ? 90 : 70;
-    const startedAt = NPF_STARTUP_DIAGNOSTIC.now();
-    let stablePasses = 0;
-
-    while (true) {
-        throwIfSiaRefreshObsolete(refreshGeneration);
-
-        const state = getVisibleBaseTileLoadStateForSia();
-        const readsIdle = !directNpfOffline || (
-            Number(directOfflineNpfActiveReads || 0) === 0
-            && Number(directOfflineNpfReadQueue?.length || 0) === 0
-        );
-        const allVisibleTilesReady = state.total > 0
-            && state.loaded >= state.total
-            && state.tileZoomReady
-            && readsIdle;
-
-        if (allVisibleTilesReady) {
-            stablePasses += 1;
-            if (stablePasses >= 2) {
-                await yieldSiaRefreshToMap(refreshGeneration);
-                return;
-            }
-        } else {
-            stablePasses = 0;
-        }
-
-        if (NPF_STARTUP_DIAGNOSTIC.now() - startedAt >= maxWaitMs) {
-            await yieldSiaRefreshToMap(refreshGeneration);
-            return;
-        }
-
-        await new Promise(resolve => setTimeout(resolve, pollMs));
-    }
-}
-
-function scheduleSiaLayerRefresh(reason = 'unspecified') {
-    /* v18.26 — carte GPU affichée : calque SIA en pause ; repris au retour (src/450). */
-    if (npfCarteGpuActive) return;
-    clearTimeout(siaRefreshTimer);
-    siaRefreshScheduledReason = String(reason || 'unspecified');
-
-    /*
-     * v15.83 — après un geste carte, le SIA ne repart plus sur un chronomètre
-     * arbitraire. Il attend l'état visuel réel des tuiles de fond.
-     */
-    const delay = shouldSiaWaitForBaseMap(reason) ? 40 : 120;
-    const scheduledGeneration = getSiaRefreshGeneration();
-
-    siaRefreshTimer = setTimeout(async () => {
-        siaRefreshTimer = null;
-        siaRefreshScheduledReason = null;
-        /* v17.49 — suivi GPS : pas de reconstruction SIA pendant un geste carte ;
-         * une seule vérification de couverture à la reprise. */
-        if (reason === 'gps-follow' && deferNpfWorkDuringMapGesture('sia', () => scheduleSiaCoverageRefresh('gps-follow'))) {
-            return;
-        }
-        try {
-            await waitForBaseMapBeforeSiaRefresh(reason, scheduledGeneration);
-            throwIfSiaRefreshObsolete(scheduledGeneration);
-            await refreshSiaLayers(reason);
-        } catch (error) {
-            if (error?.name === SIA_REFRESH_ABORT_ERROR_NAME) return;
-            console.warn('[SIA] Rafraîchissement impossible:', reason, error);
-        }
-    }, delay);
-}
-
-async function refreshSiaLayers(reason = 'manual') {
-    if (!map) return;
-    ensureSiaMapPanes();
-
-    if (!hasAnyEnabledSiaFilter()) {
-        clearSiaRenderedLayers();
-        return;
-    }
-
-    const dataset = await ensureSiaDatasetLoaded({
-        full: true,
-        reason: 'ancien-refresh-zones-sia'
-    });
-    if (!siaLayerGroup) {
-        siaLayerGroup = L.layerGroup().addTo(map);
-    }
-    siaLayerGroup.clearLayers();
-
-    const bounds = map.getBounds();
-    const zoom = map.getZoom();
-    let rendered = 0;
-
-    const visibleAirspaceFeatures = [];
-    for (const item of dataset.airspaces || []) {
-        if (!isSiaFilterEnabled(getSiaEffectiveFilterKey(item))) continue;
-        if (shouldHideSiaAirspaceAboveFl115(item)) continue;
-
-        // v15.57 — les parents techniques TMA issus d'un Adg/UNION ne sont ni
-        // dessinés ni proposés à la sélection. Les vrais secteurs restent.
-        if (isSiaTechnicalTmaUnionParent(item)) continue;
-        if (isSiaTechnicalSivParent(item, dataset)) continue;
-
-        if (!item.g) continue;
-        if (!siaBoundsIntersects(item.b, bounds)) continue;
-
-        const geometry = siaCompactGeometryToGeoJson(item.g);
-        if (!geometry) continue;
-
-        visibleAirspaceFeatures.push({
-            type: 'Feature',
-            properties: { siaItem: item },
-            geometry
-        });
-    }
-
-    if (visibleAirspaceFeatures.length) {
-        const airspaceLayer = L.geoJSON(
-            { type: 'FeatureCollection', features: visibleAirspaceFeatures },
-            {
-                pane: 'siaAirspacePane',
-                renderer: siaAirspaceRenderer,
-                style: feature => getSiaAirspaceStyle(feature.properties.siaItem),
-                pointToLayer: (feature, latlng) => {
-                    const style = getSiaAirspaceStyle(feature.properties.siaItem);
-                    return L.circleMarker(latlng, {
-                        pane: 'siaAirspacePane',
-                        renderer: siaAirspaceRenderer,
-                        radius: 5,
-                        color: style.color,
-                        weight: 2,
-                        fillColor: style.color,
-                        fillOpacity: 0.85
-                    });
-                },
-                onEachFeature: (feature, layer) => {
-                    layer.bindPopup(
-                        buildSiaAirspacePopup(feature.properties.siaItem),
-                        { maxWidth: 340 }
-                    );
-                }
-            }
-        );
-        airspaceLayer.addTo(siaLayerGroup);
-        rendered += visibleAirspaceFeatures.length;
-    }
-
-    const pointBounds = bounds.pad(0.04);
-
-    for (const item of dataset.terrain || []) {
-        if (!isSiaFilterEnabled(getSiaEffectiveFilterKey(item))) continue;
-        const latlng = L.latLng(Number(item.x), Number(item.y));
-        if (!pointBounds.contains(latlng)) continue;
-
-        const marker = L.circleMarker(latlng, {
-            ...getSiaTerrainMarkerStyle(item),
-            pane: 'siaPointPane',
-            renderer: siaPointRenderer
-        });
-        marker.bindPopup(buildSiaTerrainPopup(item), { maxWidth: 320 });
-        if (zoom >= 8 && item.c) {
-            marker.bindTooltip(escapeHtml(item.c), {
-                permanent: true,
-                direction: 'right',
-                offset: [5, 0],
-                className: 'sia-point-label sia-terrain-label'
-            });
-        }
-        marker.addTo(siaLayerGroup);
-        rendered += 1;
-    }
-
-    for (const item of dataset.points || []) {
-        if (!isSiaFilterEnabled(getSiaEffectiveFilterKey(item))) continue;
-        if (item.k === 'dpn:VRP' && !siaMapVrpVisible) continue;
-        const latlng = L.latLng(Number(item.x), Number(item.y));
-        if (!pointBounds.contains(latlng)) continue;
-
-        const marker = L.circleMarker(latlng, {
-            ...getSiaPointMarkerStyle(item),
-            pane: 'siaPointPane',
-            renderer: siaPointRenderer
-        });
-        marker.bindPopup(buildSiaPointPopup(item), { maxWidth: 320 });
-        if (item.k === 'dpn:VRP') {
-            marker.on('popupopen', () => marker.setPopupContent(buildSiaPointPopup(item)));
-        }
-
-        const label = item.k === 'dpn:VRP'
-            ? String(item.d || '').trim()
-            : String(item.d || item.c || '').trim();
-        if (zoom >= 8 && label && item.k !== 'dpn:ADHP') {
-            marker.bindTooltip(escapeHtml(label), {
-                permanent: true,
-                direction: 'right',
-                offset: [5, 0],
-                className: `sia-point-label ${item.k === 'dpn:VRP' ? 'sia-vrp-label' : ''}`
-            });
-        }
-        marker.addTo(siaLayerGroup);
-        rendered += 1;
-    }
-
-    const footer = document.getElementById('sia-filter-footer-status');
-    if (footer) {
-        footer.textContent = `${rendered} objet${rendered > 1 ? 's' : ''} SIA affiché${rendered > 1 ? 's' : ''} dans la zone visible.`;
-    }
-}
-
 /* v17.69 — cycle AIRAC des données SIA avec sa date d'effet (ex. « 10/26 du 01/10/2026 »). */
 function formatSiaAiracWithDate(meta) {
     const airac = String(meta?.airac || '').trim();
@@ -2400,7 +1788,6 @@ function bindSiaManagementButtons() {
                     });
                     alert(`Données SIA initialisées : AIRAC ${formatSiaAiracWithDate(SIA_EMBEDDED_META)} v${SIA_EMBEDDED_META.datasetVersion}.`);
                 }
-                scheduleSiaLayerRefresh('management-check');
             } catch (error) {
                 console.error('[SIA] Initialisation impossible:', error);
                 alert(`Initialisation SIA impossible : ${error.message || error}`);
@@ -2423,7 +1810,6 @@ function bindSiaManagementButtons() {
                 await siaDbDelete(SIA_META_KEY);
                 siaDataset = null;
                 siaDatasetLoadPromise = null;
-                clearSiaRenderedLayers({ clearSelection: true });
                 await refreshSiaManagementStatus();
             } catch (error) {
                 console.error('[SIA] Suppression impossible:', error);
@@ -3258,6 +2644,23 @@ function setSiaProfileOpen(open) {
     }
 }
 
+/*
+ * v18.34 — poignée du bas : GLISSÉE vers le haut (35 points ou plus) = profil, comme avant ; TOUCHÉE sans bouger = boutons masqués, touchée
+ * de nouveau = boutons revenus. Restent visibles : bandeaux BINGO et destination, poignée avec l'échelle, « Survolée ». Rien n'est
+ * enregistré : les boutons sont toujours là à l'ouverture.
+ */
+const NPF_POIGNEE_GLISSE_PX = 35;
+const NPF_POIGNEE_TOUCHE_PX = 12;
+function basculerNpfBoutons(masquer = !document.body.classList.contains('npf-boutons-masques')) {
+    document.body.classList.toggle('npf-boutons-masques', masquer);
+    document.getElementById('sia-profile-swipe-handle')?.setAttribute('aria-pressed', String(masquer));
+    try { npfMeteoBarrePlacer(); } catch (_) {}
+}
+function finirNpfGestePoignee(dx, dy) {
+    if (dy <= -NPF_POIGNEE_GLISSE_PX) setSiaProfileOpen(true);
+    else if (Math.abs(dx) <= NPF_POIGNEE_TOUCHE_PX && Math.abs(dy) <= NPF_POIGNEE_TOUCHE_PX) basculerNpfBoutons();
+}
+
 function initializeSiaAirspaceProfileUi() {
     const button = document.getElementById('sia-profile-button');
     const panel = document.getElementById('sia-profile-panel');
@@ -3324,41 +2727,34 @@ function initializeSiaAirspaceProfileUi() {
         swipeHandle.dataset.profileSwipeBound = '1';
         swipeHandle.hidden = siaProfileOpen;
 
-        let startY = null;
-        let lastY = null;
-
-        const resetSwipe = () => {
-            startY = null;
-            lastY = null;
+        let depart = null, dernier = null;
+        const point = p => [Number(p.clientX), Number(p.clientY)];
+        const finir = () => {
+            if (depart && dernier) finirNpfGestePoignee(dernier[0] - depart[0], dernier[1] - depart[1]);
+            depart = dernier = null;
         };
-
         swipeHandle.addEventListener('touchstart', event => {
-            if (event.touches?.length !== 1) return;
-            startY = Number(event.touches[0].clientY);
-            lastY = startY;
+            depart = dernier = event.touches.length === 1 ? point(event.touches[0]) : null;
             event.preventDefault();
         }, { passive: false });
-
         swipeHandle.addEventListener('touchmove', event => {
-            if (startY === null || event.touches?.length !== 1) return;
-            lastY = Number(event.touches[0].clientY);
+            if (depart && event.touches.length === 1) dernier = point(event.touches[0]);
             event.preventDefault();
         }, { passive: false });
+        swipeHandle.addEventListener('touchend', event => { finir(); event.preventDefault(); }, { passive: false });
+        swipeHandle.addEventListener('touchcancel', () => { depart = dernier = null; }, { passive: true });
 
-        swipeHandle.addEventListener('touchend', event => {
-            const endY = lastY;
-            if (startY !== null && Number.isFinite(endY) && endY - startY <= -35) {
-                setSiaProfileOpen(true);
-            }
-            resetSwipe();
+        /* PC : mêmes règles à la souris ; clavier : bascule des boutons. */
+        swipeHandle.addEventListener('mousedown', event => {
+            if (event.button !== 0) return;
+            depart = dernier = point(event);
+            window.addEventListener('mouseup', fin => { dernier = point(fin); finir(); }, { once: true });
             event.preventDefault();
-        }, { passive: false });
-
-        swipeHandle.addEventListener('touchcancel', resetSwipe, { passive: true });
+        });
         swipeHandle.addEventListener('click', event => {
             event.preventDefault();
             event.stopPropagation();
-            setSiaProfileOpen(true);
+            if (event.detail === 0) basculerNpfBoutons();
         });
     }
 
@@ -3454,21 +2850,12 @@ function initializeSiaSystem() {
 
     if (map && !map.__npfSiaEventsBound) {
         map.__npfSiaEventsBound = true;
-        /*
-         * v15.91 — précharger avant de sortir du tampon pendant le déplacement,
-         * puis repositionner/recharger proprement à la fin du geste.
-         */
+        /* DIAG des déplacements et des zooms. */
         let npfDiagMoveSample = null;
         let npfDiagZoomStartedAt = 0;
 
         map.on('movestart', () => {
-            markSiaDecorationMapMotion();
             const gpsFollowPan = isNpfGpsFollowProgrammaticPan();
-            if (!gpsFollowPan) {
-                clearTimeout(siaMoveDecorationRefreshTimer);
-                siaMoveDecorationRefreshTimer = null;
-                siaDecorationProgressiveRun += 1;
-            }
             const now = NPF_STARTUP_DIAGNOSTIC.now();
             /*
              * v17.33 — DIAG D1 : aucun instantané pour un recentrage GPS
@@ -3527,9 +2914,6 @@ function initializeSiaSystem() {
             );
         });
         map.on('moveend', () => {
-            markSiaDecorationMapMotion();
-            /* v17.52 — B4 / B5 : zones entrées à l'écran (glisser ou suivi GPS). */
-            try { scheduleSiaInnerBandsSync('moveend'); } catch (_) {}
             const sample = npfDiagMoveSample;
             npfDiagMoveSample = null;
             if (sample) {
@@ -3548,8 +2932,8 @@ function initializeSiaSystem() {
                     gaps250: Number(sample.gaps250 || 0),
                     tileQueueMaxPendantPan: Number(sample.maxReadsQueued || 0),
                     tileActiveMaxPendantPan: Number(sample.maxReadsActive || 0),
-                    leafletLayersDebut: Number(sample.startSnapshot?.leafletLayers || 0),
-                    leafletLayersFin: Number(endSnapshot?.leafletLayers || 0),
+                    leafletLayersDebut: Number(sample.startSnapshot?.objetsPoses || 0),
+                    leafletLayersFin: Number(endSnapshot?.objetsPoses || 0),
                     zoom: map.getZoom(),
                     zonesVisibles: Array.isArray(siaRenderedAirspaceFeatures) ? siaRenderedAirspaceFeatures.length : 0,
                     ...npfDiagGetMapMotionExtraMetrics(sample)
@@ -3561,76 +2945,13 @@ function initializeSiaSystem() {
                 ) {
                     scheduleNpfPanJankCorrelation(sample, now, endSnapshot);
                 }
-            } else if (consumeSiaStartupPassiveMoveendGuard()) {
-                npfDiagSiaInteraction(
-                    'SIA RAFRAÎCHISSEMENT',
-                    `raison=moveend-passif-post-startup · ignoré · zoom=${map.getZoom()} · zones=${Array.isArray(siaRenderedAirspaceFeatures) ? siaRenderedAirspaceFeatures.length : 0}`,
-                    { totalMs: 0 }
-                );
-                return;
-            }
-            const gpsFollowMoveend = sample?.source === 'gps-follow' || isNpfGpsFollowProgrammaticPan();
-
-            if (isNpfMapOverlayPrioritySequenceActive()) {
-                npfDiagSiaInteraction(
-                    'SIA RAFRAÎCHISSEMENT',
-                    `raison=moveend · différé par priorité carte v17.02 · zoom=${map.getZoom()}`,
-                    { totalMs: 0 }
-                );
-                return;
-            }
-
-            /* v16.58 — Leaflet peut émettre moveend au milieu d'un pinch/zoom.
-             * Aucun rendu SIA intermédiaire : seul zoomend reconstruira la vue. */
-            if (siaZoomGestureActive) {
-                npfDiagSiaInteraction(
-                    'SIA RAFRAÎCHISSEMENT',
-                    `raison=moveend-pendant-zoom · ignoré · zoom=${map.getZoom()}`,
-                    { totalMs: 0 }
-                );
-                return;
-            }
-            if (siaHeavyZoomFinalRefreshPending) {
-                npfDiagSiaInteraction(
-                    'SIA RAFRAÎCHISSEMENT',
-                    `raison=moveend-attente-fin-routes-ht · ignoré · zoom=${map.getZoom()}`,
-                    { totalMs: 0 }
-                );
-                return;
-            }
-            if (siaStartupInitialRefreshPending && !siaRenderedCoverageBounds) {
-                npfDiagSiaInteraction(
-                    'SIA RAFRAÎCHISSEMENT',
-                    `raison=moveend-démarrage · différé vers startup-prefs · zoom=${map.getZoom()}`,
-                    { totalMs: 0 }
-                );
-            } else {
-                scheduleSiaCoverageRefresh(gpsFollowMoveend ? 'gps-follow' : 'moveend');
             }
         });
         map.on('zoomstart', () => {
-            markSiaDecorationMapMotion();
             npfDiagZoomStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-            siaZoomGestureActive = true;
-            /* v17.99 (2e commit) — points VFR masqués pendant le zoom seulement. */
-            setSiaPointPanesHiddenForZoom(true);
-            /* v16.62 — une transaction Routes/HT différée peut couvrir plusieurs
-             * zoomend intermédiaires. Garder le verrou SIA tant que son Promise
-             * commun n'est pas résolu. */
-            siaHeavyZoomFinalRefreshPending = Boolean(npfHeavyOverlayZoomOutPromise);
-            /* v16.58 — tout travail de l'ancien zoom est obsolète, quel que soit son motif. */
-            cancelAllSiaWorkForZoomStart();
         });
         map.on('zoomend', () => {
-            markSiaDecorationMapMotion();
-            /* v17.51 — voiles P / D selon l'échelle (simple remplissage). */
-            try { applySiaAirspaceVeils(); } catch (_) {}
-            /* v17.71 — contour des zones selon l'échelle (10 NM ou moins). */
-            try { applySiaAirspaceOutlines(); } catch (_) {}
             const now = NPF_STARTUP_DIAGNOSTIC.now();
-            siaZoomGestureActive = false;
-            /* v17.99 (2e commit) — fin du zoom : l'ancien dessin des points réapparaît à sa vraie position. */
-            setSiaPointPanesHiddenForZoom(false);
             if (npfDiagZoomStartedAt > 0) {
                 npfDiagZoom({
                     dureeMs: Math.round(now - npfDiagZoomStartedAt),
@@ -3639,47 +2960,9 @@ function initializeSiaSystem() {
                 });
                 npfDiagZoomStartedAt = 0;
             }
-            if (isNpfMapOverlayPrioritySequenceActive()) {
-                npfDiagSiaInteraction(
-                    'SIA RAFRAÎCHISSEMENT',
-                    `raison=zoomend · différé par priorité carte v17.02 · zoom=${map.getZoom()}`,
-                    { totalMs: 0 }
-                );
-                return;
-            }
-
-            const heavyZoomPromise = npfHeavyOverlayZoomOutPromise;
-            if (heavyZoomPromise) {
-                /* v16.62 — tous les zoomend intermédiaires observent le même
-                 * Promise débouncé. N'enregistrer qu'un seul finally afin de ne
-                 * lancer qu'un unique SIA sur la vue finale stabilisée. */
-                siaHeavyZoomFinalRefreshPending = true;
-                if (siaHeavyZoomObservedPromise !== heavyZoomPromise) {
-                    siaHeavyZoomObservedPromise = heavyZoomPromise;
-                    heavyZoomPromise.finally(() => {
-                        if (siaHeavyZoomObservedPromise !== heavyZoomPromise) return;
-                        siaHeavyZoomObservedPromise = null;
-                        if (!siaZoomGestureActive) {
-                            scheduleSiaLayerRefresh('zoomend-after-routes-ht');
-                        } else {
-                            siaHeavyZoomFinalRefreshPending = false;
-                        }
-                    });
-                }
-            } else {
-                scheduleSiaLayerRefresh('zoomend');
-            }
         });
     }
 
-    if (hasAnyEnabledSiaFilter()) {
-        siaStartupInitialRefreshPending = true;
-        setTimeout(() => {
-            // v16.57 — un seul rendu initial, sur la vue réellement courante.
-            siaStartupInitialRefreshPending = false;
-            scheduleSiaLayerRefresh('startup-prefs');
-        }, 900);
-    }
 }
 
 

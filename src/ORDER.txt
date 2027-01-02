@@ -31,6 +31,7 @@
 230_calques_departements.js
 240_donnees_departements_embarquees.js
 250_calques_communes.js
+252_contours_communes.js
 260_etat_gps.js
 270_position_simulation.js
 280_cartes_hors_ligne.js

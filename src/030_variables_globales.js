@@ -120,8 +120,6 @@ function handleNpfFirePelicAutoCycle(userLat, userLon) {
 // v15.50 — renderers SVG dédiés aux grandes zones tactiles iPad.
 let npfTouchRenderer = null;
 let siaPointTouchRenderer = null;
-let npfRunwayMapLayer = null;
-let npfRunwayRenderer = null;
 let communeAliases = [];
 let communeAliasesLoadSource = 'non-charge';
 let communesByCodeInsee = new Map();
@@ -692,78 +690,23 @@ function isNpfGpsFollowProgrammaticPan() {
     );
 }
 let ownGpsVectorLayer = null, ownGpsVectorMarkers = [];
-/* v18.24 — true seulement quand la « Carte GPU (essai) » est affichée (src/450) : la carte actuelle, masquée, ne dessine alors
- * plus ni HT, ni Routes, ni zones SIA. Toujours false si le réglage est éteint. */
-let npfCarteGpuActive = false;
 let userToTargetLayer = null, lftwRouteLayer = null, fireHistoryLayer = null;
 let showLftwRoute = true;
 let departmentsLayerGroup = null;
 let departmentsLabelsLayer = null;
 let departmentsPolygonData = [];
 let departmentsLayerLoadPromise = null;
-let highVoltageLinesLayer = null;
-let highVoltageLinesRenderer = null;
 let highVoltageLinesData = null;
 let highVoltageLinesIndexedFeatures = [];
-let highVoltageLinesRenderedGeoJsonLayer = null;
-let highVoltageLinesRenderedFeatureCount = 0;
-let highVoltageLinesRenderedBounds = null;
 let highVoltageLinesRefreshTimer = null;
 let highVoltageLinesRefreshToken = 0;
-const HIGH_VOLTAGE_LINES_VIEWPORT_PAD = 0.22;
-const HIGH_VOLTAGE_LINES_MAP_CHANGE_DELAY_MS = 160;
 
-/* v14.49 — calque routier vectoriel offline A / N / D / M / T. */
-let roadOverlayLayer = null;
 let roadOverlayCasingLayer = null;
 let roadOverlayLineLayer = null;
 let roadOverlayLabelsLayer = null;
-let roadOverlayCasingRenderer = null;
-let roadOverlayLineRenderer = null;
 let roadOverlayRefreshTimer = null;
 let roadOverlayRefreshToken = 0;
-let roadOverlayLoadedZoomTier = -1;
 const loadedRoadOverlayParts = new Map();
-const roadOverlaySourceParts = new Map();
-let roadOverlayRenderedBounds = null;
-let roadOverlayRenderedPartSignature = '';
-
-/*
- * v14.87 — état de rafraîchissement du calque routier.
- * En suivi GPS, Leaflet déclenche un moveend à chaque recentrage. Les routes
- * déjà chargées se déplacent naturellement avec la carte : il est donc inutile
- * de reparcourir les GeoJSON, de réappliquer tous les styles et de reconstruire
- * tous les cartouches à chaque position reçue.
- */
-let roadOverlayLastVisiblePartSignature = '';
-let roadOverlayLastStyleBand = -1;
-let roadOverlayLastLabelCenter = null;
-let roadOverlayLastLabelZoom = -1;
-let roadOverlayLastLabelRefreshAt = 0;
-const ROAD_OVERLAY_LABEL_REFRESH_MAX_INTERVAL_MS = 60000;
-const ROAD_OVERLAY_LABEL_REFRESH_VIEWPORT_RATIO = 0.24;
-/*
- * v15.00 — laisser le fond de carte et SafeSky se stabiliser avant le
- * rendu routier, et éviter de charger des secteurs trop éloignés de l'écran.
- */
-const ROAD_OVERLAY_MAP_CHANGE_DELAY_MS = 1150;
-const ROAD_OVERLAY_VIEWPORT_PAD_TIER_1 = 0.10;
-const ROAD_OVERLAY_VIEWPORT_PAD_TIER_2 = 0.12;
-const ROAD_OVERLAY_FEATURE_PAD_TIER_1 = 0.18;
-const ROAD_OVERLAY_FEATURE_PAD_TIER_2 = 0.12;
-
-/*
- * v16.77 — cache source compact autour du viewport.
- *
- * Les fichiers installés restent inchangés dans Cache Storage, mais après
- * lecture d'une partie NPF ne conserve plus en RAM ses dizaines de milliers
- * de tronçons. Il garde uniquement un working-set spatial autour de la vue.
- *
- * Tier 1 = autoroutes seulement : on peut conserver une marge un peu plus
- * large. Tier 2 = toutes classes : marge plus serrée pour limiter WebKit.
- */
-const ROAD_OVERLAY_SOURCE_WORKSET_PAD_TIER_1 = 0.50;
-const ROAD_OVERLAY_SOURCE_WORKSET_PAD_TIER_2 = 0.35;
 
 /*
  * v16.78 — index spatial dérivé des parties Routes.
@@ -780,22 +723,12 @@ const ROAD_OVERLAY_SPATIAL_CELL_DEG = 0.15;
 const ROAD_OVERLAY_SPATIAL_MAX_CELLS_PER_FEATURE = 64;
 const ROAD_OVERLAY_SPATIAL_BUILD_YIELD_EVERY = 600;
 
-/*
- * v16.79 — lecture spatiale chaude.
- * - manifeste gardé en RAM tant que Routes reste actif ;
- * - cellules déjà décodées gardées en petit LRU RAM ;
- * - nouvelles cellules lues/décodées par lots parallèles de 4.
- */
-const ROAD_OVERLAY_SPATIAL_CELL_READ_CONCURRENCY = 4;
-const ROAD_OVERLAY_SPATIAL_RAM_CELL_LIMIT = 96;
 const roadOverlaySpatialBuildStates = new Map();
 const roadOverlaySpatialManifestRam = new Map();
 const roadOverlaySpatialCellRam = new Map();
 
-const ROAD_OVERLAY_FILTER_YIELD_EVERY = 1200;
 const ROAD_OVERLAY_TILE_PRIORITY_QUEUE_LIMIT = 0;
 const ROAD_OVERLAY_TILE_PRIORITY_ACTIVE_LIMIT = 0;
-const ROAD_OVERLAY_TILE_PRIORITY_MAX_WAIT_MS = 7000;
 
 let areDepartmentsVisible = false;
 let hasLoadedDepartments = false;
@@ -966,7 +899,6 @@ const HIGH_VOLTAGE_LINES_GEOJSON_URL = 'lignes_ht_rte_simplifiees.geojson';
  * sous 50 NM si l'utilisateur a laissé le bouton HT actif. */
 const HIGH_VOLTAGE_LINES_HIDE_SCALE_NM = 50;
 let showHighVoltageLinesLayer = localStorage.getItem(HIGH_VOLTAGE_LINES_LAYER_KEY) === 'true' && !npfOuverture.calquesMasques;       // v18.33 (src/025)
-let highVoltageLinesScaleSuppressed = false;
 let hasLoadedHighVoltageLines = false;
 let isHighVoltageLinesLoading = false;
 let highVoltageLinesFeatureCount = 0;
@@ -977,17 +909,6 @@ const ROAD_OVERLAY_MANIFEST_KEY = 'npfRoadOverlayManifestV1';
 const ROAD_OVERLAY_RESOURCE_PREFIX = './__npf_road_overlay__/';
 let showRoadOverlayLayer = localStorage.getItem(ROAD_OVERLAY_LAYER_KEY) === 'true' && !npfOuverture.calquesMasques;       // v18.33 (src/025)
 let isRoadOverlayLoading = false;
-/* v16.62 — zoom out iPad : une seule transaction lourde après stabilisation
- * réelle du pinch. Routes/HT sont masqués pendant le geste, puis reconstruits
- * une seule fois sur la vue finale avant l'unique rendu SIA. */
-let npfHeavyOverlayZoomStartLevel = null;
-let npfHeavyOverlayZoomSerialToken = 0;
-let npfHeavyOverlayZoomOutPromise = null;
-let npfHeavyOverlayZoomSettleTimer = null;
-let npfHeavyOverlayPendingStartZoom = null;
-let npfHeavyOverlayPendingFinalZoom = null;
-let npfHeavyOverlayPendingResolve = null;
-let npfHeavyOverlayPanesHidden = false;
 
 /*
  * v17.02 — priorité d'affichage pendant les gestes carte.
@@ -1005,9 +926,6 @@ let npfHeavyOverlayPanesHidden = false;
  * concernés. Le moteur de tuiles reste strictement celui de v16.75/v17.01.
  */
 let npfMapOverlayPriorityActive = false;
-let npfMapOverlayPriorityStage = 3;
-let npfMapOverlayPriorityToken = 0;
-let npfMapOverlayPriorityRestoreTimer = null;
 
 /*
  * v17.07 — vrai verrou de geste.
@@ -1021,32 +939,6 @@ let npfMapOverlayPriorityRestoreTimer = null;
  * DIAG v17.06 (plusieurs starts sur ~0,4 s).
  */
 let npfMapManualGestureLockActive = false;
-const NPF_MAP_MANUAL_GESTURE_SETTLE_MS = 500;
-
-/*
- * Passage de Tuiles -> VFR (v17.03, durée maximale ajoutée en v17.41) :
- * on attend soit toutes les tuiles visibles, soit l'arrêt réel du scheduler
- * tuiles (file=0 + lectures actives=0) stabilisé sur plusieurs passes.
- */
-const NPF_MAP_OVERLAY_PRIORITY_TILE_POLL_MS = 60;
-const NPF_MAP_OVERLAY_PRIORITY_TILE_STABLE_PASSES = 3;
-/*
- * v17.41 — durée maximale de l'attente Tuiles -> VFR (elle n'en avait plus
- * depuis la v17.03). Deux limites, comptées en temps d'attente réel (une
- * suspension de l'app ne compte pas) :
- * - 2 s pendant lesquelles le lecteur de tuiles est au repos (file=0 +
- *   lectures actives=0) sans que l'état « prêt » soit atteint : cette limite
- *   ne peut pas se déclencher pendant un chargement de tuiles, ce qui évite
- *   le défaut du timeout fixe de 6 s de la v17.02 ;
- * - 30 s au total, plafond de sécurité (même valeur que la priorité fond de
- *   carte du démarrage).
- */
-const NPF_MAP_OVERLAY_PRIORITY_TILE_IDLE_MAX_WAIT_MS = 2000;
-const NPF_MAP_OVERLAY_PRIORITY_TILE_MAX_WAIT_MS = 30000;
-const NPF_MAP_OVERLAY_PRIORITY_SIA_POLL_MS = 35;
-
-const NPF_HEAVY_OVERLAY_ZOOM_SETTLE_MS = 360;
-const ROAD_OVERLAY_SOURCE_FEATURE_SOFT_LIMIT = 12000;
 
 const TRAFFIC_LAYER_KEY = 'showTrafficLayer';
 // v15.98 — état du masque secondaire SafeSky (compteur vert) restauré au redémarrage.
@@ -1176,8 +1068,6 @@ const TRAFFIC_PUBLISHED_BEACON_ID_STORAGE_KEY =
 const TRAFFIC_TRACKED_FETCH_CONCURRENCY = 6;
 const TRAFFIC_VIEWPORT_IDENTIFIER_QUERY_LIMIT = 40;
 const TRAFFIC_TEMPORARY_SEARCH_RESULT_TTL_MS = 10 * 60 * 1000;
-const TRAFFIC_SMOOTH_FRAME_INTERVAL_MS = 50;
-const TRAFFIC_SMOOTH_FRAME_INTERVAL_ROAD_TABLET_MS = 100;
 const TRAFFIC_VISUAL_RESUME_AFTER_MAP_MS = 420;
 /*
  * v14.72 — l'âge déjà accumulé par un point SafeSky ne doit plus
@@ -1360,16 +1250,9 @@ const OFFLINE_TILE_WAKE_DELAYS_MS = [250, 900, 1800, 3500, 6500, 10000];
 const OFFLINE_AUX_LAYER_START_DELAY_MS = 6500;
 const OFFLINE_DISABLE_STARTUP_FORCE_SCAN = true;
 let offlineTileWakeToken = 0;
-// v14.94 — rafraîchissement léger et dédupliqué du fond de carte après un geste/UI lourd.
-let baseMapStabilityRefreshToken = 0;
-/* Travail après v16.60 — un pinch iPad peut émettre plusieurs zoomend/moveend
- * intermédiaires. La priorité/purge des tuiles NPF ne doit être validée qu'une
- * fois lorsque le geste est réellement stabilisé. */
-let directOfflineNpfZoomSettleTimer = null;
 const DIRECT_OFFLINE_NPF_ZOOM_SETTLE_MS = 240;
 let offlineStartupLayerRecoveryToken = 0;
 let offlineMapSwitchToken = 0;
-let highVoltageLinesRetryToken = 0;
 const GLOBAL_MAX_ZOOM = 18;
 const GLOBAL_MIN_ZOOM = 0;
 let baseTileMaxNativeZoom = ONLINE_MAX_NATIVE_ZOOM;

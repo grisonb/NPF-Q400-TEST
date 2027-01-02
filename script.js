@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.33';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.34';
 
 
 /*
@@ -715,15 +715,7 @@ const NPF_DIAG_DETAIL = (() => {
     /* ---------- État courant lu sans calcul de mise en page ---------- */
 
     const getTileState = () => safe(() => {
-        let current = 0;
-        let loaded = 0;
-        const tiles = baseTileLayer && baseTileLayer._tiles ? baseTileLayer._tiles : {};
-        for (const key in tiles) {
-            const tile = tiles[key];
-            if (!tile || !tile.current) continue;
-            current += 1;
-            if (tile.loaded) loaded += 1;
-        }
+        const { total: current, loaded } = getNpfCurrentZoomVisibleTileCoverage();
         return {
             queued: Number(directOfflineNpfReadQueue?.length || 0),
             active: Number(directOfflineNpfActiveReads || 0),
@@ -738,37 +730,6 @@ const NPF_DIAG_DETAIL = (() => {
         `file ${tileState.queued} / actives ${tileState.active} / tuiles ${tileState.loaded}/${tileState.current}`
     );
 
-    const getHtZoomBand = zoom => {
-        const z = Number(zoom);
-        if (!Number.isFinite(z)) return null;
-        if (z <= 8) return '≤8';
-        if (z <= 9) return '9';
-        if (z <= 10) return '10';
-        return '≥11';
-    };
-
-    const getHtZoneState = () => safe(() => {
-        if (!showHighVoltageLinesLayer) return '—';
-        if (!isHighVoltageLayerEffectiveAtCurrentScale()) return 'masqué 50 NM';
-        if (!highVoltageLinesRenderedGeoJsonLayer) return 'non dessiné';
-        const sameBand = state.htRenderedZoomBand === getHtZoomBand(map?.getZoom?.());
-        return isHighVoltageCoverageValidForCurrentView() && sameBand ? 'oui' : 'non';
-    }, '?');
-
-    const getRoutesZoneState = () => safe(() => {
-        if (!showRoadOverlayLayer) return '—';
-        if (getRoadOverlayZoomTier() === 0) return 'niveau 0';
-        return isRoadOverlayCoverageValidForCurrentView() ? 'oui' : 'non';
-    }, '?');
-
-    const getRestoreStageName = ctx => {
-        if (!ctx) return '—';
-        if (ctx.tTiles == null) return 'tuiles';
-        if (ctx.tRoutesStart != null || ctx.tHt != null) return 'Routes';
-        if (ctx.tHtStart != null) return 'HT';
-        return 'VFR';
-    };
-
     const getSpeedKt = () => safe(() => {
         const mps = NPF_STARTUP_DIAGNOSTIC.state.gpsSummary.lastSpeedMps;
         return Number.isFinite(Number(mps)) && mps !== null ? Math.round(Number(mps) * 1.9438444924406) : null;
@@ -779,11 +740,9 @@ const NPF_DIAG_DETAIL = (() => {
         const speedKt = getSpeedKt();
         return [
             `geste=${state.motionActive || state.userContactActive ? 'oui' : 'non'}`,
-            `restitution=${getRestoreStageName(state.currentRestore)}`,
             `tuiles q${tileState.queued}/a${tileState.active}`,
             `SIA=${safe(() => (siaRefreshInProgress ? 'en cours' : '—'), '?')}`,
             `Routes=${safe(() => (isRoadOverlayLoading ? 'en cours' : '—'), '?')}`,
-            `HT=${state.htInProgress ? 'en cours' : '—'}`,
             `v=${speedKt === null ? '—' : speedKt + ' kt'}`,
             safe(() => (isSimulationMode ? 'SIMULATION' : 'GPS réel'), '?'),
             `suivi=${isGpsFollowActive() ? 'oui' : 'non'}`
@@ -816,7 +775,7 @@ const NPF_DIAG_DETAIL = (() => {
         };
     };
 
-    /* v18.25 — ce qui tournait entre deux instants : relu par la carte GPU (src/450) pour les images de plus de 200 ms. */
+    /* v18.25 — ce qui tournait entre deux instants : relu par la carte NG (src/450) pour les images de plus de 200 ms. */
     window.npfDiagFenetre = describeWindow;
 
     /* ---------- Activités (fonctions enveloppées) ---------- */
@@ -939,7 +898,6 @@ const NPF_DIAG_DETAIL = (() => {
         entry.eco = ecoMode();
         pushCapped(state.blocks, entry, LIMITS.blocks);
         /* v17.33 — I7 : mémoire des canvas relevée après un gros blocage. */
-        if (blockedMs >= 500) scheduleCanvasMemorySample('après blocage > 500 ms', 0);
     };
 
     const startBlockMonitor = () => {
@@ -966,57 +924,6 @@ const NPF_DIAG_DETAIL = (() => {
 
     /* ---------- Mémoire des canvas ---------- */
 
-    const sampleCanvasMemory = (reason = 'intervalle') => {
-        const canvases = safe(() => document.getElementsByTagName('canvas'), []);
-        const items = [];
-        let total = 0;
-        for (let index = 0; index < canvases.length; index += 1) {
-            const canvas = canvases[index];
-            const width = Number(canvas.width) || 0;
-            const height = Number(canvas.height) || 0;
-            if (!width || !height) continue;
-            const bytes = width * height * 4;
-            total += bytes;
-            const pane = safe(() => canvas.closest('.leaflet-pane'), null);
-            const paneName = pane
-                ? ((String(pane.className).match(/leaflet-([A-Za-z0-9]+)-pane/) || [])[1] || 'pane')
-                : (canvas.id || 'hors carte');
-            items.push({
-                pane: paneName,
-                w: width,
-                h: height,
-                mb: Math.round(bytes / 104857.6) / 10,
-                hidden: !!(pane && pane.style && pane.style.display === 'none')
-            });
-        }
-        items.sort((a, b) => b.mb - a.mb);
-        const sample = {
-            t: round(now()),
-            at: Date.now(),
-            reason,
-            totalMb: Math.round(total / 104857.6) / 10,
-            count: items.length,
-            items
-        };
-        pushCapped(state.memorySamples, {
-            ...sample,
-            items: items.slice(0, 4)
-        }, LIMITS.memory);
-        if (!state.memoryPeak || sample.totalMb > state.memoryPeak.totalMb) {
-            state.memoryPeak = sample;
-        }
-        return sample;
-    };
-
-    const scheduleCanvasMemorySample = (reason, delayMs = 0, attempt = 0) => {
-        setTimeout(() => {
-            if ((state.motionActive || state.userContactActive || state.currentRestore) && attempt < 5) {
-                scheduleCanvasMemorySample(reason, 2000, attempt + 1);
-                return;
-            }
-            safe(() => sampleCanvasMemory(reason));
-        }, delayMs);
-    };
 
     /* ---------- Chronologie tuiles au démarrage ---------- */
 
@@ -1126,149 +1033,6 @@ const NPF_DIAG_DETAIL = (() => {
         altitudeFt: Math.round(Number(simulationAltitudeFt) || 0)
     }), { speedKt: null, routeDeg: null, altitudeFt: null });
 
-    /* Recentrage GPS à moins de 200 ms de l'instant t ? (tableau trié). */
-    const nearGpsRecenter = (t, times = state.gpsRecenterTimes) => {
-        let low = 0;
-        let high = times.length - 1;
-        while (low <= high) {
-            const mid = (low + high) >> 1;
-            if (times[mid] < t) low = mid + 1; else high = mid - 1;
-        }
-        return [times[low], times[low - 1]].some(value => Number.isFinite(value) && Math.abs(value - t) <= 200);
-    };
-
-    const waitCategory = (fnName, label) => {
-        const text = String(label || '');
-        if (fnName === 'restitution') return 'restitution';
-        if (text === 'HT') return 'attente HT';
-        if (text === 'Routes') return 'attente Routes';
-        if (text === 'Routes+HT') return 'attente Routes+HT';
-        if (text.startsWith('SIA')) return 'attente SIA';
-        return 'attente ' + (text || 'autre');
-    };
-
-    const startLayerWait = (fnName, args) => {
-        const t0 = now();
-        const id = ++state.waitSeq;
-        const label = fnName === 'restitution' ? 'restitution' : String(args?.[0] || '—');
-        const wait = {
-            id, fnName, label, t0,
-            category: waitCategory(fnName, label),
-            gpsFollow: isGpsFollowActive(),
-            htOn: safe(() => !!showHighVoltageLinesLayer, false),
-            maxWaitMs: Number(args?.[1]?.maxWaitMs) || null,
-            isCancelled: typeof args?.[1]?.isCancelled === 'function' ? args[1].isCancelled : null
-        };
-        state.activeWaits.set(id, wait);
-        const bucket = minuteBucket(t0);
-        if (wait.gpsFollow) bucket.gpsFollow = true;
-        if (wait.htOn) bucket.htOn = true;
-        if (label === 'HT' && fnName !== 'restitution') bucket.htStarted += 1;
-        return wait;
-    };
-
-    const finishLayerWait = (wait, info) => {
-        if (!wait) return;
-        state.activeWaits.delete(wait.id);
-        const tEnd = info.tEnd;
-        const ms = tEnd - wait.t0;
-        const ready = !info.error && info.value !== false;
-        let reason = 'prête';
-        if (info.error) {
-            reason = 'erreur';
-        } else if (!ready) {
-            const cancelled = safe(() => (wait.isCancelled ? !!wait.isCancelled() : false), false);
-            if (wait.label === 'HT' && !safe(() => showHighVoltageLinesLayer, true)) reason = 'annulée : HT désactivé';
-            else if (wait.label === 'Routes' && !safe(() => showRoadOverlayLayer, true)) reason = 'annulée : Routes désactivé';
-            else if (cancelled) reason = 'annulée : nouvelle demande';
-            else if (wait.maxWaitMs && ms >= wait.maxWaitMs - 5) reason = 'délai dépassé';
-            else reason = 'non prête (tuiles en cours)';
-        }
-        const key = `${wait.fnName} · ${wait.label}`;
-        let total = state.layerWaitTotals[key];
-        if (!total) {
-            total = { started: 0, ready: 0, interrupted: 0, reasons: Object.create(null), totalMs: 0, maxMs: 0, gpsFollow: 0, htOn: 0 };
-            state.layerWaitTotals[key] = total;
-        }
-        total.started += 1;
-        if (ready) total.ready += 1; else total.interrupted += 1;
-        total.reasons[reason] = (total.reasons[reason] || 0) + 1;
-        total.totalMs += ms;
-        if (ms > total.maxMs) total.maxMs = ms;
-        if (wait.gpsFollow) total.gpsFollow += 1;
-        if (wait.htOn) total.htOn += 1;
-
-        if (wait.label === 'HT' && wait.fnName !== 'restitution') {
-            const eco = ecoStat();
-            eco.htWaits += 1;
-            if (!ready) eco.htInterrupted += 1;
-            const bucket = minuteBucket(wait.t0);
-            if (ready) bucket.htReady += 1; else bucket.htInterrupted += 1;
-            bucket.htWaitMs += ms;
-            if (ms > bucket.htWaitMax) bucket.htWaitMax = ms;
-        }
-
-        const entry = {
-            t: round(wait.t0), at: wallAt(wait.t0), ms: round(ms), fnName: wait.fnName, label: wait.label,
-            reason, gpsFollow: wait.gpsFollow, htOn: wait.htOn, startNear: null, endNear: null
-        };
-        pushCapped(state.layerWaits, entry, LIMITS.layerWaits);
-        /* Corrélation classée 250 ms plus tard (recentrages postérieurs à la fin connus). */
-        if (!ready && wait.label === 'HT') {
-            setTimeout(() => {
-                /* v17.35 — corrélation séparée : recentrages réels / simulés. */
-                entry.startNear = nearGpsRecenter(wait.t0);
-                entry.endNear = nearGpsRecenter(tEnd);
-                entry.startNearSim = nearGpsRecenter(wait.t0, state.gpsRecenterTimesSim);
-                entry.endNearSim = nearGpsRecenter(tEnd, state.gpsRecenterTimesSim);
-                [
-                    [state.waitCorrelation, entry.startNear, entry.endNear],
-                    [state.waitCorrelationSim, entry.startNearSim, entry.endNearSim]
-                ].forEach(([correlation, startNear, endNear]) => {
-                    correlation.interrupted += 1;
-                    if (startNear) correlation.startNear += 1;
-                    if (endNear) correlation.endNear += 1;
-                    if (startNear && endNear) correlation.bothNear += 1;
-                });
-            }, 250);
-        }
-    };
-
-    /* Appelant d'une vérification des tuiles : attente(s) en cours à cet instant. */
-    const currentWaitCaller = () => {
-        const categories = new Set();
-        state.activeWaits.forEach(wait => categories.add(wait.category));
-        if (!categories.size) return 'autre (hors attente)';
-        if (categories.size === 1) return categories.values().next().value;
-        return 'plusieurs attentes : ' + [...categories].sort().join(' + ');
-    };
-
-    const recordTileCheck = info => {
-        const ms = info.t1 - info.t0;
-        const caller = info.before || 'autre (hors attente)';
-        const tiles = safe(() => Object.keys(baseTileLayer?._tiles || {}).length, 0);
-        const check = state.tileCheck;
-        check.calls += 1;
-        check.totalMs += ms;
-        if (ms > check.maxMs) check.maxMs = ms;
-        check.tiles += tiles;
-        check.byCaller[caller] = (check.byCaller[caller] || 0) + 1;
-        const second = Math.floor(info.t0 / 1000);
-        if (second !== check.secondIndex) {
-            check.secondIndex = second;
-            check.secondCalls = 0;
-        }
-        check.secondCalls += 1;
-        if (check.secondCalls > check.maxPerSecond) check.maxPerSecond = check.secondCalls;
-        const bucket = minuteBucket(info.t0);
-        bucket.checks += 1;
-        bucket.checkMs += ms;
-        if (ms > bucket.checkMax) bucket.checkMax = ms;
-        bucket.checkTiles += tiles;
-        bucket.byCaller[caller] = (bucket.byCaller[caller] || 0) + 1;
-        if (isGpsFollowActive()) bucket.gpsFollow = true;
-    };
-
     /* ---------- Recentrage économe (v17.36) ---------- */
 
     const ecoMode = () => {
@@ -1321,7 +1085,6 @@ const NPF_DIAG_DETAIL = (() => {
         const safeMetrics = metrics || {};
         const durationMs = round(safeMetrics.dureeMs);
         state.gestureCount += 1;
-        state.gesturesSinceRestore += 1;
         pushCapped(state.gestures, {
             t: round(now() - durationMs),
             at: Date.now() - durationMs,
@@ -1335,8 +1098,6 @@ const NPF_DIAG_DETAIL = (() => {
             dy: safeMetrics.deplYPct,
             zFrom: safeMetrics.zoomDe,
             zTo: safeMetrics.zoomA,
-            ht: safeMetrics.htZone || '—',
-            routes: safeMetrics.routesZone || '—',
             speedKt: getSpeedKt(),
             sim: safe(() => !!isSimulationMode, false)
         }, LIMITS.gestures);
@@ -1358,8 +1119,6 @@ const NPF_DIAG_DETAIL = (() => {
                 }
             }
         });
-        out.htZone = getHtZoneState();
-        out.routesZone = getRoutesZoneState();
         return out;
     };
 
@@ -1429,66 +1188,11 @@ const NPF_DIAG_DETAIL = (() => {
             };
         }
 
-        /* v17.39 — masquage / réaffichage du calque HT : observateur du style du
-         * pane (aucune lecture de mise en page). */
-        safe(() => {
-            const htPane = map.getPane('highVoltageLinesPane');
-            if (!htPane || typeof MutationObserver !== 'function') return;
-            const paneVisible = () => htPane.style.display !== 'none' && htPane.style.visibility !== 'hidden';
-            state.lastHtPaneVisible = paneVisible();
-            new MutationObserver(() => {
-                const visible = paneVisible();
-                if (visible !== state.lastHtPaneVisible) {
-                    state.lastHtPaneVisible = visible;
-                    state.lastHtPaneToggleAt = now();
-                }
-            }).observe(htPane, { attributes: true, attributeFilter: ['style'] });
-        });
-
         /* v17.33 — I8 : heure de chaque zoom, pour regrouper les lectures de tuiles. */
         map.on('zoomend', () => {
             pushCapped(state.zoomEvents, { t: now(), at: Date.now(), z: safe(() => map.getZoom(), null) }, LIMITS.zoomEvents);
         });
 
-        /*
-         * v17.33 — I3 : renderers canvas. Les méthodes sont enveloppées sur
-         * l'INSTANCE avant son ajout à la carte : Leaflet capture `_update` à
-         * l'ajout (moveend) et appelle `_redraw` par requestAnimationFrame.
-         */
-        [
-            ['canvas HT', safe(() => highVoltageLinesRenderer, null)],
-            ['canvas pistes', safe(() => npfRunwayRenderer, null)],
-            /* v17.57 — C : un seul canvas Routes (bordures + lignes). */
-            ['canvas Routes', safe(() => roadOverlayLineRenderer, null)],
-            ['canvas Routes bordure', safe(() => roadOverlayCasingRenderer, null)]
-        ].forEach(([label, renderer]) => {
-            if (!renderer || renderer.__npfDiagWrapped) return;
-            renderer.__npfDiagWrapped = true;
-            ['_update', '_redraw'].forEach(method => {
-                const original = renderer[method];
-                if (typeof original !== 'function') return;
-                const name = `${label} ${method}`;
-                renderer[method] = function (...args) {
-                    const t0 = now();
-                    try {
-                        return original.apply(this, args);
-                    } finally {
-                        const t1 = now();
-                        if (label === 'canvas HT' && method === '_update') state.lastHtCanvasUpdateAt = t1;
-                        recordActivity(name, t0, t1, false, { gpsPart: true });
-                        const eco = ecoStat();
-                        eco.canvasCalls += 1;
-                        eco.canvasMs += t1 - t0;
-                        if (t1 - t0 > eco.canvasMax) eco.canvasMax = t1 - t0;
-                        const canvas = this._container;
-                        if (canvas) {
-                            const stat = state.fnStats.get(name);
-                            if (stat) stat.info = `${canvas.width}×${canvas.height}`;
-                        }
-                    }
-                };
-            });
-        });
     };
 
     /* ---------- Chaîne GPS (I1) ---------- */
@@ -1659,10 +1363,7 @@ const NPF_DIAG_DETAIL = (() => {
                 const since = at => (at === null ? null : round(t - at));
                 pushCapped(state.slowReadBatches, {
                     at: Date.now(), endT: t, n: 1, maxMs: round(ms), ht: layers.ht, routes: layers.routes,
-                    map: mapName, form,
-                    sinceHtCanvasUpdate: since(state.lastHtCanvasUpdateAt),
-                    sinceHtPaneToggle: since(state.lastHtPaneToggleAt),
-                    htPaneVisible: state.lastHtPaneVisible
+                    map: mapName, form
                 }, 30);
             }
         }
@@ -2100,216 +1801,12 @@ const NPF_DIAG_DETAIL = (() => {
 
     /* ---------- Restitutions ---------- */
 
-    const finishRestore = (ctx, info) => {
-        ctx.tEnd = info.tEnd;
-        const cancelled = safe(() => (
-            ctx.token !== npfMapOverlayPriorityToken || npfMapOverlayPriorityActive
-        ), false);
-        /* Fin VFR = début HT (ou Routes) ; fin HT = début Routes. */
-        let vfrMs = null;
-        let htMs = null;
-        let routesMs = null;
-        if (ctx.tTiles != null) {
-            const vfrEnd = ctx.tHtStart ?? ctx.tRoutesStart ?? ctx.tVfr ?? ctx.tEnd;
-            const htEnd = ctx.tHt ?? ctx.tRoutesStart ?? (ctx.tHtStart != null ? ctx.tEnd : vfrEnd);
-            vfrMs = round(vfrEnd - ctx.tTiles);
-            htMs = round(htEnd - vfrEnd);
-            routesMs = round(ctx.tEnd - htEnd);
-        }
-        if (!ctx.routes && safe(() => showRoadOverlayLayer && getRoadOverlayZoomTier() === 0, false)) {
-            ctx.routes = 'niveau 0';
-        }
-        const entry = {
-            t: round(ctx.t0),
-            at: wallAt(ctx.t0),
-            reason: String(ctx.reason || ''),
-            gestures: ctx.gestures,
-            sinceMoveEnd: ctx.sinceMoveEnd,
-            totalMs: round(ctx.tEnd - ctx.t0),
-            tilesMs: ctx.tTiles != null ? round(ctx.tTiles - ctx.t0) : round(ctx.tEnd - ctx.t0),
-            vfrMs,
-            htMs,
-            routesMs,
-            ht: ctx.ht || (safe(() => showHighVoltageLinesLayer, false) ? '—' : 'OFF'),
-            routes: ctx.routes || (safe(() => showRoadOverlayLayer, false) ? '—' : 'OFF'),
-            outcome: cancelled
-                ? `annulée pendant ${getRestoreStageName(ctx)}`
-                : 'terminée'
-        };
-        state.restoreCount += 1;
-        pushCapped(state.restores, entry, LIMITS.restores);
-        if (state.currentRestore === ctx) state.currentRestore = null;
-        if (!cancelled) scheduleCanvasMemorySample('après restitution', 300);
-    };
-
-    const restoreOf = token => {
-        const ctx = state.currentRestore;
-        return ctx && ctx.token === token ? ctx : null;
-    };
-
     /* ---------- HT ---------- */
 
-    const finishHt = info => {
-        const before = info.before || {};
-        state.htInProgress = false;
-        const layerAfter = safe(() => highVoltageLinesRenderedGeoJsonLayer, null);
-        const source = String(info.args?.[0] || 'refresh');
-        let decision;
-        if (!safe(() => showHighVoltageLinesLayer, false)) decision = 'OFF';
-        else if (safe(() => highVoltageLinesScaleSuppressed, false)) decision = 'masqué 50 NM';
-        else if (layerAfter !== before.layer) decision = layerAfter ? 'reconstruit' : 'vidé';
-        else if (safe(() => highVoltageLinesRefreshToken, 0) !== before.token + 1) decision = 'interrompu';
-        else decision = 'inchangé';
-
-        if (decision === 'reconstruit') state.htRenderedZoomBand = before.band;
-        if (decision === 'OFF' || (decision === 'inchangé' && info.tEnd - info.t0 < 1)) return;
-
-        const wait = state.lastWaitByLabel.HT;
-        const waitMs = wait && wait.t0 >= info.t0 ? round(wait.tEnd - wait.t0) : 0;
-        const workMs = wait && wait.t0 >= info.t0 ? round(info.tEnd - wait.tEnd) : round(info.tEnd - info.t0);
-        const reason = decision === 'reconstruit'
-            ? `toujours reconstruit · réutilisable=${before.reusable ? 'oui' : 'non'}`
-            : '';
-        state.htCount += 1;
-        pushCapped(state.htRebuilds, {
-            t: round(info.t0),
-            at: wallAt(info.t0),
-            source,
-            zoom: before.zoom,
-            decision,
-            reason,
-            waitMs,
-            workMs,
-            totalMs: round(info.tEnd - info.t0),
-            rendered: safe(() => Number(highVoltageLinesRenderedFeatureCount || 0), 0)
-        }, LIMITS.ht);
-
-        const ctx = state.currentRestore;
-        if (ctx && source.startsWith('overlay-priority')) {
-            ctx.tHt = info.tEnd;
-            ctx.ht = decision + (reason ? ` (${reason})` : '');
-        }
-    };
 
     /* ---------- Routes ---------- */
 
-    const startRoutes = args => {
-        const ctx = {
-            source: String(args?.[0] || 'refresh'),
-            t0: now(),
-            token: safe(() => roadOverlayRefreshToken, 0),
-            tier: safe(() => getRoadOverlayZoomTier(), null),
-            loadedTier: safe(() => roadOverlayLoadedZoomTier, null),
-            coverageValid: safe(() => isRoadOverlayCoverageValidForCurrentView(), false),
-            hadParts: safe(() => loadedRoadOverlayParts.size > 0, false),
-            readMs: 0, readParts: 0, worksetParts: 0, ram: 0, storage: 0, cells: 0,
-            filterMs: 0, buildMs: 0, labelsMs: 0, clearMs: 0, loadParts: 0, cleared: false
-        };
-        state.currentRoutes = ctx;
-        const restore = state.currentRestore;
-        if (restore && ctx.source.startsWith('overlay-priority') && restore.tRoutesStart == null) {
-            restore.tRoutesStart = ctx.t0;
-        }
-        return ctx;
-    };
-
-    const finishRoutes = info => {
-        const ctx = info.before;
-        if (!ctx) return;
-        const t1 = info.tEnd;
-        ctx.tEnd = t1;
-        const interrupted = safe(() => roadOverlayRefreshToken, 0) !== ctx.token + 1;
-        const wait = state.lastWaitByLabel.Routes;
-        const waitMs = wait && wait.t0 >= ctx.t0 ? round(wait.tEnd - wait.t0) : 0;
-        const tileWaitFailed = !!(wait && wait.t0 >= ctx.t0 && !wait.ok);
-        let decision;
-        let reason = '';
-        if (!safe(() => showRoadOverlayLayer, false)) decision = 'OFF';
-        else if (ctx.tier === 0) decision = ctx.hadParts || ctx.cleared ? 'niveau 0 : vidé' : 'niveau 0';
-        else if (ctx.loadParts > 0 || ctx.cleared) {
-            decision = interrupted ? 'reconstruction interrompue' : 'reconstruit';
-            if (ctx.tier !== ctx.loadedTier) reason = 'changement de niveau';
-            else if (!ctx.coverageValid) reason = 'sortie de couverture';
-            else if (ctx.source !== 'map-change') reason = `forcé (${ctx.source})`;
-            else reason = 'sources non couvrantes';
-        } else if (tileWaitFailed) decision = 'reporté (tuiles)';
-        else if (interrupted) decision = 'interrompu';
-        else decision = ctx.labelsMs > 0 ? 'réutilisé (cartouches refaits)' : 'réutilisé (couverture valide)';
-
-        if (state.currentRoutes === ctx) state.currentRoutes = null;
-        if (decision === 'OFF') return;
-        if (decision === 'niveau 0' && t1 - ctx.t0 < 1) return;
-
-        state.routesCount += 1;
-        pushCapped(state.routesRebuilds, {
-            t: round(ctx.t0),
-            at: wallAt(ctx.t0),
-            source: ctx.source,
-            tier: ctx.tier,
-            decision,
-            reason,
-            waitMs,
-            readMs: round(ctx.readMs),
-            readParts: ctx.readParts,
-            worksetParts: ctx.worksetParts,
-            cells: ctx.cells,
-            ram: ctx.ram,
-            storage: ctx.storage,
-            filterMs: round(ctx.filterMs),
-            buildMs: round(ctx.buildMs),
-            labelsMs: round(ctx.labelsMs),
-            clearMs: round(ctx.clearMs),
-            totalMs: round(t1 - ctx.t0),
-            rendered: safe(() => getNpfRenderedRoadFeatureCount(), 0)
-        }, LIMITS.routes);
-
-        const restore = state.currentRestore;
-        if (restore && ctx.source.startsWith('overlay-priority')) {
-            restore.routes = decision + (reason ? ` (${reason})` : '');
-        }
-    };
-
     /* ---------- Cache des cellules Routes ---------- */
-
-    const estimateCellBytes = payload => {
-        let bytes = 200;
-        const entries = Array.isArray(payload?.e) ? payload.e : [];
-        for (let index = 0; index < entries.length; index += 1) {
-            const geometry = entries[index]?.[2]?.geometry;
-            const coordinates = geometry?.coordinates;
-            let points = 0;
-            let lines = 0;
-            if (geometry?.type === 'LineString' && Array.isArray(coordinates)) {
-                points = coordinates.length;
-                lines = 1;
-            } else if (geometry?.type === 'MultiLineString' && Array.isArray(coordinates)) {
-                coordinates.forEach(line => {
-                    points += Array.isArray(line) ? line.length : 0;
-                    lines += 1;
-                });
-            }
-            /* Estimation : entrée + emprise + objet feature/propriétés + points. */
-            bytes += 64 + 72 + 240 + points * 48 + lines * 32;
-        }
-        return bytes;
-    };
-
-    const refreshCellBytes = () => {
-        const ram = safe(() => roadOverlaySpatialCellRam, null);
-        if (!ram) return;
-        let total = 0;
-        state.cellBytesByKey.forEach((bytes, key) => {
-            if (!ram.has(key)) {
-                state.cellBytesByKey.delete(key);
-                return;
-            }
-            total += bytes;
-        });
-        const cache = state.cellCache;
-        cache.estimatedBytes = total;
-        if (total > cache.peakBytes) cache.peakBytes = total;
-        cache.peakCells = Math.max(cache.peakCells, ram.size);
-    };
 
     /* ---------- Repères utilisateur ---------- */
 
@@ -2333,17 +1830,14 @@ const NPF_DIAG_DETAIL = (() => {
         const simple = [
             'loadCommunesData', 'drawPermanentAirportMarkers',
             'applyPelicanVisualScale', 'setupGpsResumeHandlers', 'primeGpsFromStoredPosition',
-            'requestOneShotGps', 'restartLiveGpsWatch', 'displayCommuneDetails',
-            'drawNpfRunwayMapLayer', 'drawFireHistoryMarkers', 'redrawGaarCircuits',
+            'requestOneShotGps', 'restartLiveGpsWatch', 'displayCommuneDetails', 'drawFireHistoryMarkers', 'redrawGaarCircuits',
             'initializeTeamChat', 'initializeSiaSystem', 'ensureCommunesLayerDataLoaded',
             'loadCommunesAliases', 'displayInstalledMaps', 'initDB',
             'reconcileVacInstalledIndexFromDb', 'checkVacUpdatesAtStartup', 'refreshUI',
             'refreshBriefingDocMapButtons', 'reconcileNpfNotamsCoverageFromLocalRecord',
-            'drawWaterPointMarkersForCommune', 'refreshNearestCommuneDisplayFromKnownGps',
-            'refreshAirportOperationalLabels', 'renderVisibleCommuneLayers',
-            'renderVisibleCommuneLabels', 'refreshSiaLayers', 'loadHighVoltageLinesLayerData',
+            'drawWaterPointMarkersForCommune', 'refreshNearestCommuneDisplayFromKnownGps', 'renderVisibleCommuneLayers',
+            'renderVisibleCommuneLabels', 'loadHighVoltageLinesLayerData',
             'toggleHighVoltageLinesLayer', 'toggleRoadOverlayLayer',
-            'suppressHighVoltageLinesForWideScale', 'clearRoadOverlayRenderedPartsProgressively'
         ];
         simple.forEach(name => wrapGlobal(name));
 
@@ -2541,14 +2035,6 @@ const NPF_DIAG_DETAIL = (() => {
             'buildOwnGpsIcon', 'applyOwnGpsPlaneHeading', 'handleNpfFirePelicAutoCycle'
         ].forEach(name => wrapGlobal(name, { noStartup: true, gpsPart: true }));
 
-        /* v17.34 — vérification des tuiles (getBoundingClientRect sur chaque
-         * tuile) : appels, durée, tuiles, appelant. Mesure seule. */
-        wrapGlobal('getVisibleBaseTileLoadStateForSia', {
-            noStartup: true,
-            activityMinMs: 8,
-            before: () => currentWaitCaller(),
-            after: recordTileCheck
-        });
 
         /* v17.33 — I4 : instantanés DIAG (dont ceux qui mesurent les tuiles). */
         wrapGlobal('getNpfStartupDiagnosticOverlaySnapshot', { noStartup: true, gpsPart: true });
@@ -2564,10 +2050,8 @@ const NPF_DIAG_DETAIL = (() => {
          * terrains proches de la vue, visibles dans « en cours » des blocages. */
         wrapGlobal('runNpfMapGestureResumeStep', { noStartup: true });
         wrapGlobal('processNpfAirportMarkerViewChunk', { noStartup: true, activityMinMs: 4 });
-        /* v18.25 — carte GPU : contrôle toutes les 0,5 s, vue rendue à la carte actuelle, feu / PÉLIC / traits relus. */
+        /* v18.25 — carte NG : contrôle toutes les 0,5 s, vue rendue à la carte actuelle, feu / PÉLIC / traits relus. */
         ['ticNpfCarteGpu', 'poserNpfCarteGpuVue', 'majNpfCarteGpuFeu'].forEach(name => wrapGlobal(name, { noStartup: true, activityMinMs: 8 }));
-        /* v17.52 — pose des bordures intérieures des zones SIA par lots. */
-        wrapGlobal('runSiaInnerBandsStep', { noStartup: true, activityMinMs: 4 });
 
         wrapGlobal('initMap', { after: () => installMapHooks() });
 
@@ -2599,179 +2083,19 @@ const NPF_DIAG_DETAIL = (() => {
             }
         });
 
-        const waitWrapper = (name, labelOf, layerWaitName = null) => wrapGlobal(name, {
+        const waitWrapper = (name, labelOf) => wrapGlobal(name, {
             noStartup: true,
             before: args => ({
-                tiles: getTileState(),
-                wait: layerWaitName ? startLayerWait(layerWaitName, args) : null
+                tiles: getTileState()
             }),
             after: info => {
                 recordWait(labelOf(info.args), info);
-                if (info.before?.wait) finishLayerWait(info.before.wait, info);
             }
         });
         waitWrapper('waitForNpfStartupFirstTile', () => 'première tuile');
         waitWrapper('waitForNpfStartupMapPriorityRelease', () => 'priorité fond de carte');
-        waitWrapper('waitForNpfLayerActivationTileWindow', args => String(args?.[0] || 'activation'), 'activation');
-        waitWrapper('waitForNpfHeavyOverlayTileWindow', args => String(args?.[0] || 'calque lourd'), 'fenêtre lourde');
         waitWrapper('waitForNpfVisibleBaseTilesReady', () => 'tuiles visibles');
 
-        wrapGlobal('runNpfMapOverlayPriorityRestore', {
-            before: args => {
-                const ctx = {
-                    token: args?.[0],
-                    reason: args?.[1],
-                    t0: now(),
-                    gestures: state.gesturesSinceRestore,
-                    sinceMoveEnd: state.lastMoveEndAt ? round(now() - state.lastMoveEndAt) : null,
-                    tTiles: null, tVfr: null, tHtStart: null, tHt: null, tRoutesStart: null,
-                    ht: null, routes: null
-                };
-                state.gesturesSinceRestore = 0;
-                state.currentRestore = ctx;
-                return ctx;
-            },
-            after: info => finishRestore(info.before, info)
-        });
-        wrapGlobal('waitForNpfMapOverlayPriorityTilesSettled', {
-            noStartup: true,
-            before: () => ({ tiles: getTileState(), wait: startLayerWait('restitution', null) }),
-            after: info => {
-                recordWait('priorité carte (restitution)', info);
-                if (info.before?.wait) finishLayerWait(info.before.wait, info);
-                const ctx = restoreOf(info.args?.[0]);
-                if (ctx) ctx.tTiles = info.tEnd;
-            }
-        });
-        wrapGlobal('waitForNpfMapOverlayPrioritySiaIdle', {
-            after: info => {
-                const ctx = restoreOf(info.args?.[0]);
-                if (ctx) ctx.tVfr = info.tEnd;
-            }
-        });
-
-        wrapGlobal('refreshVisibleHighVoltageLines', {
-            before: args => {
-                state.htInProgress = true;
-                const ctx = state.currentRestore;
-                if (ctx && String(args?.[0] || '').startsWith('overlay-priority') && ctx.tHtStart == null) {
-                    ctx.tHtStart = now();
-                }
-                const zoom = safe(() => Number(map.getZoom()), null);
-                const band = getHtZoomBand(zoom);
-                return {
-                    zoom,
-                    band,
-                    layer: safe(() => highVoltageLinesRenderedGeoJsonLayer, null),
-                    token: safe(() => highVoltageLinesRefreshToken, 0),
-                    reusable: safe(() => (
-                        isHighVoltageCoverageValidForCurrentView()
-                        && state.htRenderedZoomBand === band
-                    ), false)
-                };
-            },
-            after: finishHt
-        });
-
-        wrapGlobal('refreshRoadOverlayVisibleParts', {
-            before: args => startRoutes(args),
-            after: finishRoutes
-        });
-        wrapGlobal('getRoadOverlaySourcePart', {
-            before: args => ({
-                ctx: state.currentRoutes,
-                cached: safe(() => roadOverlaySourceParts.get(args?.[0]?.key), null)
-            }),
-            after: info => {
-                const ctx = info.before?.ctx;
-                if (!ctx || ctx.tEnd) return;
-                const record = info.value;
-                if (record && record === info.before.cached) {
-                    ctx.worksetParts += 1;
-                    return;
-                }
-                ctx.readMs += info.tEnd - info.t0;
-                ctx.readParts += 1;
-                const stats = record?.geojson?.__npfSpatialStats;
-                if (stats) {
-                    ctx.cells += Number(stats.cells || 0);
-                    ctx.ram += Number(stats.ramHits || 0);
-                    ctx.storage += Number(stats.storageReads || 0);
-                }
-            }
-        });
-        wrapGlobal('buildRoadOverlayGeojsonForTierAndBounds', {
-            before: () => state.currentRoutes,
-            after: info => { if (info.before) info.before.filterMs += info.tEnd - info.t0; }
-        });
-        wrapGlobal('loadRoadOverlayPart', {
-            before: () => {
-                const ctx = state.currentRoutes;
-                return ctx ? { ctx, readMs: ctx.readMs, filterMs: ctx.filterMs } : null;
-            },
-            after: info => {
-                const before = info.before;
-                if (!before) return;
-                const ctx = before.ctx;
-                ctx.loadParts += 1;
-                ctx.buildMs += Math.max(
-                    0,
-                    (info.tEnd - info.t0) - (ctx.readMs - before.readMs) - (ctx.filterMs - before.filterMs)
-                );
-            }
-        });
-        wrapGlobal('rebuildRoadOverlayLabels', {
-            before: () => state.currentRoutes,
-            after: info => { if (info.before) info.before.labelsMs += info.t1 - info.t0; }
-        });
-        wrapGlobal('clearRoadOverlayRenderedParts', {
-            before: () => state.currentRoutes,
-            after: info => {
-                if (!info.before) return;
-                info.before.clearMs += info.t1 - info.t0;
-                info.before.cleared = true;
-            }
-        });
-
-        wrapGlobal('getRoadOverlaySpatialCellFromRam', {
-            noActivity: true,
-            noStartup: true,
-            after: info => {
-                if (info.value) state.cellCache.hits += 1;
-                else state.cellCache.misses += 1;
-            }
-        });
-        wrapGlobal('setRoadOverlaySpatialCellInRam', {
-            noActivity: true,
-            noStartup: true,
-            before: args => {
-                const key = safe(() => getRoadOverlaySpatialCellRamKey(args[0], args[1], args[2]), null);
-                return {
-                    key,
-                    size: safe(() => roadOverlaySpatialCellRam.size, 0),
-                    existed: safe(() => roadOverlaySpatialCellRam.has(key), false),
-                    bytes: estimateCellBytes(args?.[3])
-                };
-            },
-            after: info => {
-                const before = info.before;
-                if (!before) return;
-                const cache = state.cellCache;
-                const sizeAfter = safe(() => roadOverlaySpatialCellRam.size, 0);
-                cache.insertions += 1;
-                cache.evictions += Math.max(0, before.size + (before.existed ? 0 : 1) - sizeAfter);
-                if (before.key) state.cellBytesByKey.set(before.key, before.bytes);
-                refreshCellBytes();
-            }
-        });
-        wrapGlobal('clearRoadOverlaySpatialRamCaches', {
-            noActivity: true,
-            after: () => {
-                state.cellCache.clears += 1;
-                state.cellBytesByKey.clear();
-                state.cellCache.estimatedBytes = 0;
-            }
-        });
     };
 
     try { installWrappers(); } catch (error) { console.warn('[NPF DIAG] Enveloppes v17.32 :', error); }
@@ -2797,8 +2121,6 @@ const NPF_DIAG_DETAIL = (() => {
         });
     }, 0);
     try {
-        [5000, 10000, 20000].forEach(delay => scheduleCanvasMemorySample(`démarrage +${delay / 1000} s`, delay));
-        setInterval(() => scheduleCanvasMemorySample('intervalle 30 s'), 30000);
     } catch (_) {}
 
     return {
@@ -2807,7 +2129,6 @@ const NPF_DIAG_DETAIL = (() => {
         recordGesture,
         getMapMotionExtraMetrics,
         isUserMapContactRecent,
-        sampleCanvasMemory,
         wallAt,
         tileLookupStart,
         tileLookupError,
@@ -2824,16 +2145,6 @@ const NPF_DIAG_DETAIL = (() => {
             const name = String(item?.nom_standard || item?.name || 'feu').slice(0, 60);
             pushCapped(state.fireSelections, { at: Date.now(), t: round(now()), origin: String(origin || '—'), name }, 20);
             safe(() => npfDiagSiaInteraction('SÉLECTION FEU', `${origin} · ${name}`, null));
-        },
-        restoreTimeout: (kind, waitedMs, tiles) => {
-            pushCapped(state.restoreTimeouts, {
-                at: Date.now(),
-                kind: String(kind || '—'),
-                ms: round(waitedMs),
-                zoom: safe(() => Number(map.getZoom()), null),
-                fond: String(getPackKey()).slice(0, 60),
-                tiles: tiles ? (Number(tiles.loaded) || 0) + '/' + (Number(tiles.total) || 0) : '—'
-            }, 20);
         },
         bannerShown: text => {
             const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
@@ -2995,10 +2306,6 @@ function appendNpfDiagV1746HeaderLines(lines) {
     } catch (_) {}
 }
 
-/* v17.41 — délai de restitution dépassé (appelé par le séquenceur, src/080). */
-function npfDiagRestoreWaitTimeout(kind, waitedMs, tiles) {
-    try { NPF_DIAG_DETAIL.restoreTimeout(kind, waitedMs, tiles); } catch (_) {}
-}
 
 /* v17.40 — sélection d'un feu (src/050) et bandeau d'information (src/050). */
 function npfDiagFireSelected(origin, item) {
@@ -3046,17 +2353,7 @@ function npfDiagIsManualGestureInProgress() {
 
 /* v17.33 — D1 : tuiles chargées du niveau courant, sans mesure DOM. */
 function npfDiagCountLoadedCurrentTiles() {
-    try {
-        let loaded = 0;
-        const tiles = baseTileLayer && baseTileLayer._tiles ? baseTileLayer._tiles : {};
-        for (const key in tiles) {
-            const tile = tiles[key];
-            if (tile && tile.current && tile.loaded) loaded += 1;
-        }
-        return loaded;
-    } catch (_) {
-        return 0;
-    }
+    return getNpfCurrentZoomVisibleTileCoverage().loaded;
 }
 
 function npfDiagIsUserMapContactRecent() {
@@ -3078,17 +2375,11 @@ function npfDiagDetailPersistSnapshot() {
             counts: {
                 gestures: s.gestureCount,
                 blocks: s.blockCount,
-                blockMaxMs: Math.round(s.blockMaxMs),
-                restores: s.restoreCount,
-                routes: s.routesCount,
-                ht: s.htCount
+                blockMaxMs: Math.round(s.blockMaxMs)
             },
             gestures: s.gestures.slice(-20),
             firstBlocks: s.firstBlocks.slice(0, 8).filter(item => !s.blocks.slice(-15).includes(item)),
             blocks: s.blocks.slice(-15),
-            restores: s.restores.slice(-12),
-            routes: s.routesRebuilds.slice(-8),
-            ht: s.htRebuilds.slice(-8),
             markers: s.markers.slice(-20),
             simPeriods: s.simPeriods.slice(-10),
             ecoPeriods: s.ecoPeriods.slice(-10),
@@ -3104,14 +2395,11 @@ function npfDiagDetailPersistSnapshot() {
             /* v17.41 — formes courtes pour garder un enregistrement léger. */
             visibility: s.visibilityEvents.slice(-20).map(item => [item.at, item.hidden ? 1 : 0]),
             readerRecoveries: s.readerRecoveries.slice(-10),
-            restoreTimeouts: s.restoreTimeouts.slice(-10),
             lateReads: { ...s.lateReads },
             reference: npfDiagReferenceSummary(),
             /* v17.42 */
             storage: s.storageEvents.slice(-15).map(item => [item.at, item.kind, item.name, item.ms, item.n]),
-            packProbes: s.packProbes.slice(-PACK_PROBE_PERSIST_LIMIT),
-            memoryPeak: s.memoryPeak,
-            cellCache: { ...s.cellCache }
+            packProbes: s.packProbes.slice(-PACK_PROBE_PERSIST_LIMIT)
         };
     } catch (_) {
         return null;
@@ -3133,37 +2421,7 @@ function formatNpfDiagGestureLine(item) {
         + item.source + (item.sim ? ' SIM' : '') + (item.speedKt !== null && item.speedKt !== undefined ? ' ' + item.speedKt + ' kt' : '')
         + ' | ' + item.ms + ' ms · ' + item.ev + ' év. · écart moy ' + item.gapAvg
         + ' / max ' + item.gapMax + ' ms' + (item.g100 ? ' · >100=' + item.g100 : '')
-        + move + zoom + ' | dans zone HT ' + item.ht + ' · Routes ' + item.routes;
-}
-
-function formatNpfDiagRestoreLine(item) {
-    const part = (label, value) => label + ' ' + (value === null || value === undefined ? '—' : value + ' ms');
-    return formatNpfDiagClock(item.at) + ' | + ' + (item.t / 1000).toFixed(2) + ' s | '
-        + item.outcome + ' · ' + item.totalMs + ' ms · ' + item.gestures + ' geste(s)'
-        + (item.sinceMoveEnd !== null && item.sinceMoveEnd !== undefined ? ' · fin geste +' + item.sinceMoveEnd + ' ms' : '')
-        + ' | ' + part('tuiles', item.tilesMs) + ' · ' + part('VFR', item.vfrMs)
-        + ' · ' + part('HT', item.htMs) + ' · ' + part('Routes', item.routesMs)
-        + ' | HT : ' + item.ht + ' | Routes : ' + item.routes;
-}
-
-function formatNpfDiagRoutesLine(item) {
-    return formatNpfDiagClock(item.at) + ' | + ' + (item.t / 1000).toFixed(2) + ' s | '
-        + item.source + ' · niveau ' + item.tier + ' | ' + item.decision
-        + (item.reason ? ' (' + item.reason + ')' : '')
-        + ' | total ' + item.totalMs + ' ms · attente tuiles ' + item.waitMs
-        + ' · vidage ' + item.clearMs
-        + ' · lecture ' + item.readMs + ' (' + item.readParts + ' parties, cellules ram '
-        + item.ram + ' / stockage ' + item.storage + ', ' + item.worksetParts + ' en jeu de travail)'
-        + ' · filtrage ' + item.filterMs + ' · tracés ' + item.buildMs
-        + ' · cartouches ' + item.labelsMs + ' ms | ' + item.rendered + ' segments rendus';
-}
-
-function formatNpfDiagHtLine(item) {
-    return formatNpfDiagClock(item.at) + ' | + ' + (item.t / 1000).toFixed(2) + ' s | '
-        + item.source + ' · zoom ' + item.zoom + ' | ' + item.decision
-        + (item.reason ? ' (' + item.reason + ')' : '')
-        + ' | total ' + item.totalMs + ' ms · attente tuiles ' + item.waitMs + ' · travail ' + item.workMs
-        + ' ms | ' + item.rendered + ' tronçons';
+        + move + zoom;
 }
 
 function formatNpfDiagBlockLine(item) {
@@ -3176,12 +2434,6 @@ function formatNpfDiagBlockLine(item) {
         + (item.eco ? ' · économe ' + item.eco : '');
 }
 
-function formatNpfDiagMemoryLine(item) {
-    return formatNpfDiagClock(item.at) + ' | + ' + (item.t / 1000).toFixed(2) + ' s | ' + item.reason
-        + ' | ' + item.totalMb + ' Mo / ' + item.count + ' canvas | '
-        + (item.items || []).map(canvas => canvas.pane + ' ' + canvas.w + '×' + canvas.h + ' ' + canvas.mb + ' Mo'
-            + (canvas.hidden ? ' (masqué)' : '')).join(' · ');
-}
 
 function formatNpfDiagMarkerLine(item) {
     return 'Repère n°' + item.n + ' | ' + formatNpfDiagClock(item.at) + ' | + ' + (item.t / 1000).toFixed(2) + ' s'
@@ -3192,7 +2444,6 @@ function formatNpfDiagMarkerLine(item) {
 
 function appendNpfDiagDetailExportSections(lines) {
     const s = NPF_DIAG_DETAIL.state;
-    const fmtMb = bytes => (Math.round((Number(bytes) || 0) / 104857.6) / 10) + ' Mo';
 
     lines.push('');
     lines.push('REPÈRES UTILISATEUR (bouton « Repère » du DIAG)');
@@ -3261,69 +2512,7 @@ function appendNpfDiagDetailExportSections(lines) {
     lines.push('Total : ' + s.gestureCount + (s.gestureCount > s.gestures.length ? ' | ' + s.gestures.length + ' derniers listés' : ''));
     s.gestures.forEach(item => lines.push(formatNpfDiagGestureLine(item)));
 
-    lines.push('');
-    lines.push('RESTITUTIONS APRÈS GESTE (tuiles → VFR → HT → Routes)');
-    lines.push('Total : ' + s.restoreCount + (s.restoreCount > s.restores.length ? ' | ' + s.restores.length + ' dernières listées' : ''));
-    s.restores.forEach(item => lines.push(formatNpfDiagRestoreLine(item)));
-
-    lines.push('');
-    lines.push('RECONSTRUCTIONS HT');
-    lines.push('Total : ' + s.htCount);
-    s.htRebuilds.forEach(item => lines.push(formatNpfDiagHtLine(item)));
-
-    lines.push('');
-    lines.push('RECONSTRUCTIONS ROUTES (durées en ms)');
-    lines.push('Total : ' + s.routesCount);
-    s.routesRebuilds.forEach(item => lines.push(formatNpfDiagRoutesLine(item)));
-
-    const cache = s.cellCache;
-    const ramSize = (() => { try { return Number(roadOverlaySpatialCellRam.size || 0); } catch (_) { return 0; } })();
-    const ramLimit = (() => { try { return Number(ROAD_OVERLAY_SPATIAL_RAM_CELL_LIMIT || 0); } catch (_) { return 0; } })();
-    lines.push('');
-    lines.push('CACHE CELLULES ROUTES (RAM)');
-    lines.push(
-        'Taille ' + ramSize + ' / ' + ramLimit + ' cellules (pic ' + cache.peakCells + ')'
-        + ' | lectures RAM ' + cache.hits + ' trouvées / ' + cache.misses + ' absentes'
-        + ' | insertions ' + cache.insertions + ' | évictions ' + cache.evictions
-        + ' | vidages ' + cache.clears
-        + ' | mémoire estimée ' + fmtMb(cache.estimatedBytes) + ' (pic ' + fmtMb(cache.peakBytes) + ')'
-    );
-
-    lines.push('');
-    lines.push('MÉMOIRE DES CALQUES (canvas : largeur × hauteur × 4 octets, densité écran comprise)');
-    const peak = s.memoryPeak;
-    if (peak) {
-        lines.push('Pic de la session : ' + peak.totalMb + ' Mo à + ' + (peak.t / 1000).toFixed(2) + ' s (' + peak.reason + ')');
-        peak.items.forEach(canvas => lines.push(
-            '   ' + canvas.pane + ' | ' + canvas.w + ' × ' + canvas.h + ' | ' + canvas.mb + ' Mo' + (canvas.hidden ? ' | pane masqué' : '')
-        ));
-    }
-    /* Relevés successifs identiques regroupés sur une ligne. */
-    let memoryRun = null;
-    const flushMemoryRun = () => {
-        if (!memoryRun) return;
-        lines.push(
-            formatNpfDiagMemoryLine(memoryRun.first)
-            + (memoryRun.count > 1
-                ? ' | identique ×' + memoryRun.count + ' jusqu’à ' + formatNpfDiagClock(memoryRun.last.at)
-                : '')
-        );
-        memoryRun = null;
-    };
-    s.memorySamples.forEach(item => {
-        const signature = item.totalMb + '|' + item.count;
-        if (memoryRun && memoryRun.signature === signature) {
-            memoryRun.count += 1;
-            memoryRun.last = item;
-            return;
-        }
-        flushMemoryRun();
-        memoryRun = { signature, first: item, last: item, count: 1 };
-    });
-    flushMemoryRun();
-
     appendNpfDiagV1733ExportSections(lines);
-    appendNpfDiagV1734ExportSections(lines);
     appendNpfDiagSimulationSection(lines);
     appendNpfDiagEconomicSection(lines);
     appendNpfDiagLaunchSection(lines);
@@ -3333,18 +2522,14 @@ function appendNpfDiagDetailExportSections(lines) {
     if (typeof appendNpfCalqueNomsDiagLines === 'function') {
         try { appendNpfCalqueNomsDiagLines(lines); } catch (_) {}
     }
-    /* v18.03 — banc de comparaison avec le prototype de carte MapLibre (src/360). */
-    if (typeof appendNpfBancCarteGpuSection === 'function') {
-        try { appendNpfBancCarteGpuSection(lines); } catch (_) {}
-    }
-    /* v18.24 — carte GPU dans l'app (src/450) : mode de carte, mémoire, pertes de contexte, retours automatiques. */
+    /* v18.24 — carte NG dans l'app (src/450) : mode de carte, mémoire, pertes de contexte, retours automatiques. */
     if (typeof appendNpfCarteGpuDiagLines === 'function') {
         try { appendNpfCarteGpuDiagLines(lines); } catch (_) {}
     }
 
     lines.push('');
     lines.push(
-        'Instrumentation v18.33 : ' + s.wrapped.length + ' fonctions suivies'
+        'Instrumentation v18.34 : ' + s.wrapped.length + ' fonctions suivies'
         + (s.missing.length ? ' | absentes : ' + s.missing.join(', ') : '')
     );
 }
@@ -3394,17 +2579,6 @@ function appendNpfDiagV1733ExportSections(lines) {
     lines.push('Positions réelles ignorées pendant la simulation : ' + s.gpsIgnoredDuringSimulation);
 
     const stats = [...s.fnStats.entries()];
-    lines.push('');
-    lines.push('RENDERERS CANVAS (I3) — _update à chaque moveend, _redraw à chaque dessin');
-    const canvasStats = stats.filter(([name]) => name.startsWith('canvas '));
-    if (!canvasStats.length) lines.push('Aucun appel mesuré.');
-    canvasStats
-        .sort((a, b) => b[1].total - a[1].total)
-        .forEach(([name, stat]) => lines.push(
-            '   ' + name + ' | ' + stat.n + ' fois | moy ' + avg(stat.total, stat.n) + ' ms | max ' + r(stat.max)
-            + ' ms | total ' + r(stat.total) + ' ms' + (stat.info ? ' | dernier canvas ' + stat.info : '')
-        ));
-
     lines.push('');
     lines.push('FONCTIONS SUIVIES — 30 PLUS COÛTEUSES (durée synchrone cumulée ; I4 instantanés, I5 trafic / Trafic Moyens Nationaux compris)');
     stats
@@ -3665,11 +2839,6 @@ function formatNpfDiagReaderRecoveryLine(item) {
         + (item.ok ? 'carte reconstruite' : 'secours (carte non reconstruite)');
 }
 
-function formatNpfDiagRestoreTimeoutLine(item) {
-    return '   ' + formatNpfDiagClock(item.at) + ' | délai de restitution dépassé (' + item.kind + ', attente '
-        + item.ms + ' ms) | zoom ' + (item.zoom === null ? '—' : item.zoom) + ' | fond ' + item.fond
-        + ' | tuiles ' + item.tiles;
-}
 
 function formatNpfDiagReadMinuteLine(item) {
     return '   ' + formatNpfDiagClock(item.at) + ' | ' + item.n + ' lectures | médiane '
@@ -3701,10 +2870,7 @@ function formatNpfDiagSlowBatchLine(item) {
     const since = value => (value === null || value === undefined ? 'jamais' : (value / 1000).toFixed(1) + ' s');
     return '   ' + formatNpfDiagClock(item.at) + ' | paquet de ' + item.n + ' lecture(s) | max ' + item.maxMs + ' ms'
         + ' | HT ' + (item.ht ? 'ON' : 'OFF') + ' · Routes ' + (item.routes ? 'ON' : 'OFF')
-        + (item.map ? ' | carte ' + item.map + ' · images ' + formatNpfDiagImageForm(item.form) : '')
-        + ' | dernier redimensionnement du dessin HT il y a ' + since(item.sinceHtCanvasUpdate)
-        + ' | dernier masquage / réaffichage du calque HT il y a ' + since(item.sinceHtPaneToggle)
-        + (item.htPaneVisible === null || item.htPaneVisible === undefined ? '' : ' (calque HT ' + (item.htPaneVisible ? 'affiché' : 'masqué') + ')');
+        + (item.map ? ' | carte ' + item.map + ' · images ' + formatNpfDiagImageForm(item.form) : '');
 }
 
 /* Résumé des 20 premières lectures du pack (appelé par le journal des lancements). */
@@ -3755,9 +2921,6 @@ function appendNpfDiagPackReadSection(lines) {
     lines.push('Récupérations automatiques du lecteur de tuiles (v17.41) :');
     if (!s.readerRecoveries.length) lines.push('   Aucune.');
     s.readerRecoveries.forEach(item => lines.push(formatNpfDiagReaderRecoveryLine(item)));
-    lines.push('Délais de restitution dépassés (v17.41) :');
-    if (!s.restoreTimeouts.length) lines.push('   Aucun.');
-    s.restoreTimeouts.forEach(item => lines.push(formatNpfDiagRestoreTimeoutLine(item)));
     lines.push('Premier plan / arrière-plan (v17.41) :');
     if (!s.visibilityEvents.length) lines.push('   Aucun changement.');
     s.visibilityEvents.forEach(item => lines.push(formatNpfDiagVisibilityLine(item)));
@@ -3892,7 +3055,6 @@ function appendNpfDiagLaunchStorageHeader(lines) {
     try { appendNpfDiagV1746HeaderLines(lines); } catch (_) {}
     try { appendNpfDiagV1749GestureLines(lines); } catch (_) {}
     try { appendNpfDiagV1750VrpLine(lines); } catch (_) {}
-    try { appendNpfDiagV1752TileLine(lines); } catch (_) {}
     try { appendNpfDiagV1753DeclinationLine(lines); } catch (_) {}
     try { appendNpfDiagV1756MemoryLine(lines); } catch (_) {}
     safe_npfDiagBannerHeader(lines);
@@ -4002,8 +3164,6 @@ function appendNpfDiagEconomicSection(lines) {
             + ' | recentrages ' + stat.recenters + ' (' + perMinute(stat.recenters) + ' / min) · évités ' + stat.skipped
             + ' | blocages > 100 ms ' + stat.blocks + ' (' + perMinute(stat.blocks) + ' / min, total ' + r(stat.blockMs) + ' ms, max ' + r(stat.blockMax) + ' ms)'
             + ' | chaîne GPS ' + stat.gpsCycles + ' positions, moy ' + avg(stat.gpsMs, stat.gpsCycles) + ' / max ' + r(stat.gpsMax) + ' ms'
-            + ' | canvas ' + stat.canvasCalls + ' appels, moy ' + avg(stat.canvasMs, stat.canvasCalls) + ' / max ' + r(stat.canvasMax) + ' ms, total ' + r(stat.canvasMs) + ' ms'
-            + ' | attentes HT ' + stat.htWaits + ' dont interrompues ' + stat.htInterrupted
         );
     });
     lines.push('Changements de l\'interrupteur :');
@@ -4014,84 +3174,14 @@ function appendNpfDiagEconomicSection(lines) {
     ));
 }
 
-/* v17.34 — attentes de calque (HT surtout) et vérification des tuiles. */
-function appendNpfDiagV1734ExportSections(lines) {
-    const s = NPF_DIAG_DETAIL.state;
-    const r = value => Math.round(Number(value) || 0);
-    const avg = (total, n) => (n > 0 ? Math.round(total / n) : 0);
-
-    lines.push('');
-    lines.push('ATTENTES HT ET VÉRIFICATION DES TUILES (v17.34, mesure seule)');
-    lines.push('Attentes par fonction et calque (démarrées · prêtes · interrompues | durée moy / max | au départ : suivi GPS, HT ON) :');
-    const totals = Object.entries(s.layerWaitTotals).sort((a, b) => b[1].started - a[1].started);
-    if (!totals.length) lines.push('   Aucune attente.');
-    totals.forEach(([key, total]) => lines.push(
-        '   ' + key + ' | ' + total.started + ' · ' + total.ready + ' · ' + total.interrupted
-        + ' | moy ' + avg(total.totalMs, total.started) + ' / max ' + r(total.maxMs) + ' ms'
-        + ' | suivi GPS ' + total.gpsFollow + ' · HT ON ' + total.htOn
-        + ' | ' + Object.entries(total.reasons).map(([reason, count]) => reason + ' ' + count).join(' · ')
-    ));
-
-    [['réels', s.waitCorrelation, s.gpsRecenterTimes], ['simulés', s.waitCorrelationSim, s.gpsRecenterTimesSim]]
-        .forEach(([title, correlation, times]) => lines.push(
-            'Attentes HT interrompues et recentrages ' + title + ' (±200 ms) : ' + correlation.interrupted + ' interrompues | '
-            + correlation.startNear + ' commencent près d\'un recentrage · ' + correlation.endNear + ' finissent près d\'un recentrage · '
-            + correlation.bothNear + ' les deux | recentrages enregistrés : ' + times.length
-            + ' (au hasard, à 1 recentrage/s : ≈ 40 %)'
-        ));
-
-    const check = s.tileCheck;
-    lines.push(
-        'Vérifications des tuiles (getVisibleBaseTileLoadStateForSia, getBoundingClientRect sur chaque tuile) : '
-        + check.calls + ' appels | moy ' + (check.calls ? (check.totalMs / check.calls).toFixed(1) : '0') + ' ms · max '
-        + r(check.maxMs) + ' ms · total ' + r(check.totalMs) + ' ms | max ' + check.maxPerSecond + ' appels en 1 s'
-        + ' | tuiles mesurées ≈ ' + (check.calls ? Math.round(check.tiles / check.calls) : 0) + ' par appel'
-    );
-    lines.push(
-        '   Appelants : ' + (Object.entries(check.byCaller)
-            .sort((a, b) => b[1] - a[1])
-            .map(([caller, count]) => caller + ' ' + count)
-            .join(' · ') || '—')
-    );
-
-    lines.push('Par minute (heure | suivi GPS · HT | recentrages | attentes HT démarrées / prêtes / interrompues, moy / max | vérifications : appels, total, max, tuiles moy | appelants) :');
-    const minutes = [...s.waitMinutes.values()].filter(bucket => bucket.checks || bucket.htStarted || bucket.recenters);
-    if (!minutes.length) lines.push('   Aucune activité.');
-    minutes.forEach(bucket => lines.push(
-        '   ' + formatNpfDiagClock(bucket.at) + ' | ' + (bucket.gpsFollow ? 'GPS' : '—') + ' · ' + (bucket.htOn ? 'HT' : '—')
-        + ' | ' + bucket.recenters + (bucket.recentersSim ? ' + ' + bucket.recentersSim + ' SIM' : '')
-        + ' | ' + bucket.htStarted + ' / ' + bucket.htReady + ' / ' + bucket.htInterrupted
-        + ', ' + avg(bucket.htWaitMs, bucket.htReady + bucket.htInterrupted) + ' / ' + r(bucket.htWaitMax) + ' ms'
-        + ' | ' + bucket.checks + ', ' + r(bucket.checkMs) + ' ms, ' + r(bucket.checkMax) + ' ms, '
-        + (bucket.checks ? Math.round(bucket.checkTiles / bucket.checks) : 0)
-        + ' | ' + Object.entries(bucket.byCaller).map(([caller, count]) => caller + ' ' + count).join(' · ')
-    ));
-
-    const interrupted = s.layerWaits.filter(item => item.label === 'HT' && item.reason !== 'prête').slice(-20);
-    if (interrupted.length) {
-        lines.push('20 dernières attentes HT interrompues :');
-        interrupted.forEach(item => lines.push(
-            '   ' + formatNpfDiagClock(item.at) + ' | + ' + (item.t / 1000).toFixed(2) + ' s | ' + item.fnName + ' | ' + item.ms + ' ms | '
-            + item.reason + ' | suivi GPS ' + (item.gpsFollow ? 'oui' : 'non') + ' · HT ' + (item.htOn ? 'ON' : 'OFF')
-            + ' | recentrage ±200 ms : début ' + (item.startNear === null ? '?' : (item.startNear ? 'oui' : 'non'))
-            + ' · fin ' + (item.endNear === null ? '?' : (item.endNear ? 'oui' : 'non'))
-        ));
-    }
-}
-
 function appendNpfDiagDetailRestoredSections(lines, detail) {
     if (!detail || typeof detail !== 'object') return;
     const counts = detail.counts || {};
     lines.push('');
     lines.push(
         'Totaux session précédente : ' + (counts.gestures || 0) + ' gestes | '
-        + (counts.blocks || 0) + ' blocages JS > 100 ms (max ≈ ' + (counts.blockMaxMs || 0) + ' ms) | '
-        + (counts.restores || 0) + ' restitutions | ' + (counts.ht || 0) + ' reconstructions HT | '
-        + (counts.routes || 0) + ' reconstructions Routes'
+        + (counts.blocks || 0) + ' blocages JS > 100 ms (max ≈ ' + (counts.blockMaxMs || 0) + ' ms)'
     );
-    if (detail.memoryPeak) {
-        lines.push('Pic mémoire canvas : ' + detail.memoryPeak.totalMb + ' Mo (' + detail.memoryPeak.reason + ')');
-    }
     const section = (title, list, formatter) => {
         if (!Array.isArray(list) || !list.length) return;
         lines.push(title);
@@ -4110,7 +3200,6 @@ function appendNpfDiagDetailRestoredSections(lines, detail) {
     if (detail.reference) lines.push(formatNpfDiagReferenceSummaryLine(detail.reference));
     if (detail.lateReads) lines.push(formatNpfDiagLateReadsLine(detail.lateReads, null));
     section('Récupérations automatiques du lecteur de tuiles :', detail.readerRecoveries, formatNpfDiagReaderRecoveryLine);
-    section('Délais de restitution dépassés :', detail.restoreTimeouts, formatNpfDiagRestoreTimeoutLine);
     section('Premier plan / arrière-plan :', detail.visibility, formatNpfDiagVisibilityLine);
     section('Sondes après un paquet de lectures lent :', detail.packProbes, formatNpfDiagPackProbeLine);
     section('Activité de stockage :', detail.storage, formatNpfDiagStorageEventLine);
@@ -4123,9 +3212,6 @@ function appendNpfDiagDetailRestoredSections(lines, detail) {
     section('Blocages JS > 100 ms (premiers) :', detail.firstBlocks, formatNpfDiagBlockLine);
     section('Blocages JS > 100 ms (derniers) :', detail.blocks, formatNpfDiagBlockLine);
     section('Gestes (derniers) :', detail.gestures, formatNpfDiagGestureLine);
-    section('Restitutions (dernières) :', detail.restores, formatNpfDiagRestoreLine);
-    section('Reconstructions HT (dernières) :', detail.ht, formatNpfDiagHtLine);
-    section('Reconstructions Routes (dernières) :', detail.routes, formatNpfDiagRoutesLine);
 }
 
 function escapeNpfStartupDiagnosticHtml(value) {
@@ -4137,40 +3223,10 @@ function escapeNpfStartupDiagnosticHtml(value) {
         .replace(/'/g, '&#039;');
 }
 
-function getNpfRoadSourceFeatureCount() {
-    let count = 0;
-    try {
-        roadOverlaySourceParts?.forEach?.(record => {
-            count += Number(record?.featureCount || record?.geojson?.features?.length || 0);
-        });
-    } catch (_) {}
-    return count;
-}
 
-function getNpfRenderedRoadFeatureCount() {
-    let count = 0;
-    try {
-        loadedRoadOverlayParts?.forEach?.(record => {
-            count += Number(record?.geojson?.features?.length || 0);
-        });
-    } catch (_) {}
-    return count;
-}
-
+/* Dalles du fond nécessaires à l'écran (carte NG). */
 function getNpfRetainedBaseTileCount() {
-    try {
-        return Number(Object.keys(baseTileLayer?._tiles || {}).length || 0);
-    } catch (_) {
-        return 0;
-    }
-}
-
-function getNpfBaseTileDomCount() {
-    try {
-        return Number(baseTileLayer?.getContainer?.()?.querySelectorAll?.('.leaflet-tile')?.length || 0);
-    } catch (_) {
-        return 0;
-    }
+    return getNpfCurrentZoomVisibleTileCoverage().total;
 }
 
 function getNpfStartupDiagnosticOverlaySnapshot(options = {}) {
@@ -4199,17 +3255,10 @@ function getNpfStartupDiagnosticOverlaySnapshot(options = {}) {
     return {
         routes: showRoadOverlayLayer ? 'ON' : 'OFF',
         routesInstalledParts: roadOverlayInstalledParts,
-        routesRenderedLines: Number(roadOverlayLineLayer?.getLayers?.().length || 0),
-        routesSourceSegments: getNpfRoadSourceFeatureCount(),
-        routesRenderedSegments: getNpfRenderedRoadFeatureCount(),
-        routesRenderedLabels: Number(roadOverlayLabelsLayer?.getLayers?.().length || 0),
         ht: showHighVoltageLinesLayer ? 'ON' : 'OFF',
         htLoaded: hasLoadedHighVoltageLines ? 'OUI' : 'NON',
         htSegments: Number(highVoltageLinesFeatureCount || 0),
-        htRenderedSegments: Number(highVoltageLinesRenderedFeatureCount || 0),
-        htRenderedGroups: Number(highVoltageLinesRenderedGeoJsonLayer?.getLayers?.().length || 0),
         tilesRetained: getNpfRetainedBaseTileCount(),
-        tilesDom: getNpfBaseTileDomCount(),
         tilesVisible: layoutFree
             ? npfDiagCountLoadedCurrentTiles()
             : (typeof countVisibleLoadedBaseTiles === 'function' ? countVisibleLoadedBaseTiles() : 0),
@@ -4222,25 +3271,11 @@ function getNpfStartupDiagnosticOverlaySnapshot(options = {}) {
         npfViewEpoch: Number(directOfflineTileViewPriorityEpoch || 0),
         tileBlobCache: Number(directOfflineTileBlobCache?.size || 0),
         tileMainRamHits: Number(directOfflineNpfMainRamHitCount || 0),
-        tileZoomReturnCache: Number(directOfflineNpfZoomReturnBlobCache?.size || 0),
-        tileZoomReturnHits: Number(directOfflineNpfZoomReturnCacheHitCount || 0),
         tileIndexedDbLookups: Number(directOfflineNpfIndexedDbLookupCount || 0),
-        gpsTileRepairChecks: Number(npfGpsTileRepairCheckCount || 0),
-        gpsTileRepairTriggers: Number(npfGpsTileRepairTriggeredCount || 0),
-        gpsTileRepairRecovered: Number(npfGpsTileRepairRecoveredCount || 0),
-        gpsTileRepairFallbackRedraws: Number(npfGpsTileRepairFallbackRedrawCount || 0),
-        leafletLayers: (() => {
+        objetsPoses: (() => {
             try { return Number(Object.keys(map?._layers || {}).length || 0); }
             catch (_) { return 0; }
         })(),
-        runwayLayers: Number(npfRunwayMapLayer?.getLayers?.().length || 0),
-        siaLayers: Number(siaLayerGroup?.getLayers?.().length || 0),
-        siaZones: Number(siaRenderedDiagnosticCounts?.zones || 0),
-        siaTerrains: Number(siaRenderedDiagnosticCounts?.terrains || 0),
-        siaVrp: Number(siaRenderedDiagnosticCounts?.vrp || 0),
-        siaOtherPoints: Number(siaRenderedDiagnosticCounts?.otherPoints || 0),
-        siaDecorations: Number(siaRenderedDiagnosticCounts?.decorations || 0),
-        siaTouchEntries: Number(siaRenderedDiagnosticCounts?.touchEntries || 0),
         departmentsLoaded: hasLoadedDepartments ? 'OUI' : 'NON',
         departmentsVisible: areDepartmentsVisible ? 'OUI' : 'NON'
     };
@@ -4271,8 +3306,6 @@ function recordNpfStartupDiagnosticOverlaySnapshot(detail = '') {
 /* v17.34 — champs utiles à la synthèse et au tri, lus sans mesure DOM. */
 function getNpfDiagLightOverlayMetrics() {
     return {
-        htRenderedSegments: Number(highVoltageLinesRenderedFeatureCount || 0),
-        routesRenderedSegments: getNpfRenderedRoadFeatureCount(),
         tilesVisible: npfDiagCountLoadedCurrentTiles(),
         tilesMeasure: 'sans-DOM',
         npfReadsActive: Number(directOfflineNpfActiveReads || 0),
@@ -4283,21 +3316,6 @@ function getNpfDiagLightOverlayMetrics() {
     };
 }
 
-/*
- * v17.34 — champ « tilesVisible » des événements DIAG : en suivi GPS, hors
- * geste, compté sans mesure DOM (et marqué). Valeur DIAG seulement : aucune
- * décision de l'application ne l'utilise.
- */
-function npfDiagTilesVisibleFields() {
-    if (npfDiagIsGpsFollowActive() && !npfDiagIsManualGestureInProgress()) {
-        return { tilesVisible: npfDiagCountLoadedCurrentTiles(), tilesMeasure: 'sans-DOM' };
-    }
-    return { tilesVisible: typeof countVisibleLoadedBaseTiles === 'function' ? countVisibleLoadedBaseTiles() : 0 };
-}
-function npfDiagTilesVisibleLabel() {
-    const fields = npfDiagTilesVisibleFields();
-    return String(fields.tilesVisible) + (fields.tilesMeasure ? ' (sans-DOM)' : '');
-}
 
 /* v17.34 — suivi GPS centré actif. */
 function npfDiagIsGpsFollowActive() {
@@ -4429,7 +3447,7 @@ function scheduleNpfPanJankCorrelation(sample, endedAt, endSnapshot) {
                 `Routes=${componentStats.Routes.count}/${Math.round(componentStats.Routes.maxMs)}ms`,
                 `HT=${componentStats.HT.count}/${Math.round(componentStats.HT.maxMs)}ms`,
                 `GPS=${gpsPositionsDelta}`,
-                `Leaflet=${Number(startSnapshot.leafletLayers || 0)}→${Number(finalSnapshot.leafletLayers || 0)}`
+                `objets=${Number(startSnapshot.objetsPoses || 0)}→${Number(finalSnapshot.objetsPoses || 0)}`
             ].join(' · ');
 
             npfDiagSiaInteraction(
@@ -4456,13 +3474,9 @@ function scheduleNpfPanJankCorrelation(sample, endedAt, endSnapshot) {
                     tileRetriesDelta: delta('npfTileRetries'),
                     tilesVisibleStart: Number(startSnapshot.tilesVisible || 0),
                     tilesVisibleEnd: Number(finalSnapshot.tilesVisible || 0),
-                    routesSourceDelta: delta('routesSourceSegments'),
-                    routesRenderedDelta: delta('routesRenderedSegments'),
-                    htRenderedDelta: delta('htRenderedSegments'),
-                    siaLayersDelta: delta('siaLayers'),
                     gpsPositionsDelta,
-                    leafletLayersStart: Number(startSnapshot.leafletLayers || 0),
-                    leafletLayersEnd: Number(finalSnapshot.leafletLayers || 0),
+                    objetsDebut: Number(startSnapshot.objetsPoses || 0),
+                    objetsFin: Number(finalSnapshot.objetsPoses || 0),
                     siaEvents: componentStats.SIA.count,
                     siaEventMaxMs: Math.round(componentStats.SIA.maxMs),
                     routeEvents: componentStats.Routes.count,
@@ -4503,17 +3517,10 @@ function getNpfStartupDiagnosticRuntimeInfo() {
         directMisses: typeof directOfflineTileMissCount === 'number' ? directOfflineTileMissCount : null,
         roadOverlaySelected: layers.routes,
         roadOverlayInstalledParts: layers.routesInstalledParts,
-        roadOverlayRenderedLines: layers.routesRenderedLines,
-        roadOverlaySourceSegments: layers.routesSourceSegments,
-        roadOverlayRenderedSegments: layers.routesRenderedSegments,
-        roadOverlayRenderedLabels: layers.routesRenderedLabels,
         highVoltageSelected: layers.ht,
         highVoltageLoaded: layers.htLoaded,
         highVoltageFeatureCount: layers.htSegments,
-        highVoltageRenderedFeatureCount: layers.htRenderedSegments,
-        highVoltageRenderedGroupCount: layers.htRenderedGroups,
         retainedTileCount: layers.tilesRetained,
-        tileDomCount: layers.tilesDom,
         visibleTileCount: layers.tilesVisible,
         npfReadsActive: layers.npfReadsActive,
         npfReadsQueued: layers.npfReadsQueued,
@@ -4523,22 +3530,8 @@ function getNpfStartupDiagnosticRuntimeInfo() {
         npfViewEpoch: layers.npfViewEpoch,
         tileBlobCacheSize: layers.tileBlobCache,
         tileMainRamHits: layers.tileMainRamHits,
-        tileZoomReturnCacheSize: layers.tileZoomReturnCache,
-        tileZoomReturnCacheHits: layers.tileZoomReturnHits,
         tileIndexedDbLookups: layers.tileIndexedDbLookups,
-        gpsTileRepairChecks: layers.gpsTileRepairChecks,
-        gpsTileRepairTriggers: layers.gpsTileRepairTriggers,
-        gpsTileRepairRecovered: layers.gpsTileRepairRecovered,
-        gpsTileRepairFallbackRedraws: layers.gpsTileRepairFallbackRedraws,
-        leafletLayerCount: layers.leafletLayers,
-        runwayLayerCount: layers.runwayLayers,
-        siaLayerCount: layers.siaLayers,
-        siaZoneCount: layers.siaZones,
-        siaTerrainCount: layers.siaTerrains,
-        siaVrpCount: layers.siaVrp,
-        siaOtherPointCount: layers.siaOtherPoints,
-        siaDecorationLayerCount: layers.siaDecorations,
-        siaTouchEntryCount: layers.siaTouchEntries,
+        objetsPoses: layers.objetsPoses,
         lastLocalitySearchDiagnostic: npfLastLocalitySearchDiagnostic,
         vacInstalledCount: Number(vacInstalledOaciSet?.size || 0),
         vacAvailableCount: Math.max(0, Number(localStorage.getItem(VAC_EXPECTED_COUNT_KEY)) || 0),
@@ -4650,20 +3643,13 @@ function buildNpfStartupDiagnosticExportText() {
     lines.push(
         'Détail couches : '
         + runtime.roadOverlayInstalledParts + ' parties routes installées | '
-        + runtime.roadOverlayRenderedLines + ' groupes routes / '
-        + runtime.roadOverlaySourceSegments + ' segments source chargés / '
-        + runtime.roadOverlayRenderedSegments + ' segments rendus / '
-        + runtime.roadOverlayRenderedLabels + ' cartouches | '
         + 'HT chargées ' + runtime.highVoltageLoaded + ' | '
-        + runtime.highVoltageFeatureCount + ' tronçons HT connus | '
-        + runtime.highVoltageRenderedFeatureCount + ' tronçons HT rendus / '
-        + runtime.highVoltageRenderedGroupCount + ' groupes HT'
+        + runtime.highVoltageFeatureCount + ' tronçons HT connus'
     );
     lines.push(
         'Mémoire carte : '
-        + runtime.retainedTileCount + ' tuiles Leaflet | '
-        + runtime.tileDomCount + ' tuiles DOM | '
-        + runtime.visibleTileCount + ' visibles | '
+        + runtime.retainedTileCount + ' dalles nécessaires | '
+        + runtime.visibleTileCount + ' affichées | '
         + runtime.npfReadsActive + ' lectures actives / '
         + runtime.npfReadsQueued + ' en file | '
         + runtime.npfQueuedDiscarded + ' demandes en file abandonnées | '
@@ -4671,25 +3657,8 @@ function buildNpfStartupDiagnosticExportText() {
         + runtime.npfTileRetries + ' reprises | '
         + runtime.tileBlobCacheSize + ' blobs cache | '
         + runtime.tileMainRamHits + ' hits RAM principal | '
-        + runtime.tileZoomReturnCacheSize + ' cache retour zoom / '
-        + runtime.tileZoomReturnCacheHits + ' hits retour | '
         + runtime.tileIndexedDbLookups + ' accès IDB | '
-        + 'réparation GPS ' + runtime.gpsTileRepairChecks + ' contrôles / '
-        + runtime.gpsTileRepairTriggers + ' déclenchements / '
-        + runtime.gpsTileRepairRecovered + ' tuiles récupérées / '
-        + runtime.gpsTileRepairFallbackRedraws + ' redraw secours | '
-        + runtime.leafletLayerCount + ' calques Leaflet totaux | '
-        + runtime.runwayLayerCount + ' couches pistes | '
-        + runtime.siaLayerCount + ' couches SIA'
-    );
-    lines.push(
-        'Détail SIA rendu : '
-        + 'zones ' + runtime.siaZoneCount
-        + ' | terrains ' + runtime.siaTerrainCount
-        + ' | VRP ' + runtime.siaVrpCount
-        + ' | autres points ' + runtime.siaOtherPointCount
-        + ' | décorations ' + runtime.siaDecorationLayerCount
-        + ' | entrées tactiles zones ' + runtime.siaTouchEntryCount
+        + runtime.objetsPoses + ' objets posés par l’app'
     );
     lines.push(
         'VAC : '
@@ -5132,17 +4101,14 @@ function renderNpfStartupDiagnosticPanel() {
             <div class="npf-startup-diag-meta npf-startup-diag-meta-compact">
                 <span>Routes : <b>${escapeNpfStartupDiagnosticHtml(runtime.roadOverlaySelected)}</b></span>
                 <span>Routes installées : <b>${runtime.roadOverlayInstalledParts}</b></span>
-                <span>Routes : <b>${runtime.roadOverlayRenderedSegments}</b> segments / <b>${runtime.roadOverlayRenderedLabels}</b> labels</span>
                 <span>Lignes HT : <b>${escapeNpfStartupDiagnosticHtml(runtime.highVoltageSelected)}</b></span>
                 <span>HT chargées : <b>${escapeNpfStartupDiagnosticHtml(runtime.highVoltageLoaded)}</b></span>
                 <span>Tronçons HT : <b>${runtime.highVoltageFeatureCount}</b></span>
-                <span>HT rendues : <b>${runtime.highVoltageRenderedFeatureCount}</b></span>
-                <span>Tuiles : <b>${runtime.retainedTileCount}</b> Leaflet / <b>${runtime.tileDomCount}</b> DOM</span>
+                <span>Tuiles : <b>${runtime.visibleTileCount}</b> affichées / <b>${runtime.retainedTileCount}</b> nécessaires</span>
                 <span>Lectures NPF-Q400 : <b>${runtime.npfReadsActive}</b> actives / <b>${runtime.npfReadsQueued}</b> file</span>
                 <span>NPF-Q400 interrompues/reprises : <b>${runtime.npfReadsAborted}</b> / <b>${runtime.npfTileRetries}</b></span>
                 <span>Priorité viewport : <b>${runtime.npfViewEpoch}</b></span>
                 <span>Cache tuiles : <b>${runtime.tileBlobCacheSize}</b></span>
-                <span>Réparation GPS : <b>${runtime.gpsTileRepairChecks}</b> contrôles / <b>${runtime.gpsTileRepairTriggers}</b> déclenchements / <b>${runtime.gpsTileRepairRecovered}</b> récupérées</span>
                 <span>GPS auto : <b>${runtime.diagMapMotion?.gpsFollow?.count || 0}</b> pans / <b>${runtime.diagMapMotion?.gpsFollow?.slow || 0}</b> lents</span>
                 <span>File tuiles max : <b>${runtime.diagLayers?.tileQueueMax || 0}</b></span>
                 <span>SIA : <b>${runtime.diagLayers?.siaRefreshCount || 0}</b> refresh / max <b>${Math.round(runtime.diagLayers?.siaMaxMs || 0)} ms</b></span>
@@ -5202,7 +4168,7 @@ function ensureNpfStartupDiagnosticUi() {
                     <button type="button" id="npf-startup-diag-close" aria-label="Fermer">×</button>
                 </div>
                 <div id="npf-startup-diag-body" class="npf-startup-diag-body"></div>
-                <div class="npf-startup-diag-proto-gpu-row"><button type="button" class="npf-startup-diag-trajet" data-trajet="30" aria-label="Trajet simulé de 30 minutes en suivi (banc)">Trajet 30 min</button><button type="button" class="npf-startup-diag-trajet" data-trajet="60" aria-label="Trajet simulé de 60 minutes en suivi (banc)">Trajet 60 min</button><button type="button" class="npf-startup-diag-trajet" data-trajet="0" aria-label="Arrêter le trajet simulé">Arrêter le trajet</button><button type="button" id="npf-startup-diag-proto-gpu" aria-label="Ouvrir le prototype de carte GPU (page à part)">Prototype carte GPU</button></div>
+                <div class="npf-startup-diag-trajet-row"><button type="button" class="npf-startup-diag-trajet" data-trajet="30" aria-label="Trajet simulé de 30 minutes en suivi (banc)">Trajet 30 min</button><button type="button" class="npf-startup-diag-trajet" data-trajet="60" aria-label="Trajet simulé de 60 minutes en suivi (banc)">Trajet 60 min</button><button type="button" class="npf-startup-diag-trajet" data-trajet="0" aria-label="Arrêter le trajet simulé">Arrêter le trajet</button></div>
             </div>`;
         document.body.appendChild(panel);
     }
@@ -5263,12 +4229,6 @@ function ensureNpfStartupDiagnosticUi() {
         event.stopPropagation();
         await exportNpfStartupDiagnostic();
     });
-    /* v18.03 — page à part prototype-carte.html (src/360) ; la carte actuelle n'est pas touchée. */
-    panel.querySelector('#npf-startup-diag-proto-gpu')?.addEventListener('click', event => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (typeof openNpfPrototypeCarteGpu === 'function') openNpfPrototypeCarteGpu();
-    });
     /* v18.04 — trajet simulé du banc (src/360) : Valence -> Marseille (30 min) ou aller-retour (60 min), suivi ON. */
     panel.querySelectorAll('.npf-startup-diag-trajet').forEach(bouton => {
         bouton.addEventListener('click', event => {
@@ -5293,31 +4253,7 @@ function ensureNpfStartupDiagnosticUi() {
     panel.addEventListener('click', event => {
         if (event.target === panel) close();
     });
-
-    positionNpfStartupDiagButtonNextToScale();
 }
-
-function positionNpfStartupDiagButtonNextToScale() {
-    const button = document.getElementById('npf-startup-diag-button');
-    const scale = document.getElementById('npf-nautical-scale-fixed');
-    if (!button) return;
-
-    if (!scale) {
-        button.style.removeProperty('--npf-diag-left');
-        return;
-    }
-
-    try {
-        const rect = scale.getBoundingClientRect();
-        const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
-        const buttonWidth = button.offsetWidth || 64;
-        const gap = 10;
-        let left = Math.round(rect.right + gap);
-        if (viewportWidth > 0) left = Math.min(left, Math.max(8, viewportWidth - buttonWidth - 8));
-        button.style.setProperty('--npf-diag-left', `${left}px`);
-    } catch (_) {}
-}
-window.positionNpfStartupDiagButtonNextToScale = positionNpfStartupDiagButtonNextToScale;
 
 /*
  * v15.96 — séquence de démarrage prioritaire :
@@ -5479,7 +4415,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
         if (typeof L === 'undefined') {
             const statusEl = document.getElementById('status-message');
-            if (statusEl) statusEl.textContent = "❌ ERREUR : leaflet.min.js non chargé.";
+            if (statusEl) statusEl.textContent = "❌ ERREUR : noyau-carte.js non chargé.";
             markAppReady();
             return;
         }
@@ -5499,9 +4435,6 @@ document.addEventListener('DOMContentLoaded', () => {
         markAppReady();
     }
 });
-
-
-
 
 // =========================================================================
 // v2026.52 — version pérenne issue de v12.95 // Corrige le grand bandeau bas : Safari peut donner une hauteur CSS trop courte
@@ -5538,7 +4471,7 @@ function getNpfVoileHautDiagLine() {
     const s = getComputedStyle(sonde), zones = [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat).join(' / ');
     sonde.remove();
     const haut = window.innerWidth > window.innerHeight ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
-    const echelle = document.getElementById('npf-nautical-scale-fixed'), sb = document.createElement('div');
+    const echelle = document.getElementById('npf-startup-diag-button'), sb = document.createElement('div');
     sb.style.cssText = 'position:fixed;visibility:hidden;height:var(--npf-barre-bas)';
     document.body.appendChild(sb);
     const bas = { zone: getComputedStyle(sb).height, echelle: echelle ? Math.round(haut - (D.classList.contains('npf-bas-remonte') ? 32 : 0) - echelle.getBoundingClientRect().bottom) : '?' };
@@ -5548,7 +4481,7 @@ function getNpfVoileHautDiagLine() {
         + ((/viewport-fit=(\w+)/.exec(document.querySelector('meta[name="viewport"]').content) || [])[1] || '?') + ' | barre à reconnaître : '
         + (n ? '#' + (n.id || n.className) + ', haut ' + Math.round(r.top) + ', hauteur ' + Math.round(r.height) + ' px, ' + getComputedStyle(n).backgroundColor + (ok ? ' (convient)' : ' (NE CONVIENT PAS)') : 'AUCUNE')
         + ' | zones annoncées haut / droite / bas / gauche ' + zones + ' px | hauteur prise par iPadOS ' + (haut - window.innerHeight) + ' px | bandeau BINGO à ' + haute('bingo-map-display') + ' du haut de la page'
-        + ' | bas : page ' + (D.style.getPropertyValue('--npf-depasse-bas') || '0px') + ' plus bas que l’écran, échelle, DIAG et bouton rond à ' + bas.zone + ' du bas de la page, échelle à ' + bas.echelle + ' px du bord de l’écran';
+        + ' | bas : page ' + (D.style.getPropertyValue('--npf-depasse-bas') || '0px') + ' plus bas que l’écran, DIAG et bouton rond à ' + bas.zone + ' du bas de la page, DIAG à ' + bas.echelle + ' px du bord de l’écran';
 }
 
 (function setupNpfMapViewportHeightFix() {
@@ -5759,7 +4692,7 @@ function getNpfVoileHautDiagLine() {
             }
 
             document
-                .querySelectorAll('.leaflet-container, .leaflet-pane, .leaflet-map-pane, .leaflet-tile-pane')
+                .querySelectorAll('.leaflet-container, .leaflet-pane, .leaflet-map-pane')
                 .forEach((el) => {
                     el.style.visibility = 'visible';
                     el.style.opacity = '1';
@@ -5784,35 +4717,11 @@ function getNpfVoileHautDiagLine() {
     };
 
     const countUsableTiles = () => {
-        try {
-            const tiles = Array.from(document.querySelectorAll('.leaflet-tile'));
-            if (!tiles.length) return 0;
-
-            return tiles.filter((tile) => {
-                const rect = tile.getBoundingClientRect ? tile.getBoundingClientRect() : null;
-                const hasSize = rect && rect.width > 10 && rect.height > 10;
-                return (
-                    hasSize
-                    && tile.complete !== false
-                    && tile.style.display !== 'none'
-                    && tile.style.visibility !== 'hidden'
-                );
-            }).length;
-        } catch (_) {
-            return 0;
-        }
+        return getNpfCurrentZoomVisibleTileCoverage().loaded;
     };
 
     const redrawBaseTilesOnce = () => {
-        try {
-            if (
-                typeof baseTileLayer !== 'undefined'
-                && baseTileLayer
-                && typeof baseTileLayer.redraw === 'function'
-            ) {
-                baseTileLayer.redraw();
-            }
-        } catch (_) {}
+        try { redessinerNpfCarteGpuTout(); } catch (_) {}
     };
 
     const redrawVisibleApplicationLayers = () => {
@@ -6023,8 +4932,6 @@ function getNpfVoileHautDiagLine() {
 // =========================================================================
 // v14.44 — filtre trafics au sol et zone centrée sur la carte.
 let allCommunes = [], map, baseTileLayer, permanentAirportLayer, routesLayer, waterPointsLayer, currentCommune = null, selectedPelicanOACI = null, selectedAirportDestination = null;
-let airportOperationalLabelLayer = null;
-let airportOperationalLabelRefreshTimer = null;
 let airportOperationalFrequencyIndex = null;
 let airportOperationalFrequencyIndexDataset = null;
 /* v16.58 — fréquences des aérodromes complémentaires : référentiel léger,
@@ -6049,10 +4956,10 @@ const SIA_OFFICIAL_AIRPORT_OPERATIONAL_GROUP_ROWS = Object.freeze([["LF04",[["12
 
 /* ==========================================================================
    v18.33 — OUVERTURE PROTÉGÉE : trace de chaque étape et mode allégé après une ouverture ratée
-   - Chaque étape du démarrage est gardée avec la mémoire estimée (images du trafic comprises) et le nombre d'éléments Leaflet. Si iPadOS arrête
+   - Chaque étape du démarrage est gardée avec la mémoire estimée (images du trafic comprises) et le nombre d'objets posés. Si iPadOS arrête
      l'app, la trace de cette ouverture est dans le DIAG suivant.
    - Ensuite une ligne par minute, tant que l'app est à l'écran. Ouverture « finie » après 60 s à l'écran. Une page quittée, passée en arrière-plan ou rechargée volontairement (mise à jour) n'est pas ratée.
-   - MODE ALLÉGÉ après une ouverture ratée : SafeSky limité aux avions suivis, carte GPU non ouverte ; après deux ratées de suite ou plus, lignes HT et Routes
+   - MODE ALLÉGÉ après une ouverture ratée : SafeSky limité aux avions suivis, après deux ratées de suite ou plus, lignes HT et Routes
      masquées aussi. Message avec un bouton « Réglage normal ». Les réglages gardés ne changent pas : l'ouverture suivante est normale si celle-ci se
      termine. Les zones SIA restent toujours affichées.
    ========================================================================== */
@@ -6121,15 +5028,14 @@ const npfOuverture = window.npfOuverture = (() => {
             if (!showRoadOverlayLayer && memorise('showRoadOverlayLayer')) toggleRoadOverlayLayer(true, { silent: true, source: 'reglage-normal' });
         }
         if (showTrafficLayer) refreshTrafficLayer({ force: true, reason: 'reglage-normal' });
-        if (isNpfCarteGpuDemandee()) ouvrirNpfCarteGpu();
     };
     if (O.allegee) window.addEventListener('load', () => setTimeout(() => afficherNpfCarteGpuMessage(
-        'MODE ALLÉGÉ — NPF-Q400 s’est arrêtée ' + (echecs > 1 ? echecs + ' fois de suite ' : '') + 'pendant son ouverture. SafeSky : avions suivis seulement. Carte GPU ' + (npfCarteGpu.retours.length ? 'désactivée (arrêt pendant sa dernière ouverture).' : 'non ouverte.')
+        'MODE ALLÉGÉ — NPF-Q400 s’est arrêtée ' + (echecs > 1 ? echecs + ' fois de suite ' : '') + 'pendant son ouverture. SafeSky : avions suivis seulement.'
             + (echecs > 1 ? ' Lignes HT et Routes masquées.' : '') + ' Zones SIA affichées. Tes réglages sont gardés.',
         { dureeMs: 0, boutons: [{ texte: 'Réglage normal', action: O.reglageNormal }, { texte: 'Rester en mode allégé', secondaire: true }] }), 1500), { once: true });
     O.lignes = lines => {
         const etapes = (x, n) => x.etapes.slice(-n).forEach(([s, nom, mo, avions, leaflet, n]) => lines.push('  ' + String(s).replace('.', ',') + ' s | ' + nom + ' | '
-            + (mo === null ? 'mémoire —' : 'mémoire estimée ' + (mo + (avions || 0)) + ' Mo (images du trafic ' + (avions || 0) + ')') + ' | avions ' + (n ?? '—') + ' | éléments Leaflet ' + (leaflet ?? '—')));
+            + (mo === null ? 'mémoire —' : 'mémoire estimée ' + (mo + (avions || 0)) + ' Mo (images du trafic ' + (avions || 0) + ')') + ' | avions ' + (n ?? '—') + ' | objets posés ' + (leaflet ?? '—')));
         lines.push('Ouverture protégée : ' + (O.allegee ? 'MODE ALLÉGÉ (' + echecs + ' ouverture(s) ratée(s) de suite)' + (O.suivisSeulement ? '' : ', réglage normal repris') : 'normale') + ' | cette ouverture : ' + O.moi.etat
             + ' | précédente : ' + (!avant ? 'inconnue' : ratee ? 'ARRÊTÉE avant la fin' : arreteeApres ? 'ARRÊTÉE après l’ouverture, app à l’écran' : avant.etat === 'ouverture' ? 'rechargement voulu' : avant.etat));
         etapes(O.moi, 12);
@@ -6260,8 +5166,6 @@ function handleNpfFirePelicAutoCycle(userLat, userLon) {
 // v15.50 — renderers SVG dédiés aux grandes zones tactiles iPad.
 let npfTouchRenderer = null;
 let siaPointTouchRenderer = null;
-let npfRunwayMapLayer = null;
-let npfRunwayRenderer = null;
 let communeAliases = [];
 let communeAliasesLoadSource = 'non-charge';
 let communesByCodeInsee = new Map();
@@ -6832,78 +5736,23 @@ function isNpfGpsFollowProgrammaticPan() {
     );
 }
 let ownGpsVectorLayer = null, ownGpsVectorMarkers = [];
-/* v18.24 — true seulement quand la « Carte GPU (essai) » est affichée (src/450) : la carte actuelle, masquée, ne dessine alors
- * plus ni HT, ni Routes, ni zones SIA. Toujours false si le réglage est éteint. */
-let npfCarteGpuActive = false;
 let userToTargetLayer = null, lftwRouteLayer = null, fireHistoryLayer = null;
 let showLftwRoute = true;
 let departmentsLayerGroup = null;
 let departmentsLabelsLayer = null;
 let departmentsPolygonData = [];
 let departmentsLayerLoadPromise = null;
-let highVoltageLinesLayer = null;
-let highVoltageLinesRenderer = null;
 let highVoltageLinesData = null;
 let highVoltageLinesIndexedFeatures = [];
-let highVoltageLinesRenderedGeoJsonLayer = null;
-let highVoltageLinesRenderedFeatureCount = 0;
-let highVoltageLinesRenderedBounds = null;
 let highVoltageLinesRefreshTimer = null;
 let highVoltageLinesRefreshToken = 0;
-const HIGH_VOLTAGE_LINES_VIEWPORT_PAD = 0.22;
-const HIGH_VOLTAGE_LINES_MAP_CHANGE_DELAY_MS = 160;
 
-/* v14.49 — calque routier vectoriel offline A / N / D / M / T. */
-let roadOverlayLayer = null;
 let roadOverlayCasingLayer = null;
 let roadOverlayLineLayer = null;
 let roadOverlayLabelsLayer = null;
-let roadOverlayCasingRenderer = null;
-let roadOverlayLineRenderer = null;
 let roadOverlayRefreshTimer = null;
 let roadOverlayRefreshToken = 0;
-let roadOverlayLoadedZoomTier = -1;
 const loadedRoadOverlayParts = new Map();
-const roadOverlaySourceParts = new Map();
-let roadOverlayRenderedBounds = null;
-let roadOverlayRenderedPartSignature = '';
-
-/*
- * v14.87 — état de rafraîchissement du calque routier.
- * En suivi GPS, Leaflet déclenche un moveend à chaque recentrage. Les routes
- * déjà chargées se déplacent naturellement avec la carte : il est donc inutile
- * de reparcourir les GeoJSON, de réappliquer tous les styles et de reconstruire
- * tous les cartouches à chaque position reçue.
- */
-let roadOverlayLastVisiblePartSignature = '';
-let roadOverlayLastStyleBand = -1;
-let roadOverlayLastLabelCenter = null;
-let roadOverlayLastLabelZoom = -1;
-let roadOverlayLastLabelRefreshAt = 0;
-const ROAD_OVERLAY_LABEL_REFRESH_MAX_INTERVAL_MS = 60000;
-const ROAD_OVERLAY_LABEL_REFRESH_VIEWPORT_RATIO = 0.24;
-/*
- * v15.00 — laisser le fond de carte et SafeSky se stabiliser avant le
- * rendu routier, et éviter de charger des secteurs trop éloignés de l'écran.
- */
-const ROAD_OVERLAY_MAP_CHANGE_DELAY_MS = 1150;
-const ROAD_OVERLAY_VIEWPORT_PAD_TIER_1 = 0.10;
-const ROAD_OVERLAY_VIEWPORT_PAD_TIER_2 = 0.12;
-const ROAD_OVERLAY_FEATURE_PAD_TIER_1 = 0.18;
-const ROAD_OVERLAY_FEATURE_PAD_TIER_2 = 0.12;
-
-/*
- * v16.77 — cache source compact autour du viewport.
- *
- * Les fichiers installés restent inchangés dans Cache Storage, mais après
- * lecture d'une partie NPF ne conserve plus en RAM ses dizaines de milliers
- * de tronçons. Il garde uniquement un working-set spatial autour de la vue.
- *
- * Tier 1 = autoroutes seulement : on peut conserver une marge un peu plus
- * large. Tier 2 = toutes classes : marge plus serrée pour limiter WebKit.
- */
-const ROAD_OVERLAY_SOURCE_WORKSET_PAD_TIER_1 = 0.50;
-const ROAD_OVERLAY_SOURCE_WORKSET_PAD_TIER_2 = 0.35;
 
 /*
  * v16.78 — index spatial dérivé des parties Routes.
@@ -6920,22 +5769,12 @@ const ROAD_OVERLAY_SPATIAL_CELL_DEG = 0.15;
 const ROAD_OVERLAY_SPATIAL_MAX_CELLS_PER_FEATURE = 64;
 const ROAD_OVERLAY_SPATIAL_BUILD_YIELD_EVERY = 600;
 
-/*
- * v16.79 — lecture spatiale chaude.
- * - manifeste gardé en RAM tant que Routes reste actif ;
- * - cellules déjà décodées gardées en petit LRU RAM ;
- * - nouvelles cellules lues/décodées par lots parallèles de 4.
- */
-const ROAD_OVERLAY_SPATIAL_CELL_READ_CONCURRENCY = 4;
-const ROAD_OVERLAY_SPATIAL_RAM_CELL_LIMIT = 96;
 const roadOverlaySpatialBuildStates = new Map();
 const roadOverlaySpatialManifestRam = new Map();
 const roadOverlaySpatialCellRam = new Map();
 
-const ROAD_OVERLAY_FILTER_YIELD_EVERY = 1200;
 const ROAD_OVERLAY_TILE_PRIORITY_QUEUE_LIMIT = 0;
 const ROAD_OVERLAY_TILE_PRIORITY_ACTIVE_LIMIT = 0;
-const ROAD_OVERLAY_TILE_PRIORITY_MAX_WAIT_MS = 7000;
 
 let areDepartmentsVisible = false;
 let hasLoadedDepartments = false;
@@ -7106,7 +5945,6 @@ const HIGH_VOLTAGE_LINES_GEOJSON_URL = 'lignes_ht_rte_simplifiees.geojson';
  * sous 50 NM si l'utilisateur a laissé le bouton HT actif. */
 const HIGH_VOLTAGE_LINES_HIDE_SCALE_NM = 50;
 let showHighVoltageLinesLayer = localStorage.getItem(HIGH_VOLTAGE_LINES_LAYER_KEY) === 'true' && !npfOuverture.calquesMasques;       // v18.33 (src/025)
-let highVoltageLinesScaleSuppressed = false;
 let hasLoadedHighVoltageLines = false;
 let isHighVoltageLinesLoading = false;
 let highVoltageLinesFeatureCount = 0;
@@ -7117,17 +5955,6 @@ const ROAD_OVERLAY_MANIFEST_KEY = 'npfRoadOverlayManifestV1';
 const ROAD_OVERLAY_RESOURCE_PREFIX = './__npf_road_overlay__/';
 let showRoadOverlayLayer = localStorage.getItem(ROAD_OVERLAY_LAYER_KEY) === 'true' && !npfOuverture.calquesMasques;       // v18.33 (src/025)
 let isRoadOverlayLoading = false;
-/* v16.62 — zoom out iPad : une seule transaction lourde après stabilisation
- * réelle du pinch. Routes/HT sont masqués pendant le geste, puis reconstruits
- * une seule fois sur la vue finale avant l'unique rendu SIA. */
-let npfHeavyOverlayZoomStartLevel = null;
-let npfHeavyOverlayZoomSerialToken = 0;
-let npfHeavyOverlayZoomOutPromise = null;
-let npfHeavyOverlayZoomSettleTimer = null;
-let npfHeavyOverlayPendingStartZoom = null;
-let npfHeavyOverlayPendingFinalZoom = null;
-let npfHeavyOverlayPendingResolve = null;
-let npfHeavyOverlayPanesHidden = false;
 
 /*
  * v17.02 — priorité d'affichage pendant les gestes carte.
@@ -7145,9 +5972,6 @@ let npfHeavyOverlayPanesHidden = false;
  * concernés. Le moteur de tuiles reste strictement celui de v16.75/v17.01.
  */
 let npfMapOverlayPriorityActive = false;
-let npfMapOverlayPriorityStage = 3;
-let npfMapOverlayPriorityToken = 0;
-let npfMapOverlayPriorityRestoreTimer = null;
 
 /*
  * v17.07 — vrai verrou de geste.
@@ -7161,32 +5985,6 @@ let npfMapOverlayPriorityRestoreTimer = null;
  * DIAG v17.06 (plusieurs starts sur ~0,4 s).
  */
 let npfMapManualGestureLockActive = false;
-const NPF_MAP_MANUAL_GESTURE_SETTLE_MS = 500;
-
-/*
- * Passage de Tuiles -> VFR (v17.03, durée maximale ajoutée en v17.41) :
- * on attend soit toutes les tuiles visibles, soit l'arrêt réel du scheduler
- * tuiles (file=0 + lectures actives=0) stabilisé sur plusieurs passes.
- */
-const NPF_MAP_OVERLAY_PRIORITY_TILE_POLL_MS = 60;
-const NPF_MAP_OVERLAY_PRIORITY_TILE_STABLE_PASSES = 3;
-/*
- * v17.41 — durée maximale de l'attente Tuiles -> VFR (elle n'en avait plus
- * depuis la v17.03). Deux limites, comptées en temps d'attente réel (une
- * suspension de l'app ne compte pas) :
- * - 2 s pendant lesquelles le lecteur de tuiles est au repos (file=0 +
- *   lectures actives=0) sans que l'état « prêt » soit atteint : cette limite
- *   ne peut pas se déclencher pendant un chargement de tuiles, ce qui évite
- *   le défaut du timeout fixe de 6 s de la v17.02 ;
- * - 30 s au total, plafond de sécurité (même valeur que la priorité fond de
- *   carte du démarrage).
- */
-const NPF_MAP_OVERLAY_PRIORITY_TILE_IDLE_MAX_WAIT_MS = 2000;
-const NPF_MAP_OVERLAY_PRIORITY_TILE_MAX_WAIT_MS = 30000;
-const NPF_MAP_OVERLAY_PRIORITY_SIA_POLL_MS = 35;
-
-const NPF_HEAVY_OVERLAY_ZOOM_SETTLE_MS = 360;
-const ROAD_OVERLAY_SOURCE_FEATURE_SOFT_LIMIT = 12000;
 
 const TRAFFIC_LAYER_KEY = 'showTrafficLayer';
 // v15.98 — état du masque secondaire SafeSky (compteur vert) restauré au redémarrage.
@@ -7316,8 +6114,6 @@ const TRAFFIC_PUBLISHED_BEACON_ID_STORAGE_KEY =
 const TRAFFIC_TRACKED_FETCH_CONCURRENCY = 6;
 const TRAFFIC_VIEWPORT_IDENTIFIER_QUERY_LIMIT = 40;
 const TRAFFIC_TEMPORARY_SEARCH_RESULT_TTL_MS = 10 * 60 * 1000;
-const TRAFFIC_SMOOTH_FRAME_INTERVAL_MS = 50;
-const TRAFFIC_SMOOTH_FRAME_INTERVAL_ROAD_TABLET_MS = 100;
 const TRAFFIC_VISUAL_RESUME_AFTER_MAP_MS = 420;
 /*
  * v14.72 — l'âge déjà accumulé par un point SafeSky ne doit plus
@@ -7500,16 +6296,9 @@ const OFFLINE_TILE_WAKE_DELAYS_MS = [250, 900, 1800, 3500, 6500, 10000];
 const OFFLINE_AUX_LAYER_START_DELAY_MS = 6500;
 const OFFLINE_DISABLE_STARTUP_FORCE_SCAN = true;
 let offlineTileWakeToken = 0;
-// v14.94 — rafraîchissement léger et dédupliqué du fond de carte après un geste/UI lourd.
-let baseMapStabilityRefreshToken = 0;
-/* Travail après v16.60 — un pinch iPad peut émettre plusieurs zoomend/moveend
- * intermédiaires. La priorité/purge des tuiles NPF ne doit être validée qu'une
- * fois lorsque le geste est réellement stabilisé. */
-let directOfflineNpfZoomSettleTimer = null;
 const DIRECT_OFFLINE_NPF_ZOOM_SETTLE_MS = 240;
 let offlineStartupLayerRecoveryToken = 0;
 let offlineMapSwitchToken = 0;
-let highVoltageLinesRetryToken = 0;
 const GLOBAL_MAX_ZOOM = 18;
 const GLOBAL_MIN_ZOOM = 0;
 let baseTileMaxNativeZoom = ONLINE_MAX_NATIVE_ZOOM;
@@ -10336,7 +9125,8 @@ async function initializeApp() {
 
     npfStartupDiagMark('map_init_start', 'Création carte — début');
     initMap();
-    npfStartupDiagMark('map_init_ready', 'Carte Leaflet créée');
+    npfStartupDiagMark('map_init_ready', 'Vue de la carte créée');
+    ouvrirNpfCarteGpu();        // v18.34 : la carte NG s'ouvre tout de suite (src/450)
     scheduleRememberedOfflineMapStartupRecovery(
         'initializeApp-v15.96-map-first'
     );
@@ -10624,7 +9414,6 @@ async function initializeApp() {
     startupMapPriorityGate.then(() => {
         setTimeout(() => {
             try {
-                runNpfStartupMeasuredSync('startup_runways', 'Pistes carte', () => drawNpfRunwayMapLayer());
                 runNpfStartupMeasuredSync('startup_fire_history', 'Historique feux', () => drawFireHistoryMarkers());
                 runNpfStartupMeasuredSync('startup_gaar', 'Circuits GAAR', () => redrawGaarCircuits());
             } catch (_) {}
@@ -12127,14 +10916,9 @@ function applyMapNoBackgroundStyle() {
             #map,
             .leaflet-container,
             .leaflet-pane,
-            .leaflet-map-pane,
-            .leaflet-tile-pane {
+            .leaflet-map-pane {
                 background: ${mapLoadingBackground} !important;
                 background-color: ${mapLoadingBackground} !important;
-            }
-
-            .leaflet-tile {
-                background: ${mapLoadingBackground} !important;
             }
         `;
         document.head.appendChild(style);
@@ -12160,64 +10944,18 @@ function applyMapNoBackgroundStyle() {
     });
 }
 
-
-
-/* v13.77 — échelle nautique dynamique permanente.
- * Indépendante du fond de carte : fonctionne sur carte NPF, OACI et cartes offline.
- * Affichage bas-gauche : nautique uniquement.
- */
-let nauticalScaleControl = null;
+/* v18.34 — échelle DANS la poignée du profil : trait de longueur fixe (110 points, style.css), seule la valeur change.
+ * 110 points = longueur servant déjà aux règles d'affichage (HT masquées à 50 NM, noms des terrains…) : la valeur lue est celle des règles. */
+const NPF_ECHELLE_TRAIT_PX = 110;
 let nauticalScaleElement = null;
 
+/* Style de la règle à deux doigts. */
 function injectNauticalScaleStyle() {
     const styleId = 'npf-nautical-scale-style';
     if (document.getElementById(styleId)) return;
     const style = document.createElement('style');
     style.id = styleId;
     style.textContent = `
-        .npf-nautical-scale {
-            position: fixed !important;
-            /* v15.12 : dégagée de la colonne FdS / GAAR / SafeSky. */
-            left: calc(env(safe-area-inset-left, 0px) + 125px) !important;
-            bottom: calc(var(--npf-zone-bas) + 0px) !important;
-            z-index: 1350 !important;
-            background: rgba(255, 255, 255, 0.95);
-            border: 2px solid rgba(0, 67, 112, 0.86);
-            border-radius: 8px;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-            padding: 6px 8px 5px 8px;
-            color: #003f6b;
-            font-family: Arial, Helvetica, sans-serif;
-            font-size: 13px;
-            font-weight: 800;
-            line-height: 1;
-            pointer-events: none;
-            min-width: 74px;
-        }
-        .npf-nautical-scale-bar-wrap {
-            height: 8px;
-            border-left: 2px solid #003f6b;
-            border-right: 2px solid #003f6b;
-            border-bottom: 3px solid #003f6b;
-            margin-bottom: 4px;
-        }
-        .npf-nautical-scale-label {
-            display: flex;
-            flex-direction: column;
-            gap: 2px;
-            text-align: center;
-            white-space: nowrap;
-        }
-        .npf-nautical-scale-label .nm {
-            font-size: 13px;
-            font-weight: 1000;
-            color: #003f6b;
-        }
-        .npf-nautical-scale-label .km {
-            font-size: 11px;
-            font-weight: 900;
-            color: #41556a;
-        }
         .npf-two-finger-ruler-label {
             background: rgba(255, 255, 255, 0.96);
             border: 2px solid rgba(0, 67, 112, 0.90);
@@ -12278,13 +11016,6 @@ function injectNauticalScaleStyle() {
             box-shadow: 0 2px 9px rgba(0,0,0,.28);
             pointer-events: none;
         }
-        @media (max-width: 900px) {
-            .npf-nautical-scale {
-                left: calc(env(safe-area-inset-left, 0px) + 72px) !important;
-                font-size: 12px;
-                padding: 5px 7px 4px 7px;
-            }
-        }
     `;
     document.head.appendChild(style);
 }
@@ -12315,59 +11046,25 @@ function chooseNiceNauticalScale(maxNm) {
     return selected;
 }
 
+/* NM entiers au-dessus de 2 NM, une décimale en dessous. */
+function formatNpfEchelle(nm) {
+    if (!Number.isFinite(nm) || nm <= 0) return '-- NM';
+    const texte = nm >= 1.95 ? String(Math.round(nm)) : nm.toFixed(1).replace('.', ',');
+    return texte + ' NM';
+}
+
+/* Appelée aussi à chaque image d'un geste (src/450) : n'écrit que si la valeur change. */
 function updateNauticalScale() {
-    if (!map || !nauticalScaleElement || !map.getSize || !map.containerPointToLatLng || !map.distance) return;
-    const size = map.getSize();
-    if (!size || !size.x || !size.y) return;
-
-    const samplePixels = Math.min(160, Math.max(80, Math.floor(size.x * 0.16)));
-    const y = Math.max(10, Math.floor(size.y / 2));
-    const x1 = Math.max(5, Math.floor((size.x - samplePixels) / 2));
-    const x2 = x1 + samplePixels;
-
-    const ll1 = map.containerPointToLatLng(L.point(x1, y));
-    const ll2 = map.containerPointToLatLng(L.point(x2, y));
-    const meters = map.distance(ll1, ll2);
-    const metersPerPixel = meters / samplePixels;
-    if (!Number.isFinite(metersPerPixel) || metersPerPixel <= 0) return;
-
-    const maxPixels = 110;
-    const maxNm = (metersPerPixel * maxPixels) / 1852;
-    const niceNm = chooseNiceNauticalScale(maxNm);
-    const pixelWidth = Math.max(26, Math.round((niceNm * 1852) / metersPerPixel));
-
-    nauticalScaleElement.innerHTML = `
-        <div class="npf-nautical-scale-bar-wrap" style="width:${pixelWidth}px"></div>
-        <div class="npf-nautical-scale-label"><span class="nm">${formatNauticalMiles(niceNm)}</span></div>
-    `;
-    if (typeof positionNpfStartupDiagButtonNextToScale === 'function') {
-        window.requestAnimationFrame(positionNpfStartupDiagButtonNextToScale);
-    }
+    if (!nauticalScaleElement) return;
+    const texte = formatNpfEchelle(npfCarteGpu.module?.longueurNm(NPF_ECHELLE_TRAIT_PX));
+    if (nauticalScaleElement.textContent !== texte) nauticalScaleElement.textContent = texte;
 }
 
 function ensureNauticalScaleControl() {
-    if (!map || !window.L || nauticalScaleControl) return;
+    if (!map || nauticalScaleElement) return;
     injectNauticalScaleStyle();
-
-    /* v13.75 — l'échelle est sortie des contrôles Leaflet.
-     * Sur iPad, les contrôles bottom-left pouvaient être masqués/décalés par le zoom,
-     * la safe-area ou les bandeaux. Un overlay fixe reste visible sur NPF, OACI,
-     * online et offline, y compris avec les anciennes cartes.
-     */
-    nauticalScaleElement = document.getElementById('npf-nautical-scale-fixed');
-    if (!nauticalScaleElement) {
-        nauticalScaleElement = document.createElement('div');
-        nauticalScaleElement.id = 'npf-nautical-scale-fixed';
-        nauticalScaleElement.className = 'npf-nautical-scale';
-        nauticalScaleElement.innerHTML = '<div class="npf-nautical-scale-label"><span class="nm">-- NM</span></div>';
-        document.body.appendChild(nauticalScaleElement);
-    }
-    nauticalScaleControl = { fixedOverlay: true };
-
+    nauticalScaleElement = document.getElementById('npf-echelle-valeur');
     map.on('zoomend moveend resize viewreset', updateNauticalScale);
-    setTimeout(updateNauticalScale, 0);
-    setTimeout(updateNauticalScale, 350);
-    setTimeout(updateNauticalScale, 1200);
 }
 
 
@@ -12676,7 +11373,7 @@ function cancelTwoFingerRulerTimer() {
 
 function startTwoFingerRuler(event) {
     cancelTwoFingerRulerTimer();
-    if (npfCarteGpuActive) figerNpfCarteGpuPourRegle(true);     // v18.27 : carte GPU immobile, carte actuelle à la même vue (src/450)
+    figerNpfCarteGpuPourRegle(true);     // v18.27 : carte NG immobile, carte de l'app à la même vue (src/450)
     twoFingerRulerActive = true;
     showTwoFingerRulerHelp();
     try {
@@ -12703,7 +11400,7 @@ function endTwoFingerRuler() {
     twoFingerRulerStartPoints = null;
     if (twoFingerRulerActive) {
         twoFingerRulerActive = false;
-        if (npfCarteGpuActive) figerNpfCarteGpuPourRegle(false);
+        figerNpfCarteGpuPourRegle(false);
         clearTwoFingerRulerLayer();
         hideTwoFingerRulerHelp();
         try {
@@ -12757,870 +11454,26 @@ function ensureTwoFingerRulerControl() {
     if (!map || !map.getContainer || map.__npfTwoFingerRulerReady) return;
     const container = map.getContainer();
     container.addEventListener('touchstart', handleTwoFingerRulerTouchStart, { passive: false });
-    /* v17.11 — avant les handlers Leaflet/bubble : cacher Routes/HT sur le
-     * premier mouvement du même geste, sans retirer aucun renderer. */
-    container.addEventListener('touchmove', handleNpfHeavyOverlayTouchPreMask, { passive: true, capture: true });
     container.addEventListener('touchmove', handleTwoFingerRulerTouchMove, { passive: false });
     container.addEventListener('touchend', handleTwoFingerRulerTouchEnd, { passive: false });
     container.addEventListener('touchcancel', handleTwoFingerRulerTouchEnd, { passive: false });
     map.__npfTwoFingerRulerReady = true;
 }
 
-
-function isNpfMapOverlayPrioritySequenceActive() {
-    return !!npfMapOverlayPriorityActive;
-}
-
-function applyNpfMapOverlayPriorityVisibility() {
-    if (!map) return;
-
-    const active = !!npfMapOverlayPriorityActive;
-    const stage = active
-        ? Math.max(0, Math.min(3, Number(npfMapOverlayPriorityStage) || 0))
-        : 3;
-
-    const setPaneVisibility = (names, visible, { heavy = false } = {}) => {
-        const visibility = visible ? 'visible' : 'hidden';
-        names.forEach(name => {
-            try {
-                const pane = map.getPane?.(name);
-                if (!pane) return;
-                pane.style.visibility = visibility;
-                if (heavy) pane.style.display = visible ? '' : 'none';
-            } catch (_) {}
-        });
-    };
-
-    // Étape 2 — points VFR.
-    /* v17.99 — les points VFR (VRP, autres points désignés, terrains SIA) et leurs zones de toucher ne sont plus
-     * masqués pendant ni après un geste : ils restent visibles et suivent la carte (calques Leaflet accrochés à
-     * leurs coordonnées, jamais à l'écran). Le séquenceur garde son ordre et ne change rien pour HT / Routes ;
-     * le nouveau dessin des points remplace l'ancien d'un seul coup (src/350, refreshSiaLayers).
-     * v17.99 (2e commit) : sauf pendant un zoom (pincement), où src/340 les masque comme en v17.98. */
-    setPaneVisibility(
-        ['siaPointPane', 'siaPointTouchPane'],
-        !(typeof siaPointPanesHiddenForZoom !== 'undefined' && siaPointPanesHiddenForZoom)
-    );
-
-    // Étape 3 — lignes HT.
-    setPaneVisibility(
-        ['highVoltageLinesPane'],
-        !active || stage >= 2,
-        { heavy: true }
-    );
-
-    // Étape 4 — routes.
-    setPaneVisibility(
-        ['roadOverlayCasingPane', 'roadOverlayLinePane', 'roadOverlayLabelPane'],
-        !active || stage >= 3,
-        { heavy: true }
-    );
-}
-
-
-let npfHeavyOverlayTouchPreMaskRestoreTimer = null;
-
-function hideNpfHeavyOverlayPanesImmediately() {
-    if (!map) return;
-    [
-        'roadOverlayCasingPane',
-        'roadOverlayLinePane',
-        'roadOverlayLabelPane',
-        'highVoltageLinesPane'
-    ].forEach(name => {
-        try {
-            const pane = map.getPane?.(name);
-            if (pane) {
-                pane.style.display = 'none';
-                pane.style.visibility = 'hidden';
-            }
-        } catch (_) {}
-    });
-}
-
-function scheduleNpfHeavyOverlayTouchPreMaskRestore() {
-    if (npfHeavyOverlayTouchPreMaskRestoreTimer) {
-        clearTimeout(npfHeavyOverlayTouchPreMaskRestoreTimer);
-    }
-    npfHeavyOverlayTouchPreMaskRestoreTimer = setTimeout(() => {
-        npfHeavyOverlayTouchPreMaskRestoreTimer = null;
-        if (
-            !npfMapOverlayPriorityActive
-            && !npfMapManualGestureLockActive
-            && !twoFingerRulerActive
-        ) {
-            applyNpfMapOverlayPriorityVisibility();
-        }
-    }, 260);
-}
-
-function handleNpfHeavyOverlayTouchPreMask(event) {
-    if (
-        !map
-        || !event?.touches
-        || event.touches.length < 1
-        || event.touches.length > 2
-        || twoFingerRulerActive
-    ) return;
-
-    const htHeavy = !!showHighVoltageLinesLayer
-        && !!hasLoadedHighVoltageLines
-        && isHighVoltageLayerEffectiveAtCurrentScale();
-    const routesHeavy = !!showRoadOverlayLayer && getRoadOverlayZoomTier() > 0;
-    if (!htHeavy && !routesHeavy) return;
-
-    /*
-     * v17.11 — pré-masquage tactile avant Leaflet.
-     *
-     * Le listener est installé en phase CAPTURE. Au tout premier `touchmove`,
-     * les panes Routes/HT passent donc en `display:none` avant que Leaflet ne
-     * traite ce même mouvement comme pan/pinch. Aucune couche, aucun renderer,
-     * aucune géométrie n'est retiré de `map` ici.
-     *
-     * Si le mouvement ne devient finalement pas un geste Leaflet, un petit
-     * filet de sécurité restaure l'affichage automatiquement.
-     */
-    hideNpfHeavyOverlayPanesImmediately();
-    scheduleNpfHeavyOverlayTouchPreMaskRestore();
-}
-
-function suspendNpfHeavyOverlayRenderersForMapMotion(reason = 'map-start') {
-    if (!map) return;
-
-    /*
-     * v17.11 — aucun démontage au premier geste.
-     *
-     * v17.10 retirait encore les trois renderers Canvas via `map.removeLayer()`.
-     * Le DIAG utilisateur montre que cette première opération pouvait consommer
-     * le premier pan/pinch : les calques disparaissaient, puis la seconde
-     * tentative devenait fluide.
-     *
-     * Les renderers, LayerGroup et Paths restent désormais attachés à Leaflet
-     * en permanence. Pendant le geste on ne fait qu'un changement CSS borné :
-     * `display:none` + `visibility:hidden` sur les panes lourds.
-     */
-    if (npfHeavyOverlayTouchPreMaskRestoreTimer) {
-        clearTimeout(npfHeavyOverlayTouchPreMaskRestoreTimer);
-        npfHeavyOverlayTouchPreMaskRestoreTimer = null;
-    }
-    hideNpfHeavyOverlayPanesImmediately();
-    npfHeavyOverlayPanesHidden = true;
-}
-
-function resumeNpfHeavyOverlayRenderersWithoutRefresh(reason = 'restore') {
-    if (!map) return;
-
-    /*
-     * v17.11 — rien à rattacher : les renderers n'ont jamais quitté `map`.
-     * Cette fonction ne fait que restaurer la visibilité correspondant à
-     * l'état courant du séquenceur, sans scan ni recalcul lourd.
-     */
-    if (npfHeavyOverlayTouchPreMaskRestoreTimer) {
-        clearTimeout(npfHeavyOverlayTouchPreMaskRestoreTimer);
-        npfHeavyOverlayTouchPreMaskRestoreTimer = null;
-    }
-    npfHeavyOverlayPanesHidden = false;
-    applyNpfMapOverlayPriorityVisibility();
-}
-
-function beginNpfMapOverlayPrioritySequence(reason = 'map-start') {
-    /* v18.24 — carte GPU affichée : aucun calque lourd à masquer ni à rendre ici (src/450). */
-    if (npfCarteGpuActive) return false;
-    /*
-     * v17.07 — verrou de geste réel.
-     *
-     * Tant qu'un geste manuel n'est pas stabilisé, Leaflet peut émettre
-     * plusieurs movestart/zoomstart. Ils appartiennent tous à la même séquence.
-     * On ne réincrémente donc ni token, ni génération, ni epoch overlay.
-     */
-    if (npfMapManualGestureLockActive) {
-        if (npfMapOverlayPriorityRestoreTimer) {
-            clearTimeout(npfMapOverlayPriorityRestoreTimer);
-            npfMapOverlayPriorityRestoreTimer = null;
-        }
-        return false;
-    }
-
-    npfMapManualGestureLockActive = true;
-    npfMapOverlayPriorityToken += 1;
-    npfMapOverlayPriorityActive = true;
-    npfMapOverlayPriorityStage = 0;
-
-    if (npfMapOverlayPriorityRestoreTimer) {
-        clearTimeout(npfMapOverlayPriorityRestoreTimer);
-        npfMapOverlayPriorityRestoreTimer = null;
-    }
-
-    /*
-     * Toute reconstruction ancienne devient inutile pendant le geste.
-     * On annule uniquement les travaux VFR/HT/Routes, jamais les lectures
-     * de tuiles IndexedDB.
-     */
-    clearTimeout(roadOverlayRefreshTimer);
-    roadOverlayRefreshTimer = null;
-    roadOverlayRefreshToken += 1;
-
-    clearTimeout(highVoltageLinesRefreshTimer);
-    highVoltageLinesRefreshTimer = null;
-    highVoltageLinesRefreshToken += 1;
-
-    window.__npfSiaRefreshGeneration =
-        (Number(window.__npfSiaRefreshGeneration) || 0) + 1;
-    if (siaRefreshTimer) {
-        clearTimeout(siaRefreshTimer);
-        siaRefreshTimer = null;
-    }
-
-    if (npfHeavyOverlayZoomOutPromise || npfHeavyOverlayZoomSettleTimer) {
-        try { cancelPendingSerializedHeavyOverlayZoomOut('priorité-carte-v17.11'); }
-        catch (_) {}
-    }
-
-    /*
-     * v17.11 — aucun retrait Leaflet : le geste ne fait que maintenir les panes
-     * lourds masqués. Le pré-masquage tactile a déjà pu les cacher avant le
-     * premier mouvement traité par Leaflet.
-     */
-    suspendNpfHeavyOverlayRenderersForMapMotion(reason);
-    applyNpfMapOverlayPriorityVisibility();
-
-    if (reason) {
-        recordNpfStartupDiagnosticOverlaySnapshot(
-            `priorité carte · début geste verrouillé · ${reason}`
-        );
-    }
-
-    return true;
-}
-
-/*
- * v17.03 — attente dédiée à la priorité carte.
- * IMPORTANT : lecture seule de l'état des tuiles. Cette fonction ne modifie
- * ni la file, ni les epochs, ni IndexedDB, ni le cache.
- */
-async function waitForNpfMapOverlayPriorityTilesSettled(token) {
-    let stablePasses = 0;
-    /* v17.41 — durée maximale : temps d'attente réel cumulé passe par passe. */
-    const nowMs = () => (
-        (typeof performance !== 'undefined' && performance.now)
-            ? performance.now()
-            : Date.now()
-    );
-    let lastPassAt = nowMs();
-    let waitedMs = 0;
-    let readerIdleMs = 0;
-
-    while (
-        token === npfMapOverlayPriorityToken
-        && npfMapOverlayPriorityActive
-    ) {
-        const state = typeof getVisibleBaseTileLoadStateForSia === 'function'
-            ? getVisibleBaseTileLoadStateForSia()
-            : {
-                total: getNpfRetainedBaseTileCount(),
-                loaded: countVisibleLoadedBaseTiles(),
-                tileZoomReady: true
-            };
-
-        const queued = Math.max(
-            0,
-            Number(directOfflineNpfReadQueue?.length || 0)
-        );
-        const activeReads = Math.max(
-            0,
-            Number(directOfflineNpfActiveReads || 0)
-        );
-
-        const allVisibleLoaded = (
-            state.total > 0
-            && state.loaded >= state.total
-            && state.tileZoomReady
-        );
-
-        /*
-         * Si certaines coordonnées ne possèdent réellement aucune tuile,
-         * loaded peut rester inférieur à total. Dans ce cas, "terminé" signifie
-         * que le moteur de référence n'a strictement plus rien à lire.
-         */
-        const schedulerIdle = (
-            queued === 0
-            && activeReads === 0
-            && state.tileZoomReady
-        );
-
-        if (allVisibleLoaded || schedulerIdle) {
-            stablePasses += 1;
-            if (
-                stablePasses
-                >= NPF_MAP_OVERLAY_PRIORITY_TILE_STABLE_PASSES
-            ) {
-                await new Promise(resolve => {
-                    if (typeof requestAnimationFrame === 'function') {
-                        requestAnimationFrame(() => resolve());
-                    } else {
-                        setTimeout(resolve, 0);
-                    }
-                });
-
-                return (
-                    token === npfMapOverlayPriorityToken
-                    && npfMapOverlayPriorityActive
-                );
-            }
-        } else {
-            stablePasses = 0;
-        }
-
-        /*
-         * v17.41 — durée maximale. Chaque passe compte au plus 250 ms : le
-         * temps passé en arrière-plan (app suspendue) n'est pas compté.
-         * Au-delà, la restitution continue dans l'ordre habituel
-         * (VFR -> HT -> Routes) avec ce qui est disponible.
-         */
-        const passAt = nowMs();
-        const passMs = Math.max(0, Math.min(250, passAt - lastPassAt));
-        lastPassAt = passAt;
-        waitedMs += passMs;
-        readerIdleMs = (queued === 0 && activeReads === 0)
-            ? readerIdleMs + passMs
-            : 0;
-
-        const idleLimitReached = (
-            readerIdleMs >= NPF_MAP_OVERLAY_PRIORITY_TILE_IDLE_MAX_WAIT_MS
-        );
-        if (
-            idleLimitReached
-            || waitedMs >= NPF_MAP_OVERLAY_PRIORITY_TILE_MAX_WAIT_MS
-        ) {
-            try {
-                npfDiagRestoreWaitTimeout(
-                    idleLimitReached ? 'repos 2 s' : 'plafond 30 s',
-                    waitedMs,
-                    state
-                );
-            } catch (_) {}
-
-            return (
-                token === npfMapOverlayPriorityToken
-                && npfMapOverlayPriorityActive
-            );
-        }
-
-        await new Promise(resolve => setTimeout(
-            resolve,
-            NPF_MAP_OVERLAY_PRIORITY_TILE_POLL_MS
-        ));
-    }
-
-    return false;
-}
-
-async function waitForNpfMapOverlayPrioritySiaIdle(token) {
-    while (
-        token === npfMapOverlayPriorityToken
-        && npfMapOverlayPriorityActive
-        && (
-            siaRefreshTimer
-            || siaRefreshInProgress
-        )
-    ) {
-        await new Promise(resolve => setTimeout(
-            resolve,
-            NPF_MAP_OVERLAY_PRIORITY_SIA_POLL_MS
-        ));
-    }
-
-    return (
-        token === npfMapOverlayPriorityToken
-        && npfMapOverlayPriorityActive
-    );
-}
-
-async function runNpfMapOverlayPriorityRestore(token, reason = 'map-end') {
-    if (
-        token !== npfMapOverlayPriorityToken
-        || !npfMapOverlayPriorityActive
-        || !map
-    ) return;
-
-    const isCancelled = () => (
-        token !== npfMapOverlayPriorityToken
-        || !npfMapOverlayPriorityActive
-    );
-
-    /*
-     * 1 — TUILES
-     * Lecture seule de l'état Leaflet/DOM : aucune priorité, aucun epoch,
-     * aucune transaction IndexedDB et aucun scheduler de tuiles n'est modifié.
-     */
-    const tilesSettled = await waitForNpfMapOverlayPriorityTilesSettled(token);
-    if (!tilesSettled || isCancelled()) return;
-
-    /*
-     * 2 — POINTS VFR
-     * v17.99 : le pane n'est plus masqué. L'ancien dessin des points reste
-     * affiché (à sa vraie position géographique) pendant la reconstruction SIA,
-     * puis le nouveau le remplace d'un seul coup (src/350, refreshSiaLayers).
-     */
-    if (typeof hasAnyEnabledSiaFilter !== 'function' || hasAnyEnabledSiaFilter()) {
-        try {
-            scheduleSiaLayerRefresh('overlay-priority-vfr');
-            await waitForNpfMapOverlayPrioritySiaIdle(token);
-        } catch (_) {}
-    }
-    if (isCancelled()) return;
-
-    npfMapOverlayPriorityStage = 1;
-    applyNpfMapOverlayPriorityVisibility();
-    recordNpfStartupDiagnosticOverlaySnapshot(
-        `priorité carte · VFR prêt · ${reason}`
-    );
-
-    /*
-     * 3 — LIGNES HT
-     * Le pane reste caché pendant la reconstruction, puis est révélé une fois
-     * le rendu du viewport final terminé.
-     */
-    if (showHighVoltageLinesLayer) {
-        try {
-            if (!isHighVoltageLayerEffectiveAtCurrentScale()) {
-                suppressHighVoltageLinesForWideScale('overlay-priority-ht');
-            } else if (!hasLoadedHighVoltageLines && !isHighVoltageLinesLoading) {
-                /* v17.21 — retour sous 50 NM : charger HT seulement maintenant. */
-                highVoltageLinesScaleSuppressed = false;
-                await toggleHighVoltageLinesLayer(true, {
-                    silent: true,
-                    retry: true,
-                    source: 'overlay-priority-scale-enter'
-                });
-                /* v17.24 — au premier passage 50 -> 20 NM, le chargement HT a
-                 * lieu alors que la séquence prioritaire est encore active.
-                 * `toggleHighVoltageLinesLayer()` construit le rendu mais ne peut
-                 * pas rattacher son groupe parent dans cet état. Le rattacher ici,
-                 * pane encore masqué, avant l'étape qui révèle les HT. */
-                if (
-                    !isCancelled()
-                    && hasLoadedHighVoltageLines
-                    && highVoltageLinesLayer
-                    && !map.hasLayer(highVoltageLinesLayer)
-                ) {
-                    highVoltageLinesLayer.addTo(map);
-                }
-            } else if (hasLoadedHighVoltageLines) {
-                highVoltageLinesScaleSuppressed = false;
-                if (highVoltageLinesLayer && !map.hasLayer(highVoltageLinesLayer)) {
-                    highVoltageLinesLayer.addTo(map);
-                }
-                await refreshVisibleHighVoltageLines('overlay-priority-ht');
-            }
-        } catch (error) {
-            console.warn(
-                'Restitution prioritaire lignes HT impossible:',
-                error
-            );
-        }
-    }
-    if (isCancelled()) return;
-
-    npfMapOverlayPriorityStage = 2;
-    applyNpfMapOverlayPriorityVisibility();
-    recordNpfStartupDiagnosticOverlaySnapshot(
-        `priorité carte · HT prêt · ${reason}`
-    );
-
-    /*
-     * 4 — ROUTES
-     * Dernier calque lourd réactivé/reconstruit.
-     */
-    if (showRoadOverlayLayer) {
-        try {
-            const tier = getRoadOverlayZoomTier();
-            if (tier > 0) {
-                /*
-                 * v17.13 — même protection que HT : si Routes a été laissé
-                 * détaché par un démarrage/tier 0 antérieur, rattacher le
-                 * LayerGroup avant le recalcul. Le pane Routes est encore
-                 * masqué à ce stade ; le fond reste donc prioritaire.
-                 * Sur un geste normal, le groupe est déjà présent et aucun
-                 * travail supplémentaire n'est effectué.
-                 */
-                if (roadOverlayLayer && !map.hasLayer(roadOverlayLayer)) {
-                    roadOverlayLayer.addTo(map);
-                }
-                await refreshRoadOverlayVisibleParts(
-                    'overlay-priority-routes'
-                );
-            } else {
-                roadOverlayRefreshToken += 1;
-                clearTimeout(roadOverlayRefreshTimer);
-                roadOverlayRefreshTimer = null;
-                roadOverlayLoadedZoomTier = 0;
-
-                /*
-                 * v17.10 — au tier 0 le parent reste attaché, donc les anciennes
-                 * géométries doivent être libérées progressivement après les
-                 * tuiles. Le token série permet à un nouveau geste d'interrompre
-                 * ce nettoyage sans bloquer le pinch.
-                 */
-                if (loadedRoadOverlayParts.size || roadOverlaySourceParts.size) {
-                    const cleanupToken = npfHeavyOverlayZoomSerialToken;
-                    await clearRoadOverlayRenderedPartsProgressively(
-                        { resetTier: false, clearSources: true },
-                        cleanupToken
-                    );
-                }
-            }
-        } catch (error) {
-            console.warn(
-                'Restitution prioritaire Routes impossible:',
-                error
-            );
-        }
-    }
-    if (isCancelled()) return;
-
-    npfMapOverlayPriorityStage = 3;
-    npfMapOverlayPriorityActive = false;
-    npfMapManualGestureLockActive = false;
-    applyNpfMapOverlayPriorityVisibility();
-
-    /*
-     * Réinitialiser l'ancien état de zoom lourd afin qu'il ne puisse pas
-     * déclencher ensuite une séquence Routes/HT héritée.
-     */
-    npfHeavyOverlayZoomStartLevel = null;
-    npfHeavyOverlayPanesHidden = false;
-
-    recordNpfStartupDiagnosticOverlaySnapshot(
-        `priorité carte · fin · ${reason}`
-    );
-}
-
-
-function cancelNpfMapOverlayPriorityForGpsResume(reason = 'gps-resume') {
-    if (!npfMapOverlayPriorityActive) return false;
-
-    /*
-     * v17.05 — un suivi GPS qui reprend après un geste manuel invalide la
-     * séquence de restitution liée à l'ancien viewport.
-     *
-     * IMPORTANT :
-     * - aucune lecture de tuile n'est annulée ;
-     * - aucun refresh SIA/HT/Routes n'est lancé ici ;
-     * - on remet simplement les panes visibles ;
-     * - les mécanismes historiques gps-follow / gps-follow-edge reprendront.
-     */
-    npfMapOverlayPriorityToken += 1;
-
-    if (npfMapOverlayPriorityRestoreTimer) {
-        clearTimeout(npfMapOverlayPriorityRestoreTimer);
-        npfMapOverlayPriorityRestoreTimer = null;
-    }
-
-    npfMapOverlayPriorityStage = 3;
-    npfMapOverlayPriorityActive = false;
-    npfMapManualGestureLockActive = false;
-
-    /*
-     * Ne pas appeler setNpfHeavyOverlayPanesHidden(false) ici : pendant la
-     * séquence prioritaire il peut être court-circuité par sa protection.
-     * On rétablit directement la visibilité des panes via la fonction dédiée.
-     */
-    applyNpfMapOverlayPriorityVisibility();
-    npfHeavyOverlayPanesHidden = false;
-
-    /*
-     * v17.10 — les renderers Routes/HT ont pu être suspendus par le geste
-     * manuel précédent. La reprise GPS les réactive immédiatement, sans
-     * recalcul lourd ni réattachement des LayerGroup.
-     */
-    resumeNpfHeavyOverlayRenderersWithoutRefresh(`reprise GPS · ${reason}`);
-
-    recordNpfStartupDiagnosticOverlaySnapshot(
-        `priorité carte · annulée reprise GPS · ${reason}`
-    );
-
-    return true;
-}
-
-function scheduleNpfMapOverlayPriorityRestore(reason = 'map-end') {
-    if (!npfMapOverlayPriorityActive) return;
-
-    const token = npfMapOverlayPriorityToken;
-
-    if (npfMapOverlayPriorityRestoreTimer) {
-        clearTimeout(npfMapOverlayPriorityRestoreTimer);
-        npfMapOverlayPriorityRestoreTimer = null;
-    }
-
-    /*
-     * v17.07 — ne pas considérer moveend/zoomend comme fin définitive du geste.
-     * On attend 500 ms de calme. Tout nouveau start/end repousse cette échéance.
-     *
-     * Une fois le calme confirmé, le verrou est libéré et la restitution de la
-     * vue finale peut commencer. Si un nouveau geste démarre ensuite pendant la
-     * restitution, begin() créera une nouvelle séquence et invalidera l'ancienne
-     * par son token, ce qui est le comportement voulu.
-     */
-    const startRestore = () => {
-        npfMapOverlayPriorityRestoreTimer = null;
-        /* v17.49 — tant qu'un doigt est posé sur la carte, la restitution attend. */
-        if (isNpfMapFingerDown()) {
-            npfMapOverlayPriorityRestoreTimer = setTimeout(startRestore, 100);
-            return;
-        }
-        npfMapManualGestureLockActive = false;
-
-        runNpfMapOverlayPriorityRestore(token, reason).catch(error => {
-            console.warn('Séquence prioritaire carte impossible:', error);
-            if (
-                token === npfMapOverlayPriorityToken
-                && npfMapOverlayPriorityActive
-            ) {
-                npfMapOverlayPriorityStage = 3;
-                npfMapOverlayPriorityActive = false;
-                npfMapManualGestureLockActive = false;
-                applyNpfMapOverlayPriorityVisibility();
-                resumeNpfHeavyOverlayRenderersWithoutRefresh('erreur restitution');
-            }
-        });
-    };
-    npfMapOverlayPriorityRestoreTimer = setTimeout(startRestore, NPF_MAP_MANUAL_GESTURE_SETTLE_MS);
-}
-
-/*
- * v17.15 — continuité visuelle du fond NPF pendant un changement de zoom.
- *
- * Leaflet reste seul propriétaire de la GridLayer réelle : aucune tuile, aucun
- * niveau ni aucune méthode interne (`_pruneTiles`) n'est retenu/modifié ici.
- * On duplique uniquement le DOM déjà peint AVANT le zoom dans un calque visuel
- * indépendant placé derrière la GridLayer active. Au zoomend, ce snapshot est
- * recalé sur la nouvelle vue puis supprimé dès que toutes les tuiles visibles
- * du niveau courant sont peintes (ou au timeout de sécurité).
- *
- * Ce snapshot n'est pas enfant de `baseTileLayer.getContainer()` : il est donc
- * ignoré par les diagnostics, les attentes tuiles et toute la logique métier.
- */
-let npfBaseTileZoomVisualSnapshot = null;
-let npfBaseTileZoomVisualSnapshotState = null;
-let npfBaseTileZoomVisualSnapshotTimer = null;
-let npfBaseTileZoomVisualSnapshotToken = 0;
-const NPF_BASE_TILE_ZOOM_VISUAL_MAX_HOLD_MS = 2600;
-const NPF_BASE_TILE_ZOOM_VISUAL_POLL_MS = 40;
-
-function clearNpfBaseTileZoomVisualSnapshot(reason = 'clear') {
-    npfBaseTileZoomVisualSnapshotToken += 1;
-    if (npfBaseTileZoomVisualSnapshotTimer) {
-        clearTimeout(npfBaseTileZoomVisualSnapshotTimer);
-        npfBaseTileZoomVisualSnapshotTimer = null;
-    }
-    const snapshot = npfBaseTileZoomVisualSnapshot;
-    npfBaseTileZoomVisualSnapshot = null;
-    npfBaseTileZoomVisualSnapshotState = null;
-    if (snapshot) {
-        try { snapshot.remove(); } catch (_) {
-            try { snapshot.parentNode?.removeChild(snapshot); } catch (_) {}
-        }
-    }
-}
-
-function beginNpfBaseTileZoomVisualSnapshot(reason = 'zoomstart') {
-    if (
-        !map
-        || !baseTileLayer
-        || !offlineTilesMode
-        || typeof isNpfOfflinePackSelection !== 'function'
-        || !isNpfOfflinePackSelection()
-    ) return false;
-
-    /* Un pinch Safari peut émettre plusieurs zoomstart : conserver le premier
-     * snapshot complet du geste au lieu de le remplacer par une vue partielle. */
-    if (npfBaseTileZoomVisualSnapshot && npfBaseTileZoomVisualSnapshotState) {
-        return true;
-    }
-
-    try {
-        const sourceContainer = baseTileLayer.getContainer?.();
-        const tilePane = map.getPane?.('tilePane');
-        const oldZoom = Number(map.getZoom?.());
-        const oldOrigin = map.getPixelOrigin?.();
-        if (
-            !sourceContainer
-            || !tilePane
-            || !Number.isFinite(oldZoom)
-            || !oldOrigin
-            || !Number.isFinite(Number(oldOrigin.x))
-            || !Number.isFinite(Number(oldOrigin.y))
-        ) return false;
-
-        const paintedTiles = sourceContainer.querySelectorAll(
-            'img.leaflet-tile.leaflet-tile-loaded'
-        );
-        if (!paintedTiles.length) return false;
-
-        const root = document.createElement('div');
-        root.className = 'npf-base-tile-zoom-visual-snapshot';
-        root.setAttribute('aria-hidden', 'true');
-        root.style.position = 'absolute';
-        root.style.left = '0';
-        root.style.top = '0';
-        root.style.width = '100%';
-        root.style.height = '100%';
-        root.style.pointerEvents = 'none';
-        root.style.transformOrigin = '0 0';
-        root.style.willChange = 'transform';
-        root.style.zIndex = '0';
-
-        const clone = sourceContainer.cloneNode(true);
-        clone.classList.add('npf-base-tile-zoom-visual-snapshot-layer');
-        clone.setAttribute('aria-hidden', 'true');
-        clone.style.pointerEvents = 'none';
-
-        /* Les tuiles non encore peintes ne doivent jamais apparaître dans le
-         * snapshot. Les images déjà décodées restent purement visuelles. */
-        clone.querySelectorAll('img.leaflet-tile:not(.leaflet-tile-loaded)')
-            .forEach(tile => {
-                try { tile.remove(); } catch (_) {}
-            });
-        clone.querySelectorAll('img.leaflet-tile').forEach(tile => {
-            tile.style.pointerEvents = 'none';
-            tile.draggable = false;
-        });
-
-        root.appendChild(clone);
-        /* Insérer AVANT la GridLayer réelle : chaque nouvelle tuile chargée se
-         * peint naturellement au-dessus du snapshot sans aucune commutation. */
-        tilePane.insertBefore(root, sourceContainer);
-
-        npfBaseTileZoomVisualSnapshot = root;
-        npfBaseTileZoomVisualSnapshotState = {
-            oldZoom,
-            oldOriginX: Number(oldOrigin.x),
-            oldOriginY: Number(oldOrigin.y),
-            startedAt: Date.now(),
-            reason: String(reason || '')
-        };
-        npfBaseTileZoomVisualSnapshotToken += 1;
-        return true;
-    } catch (_) {
-        clearNpfBaseTileZoomVisualSnapshot('capture-error');
-        return false;
-    }
-}
-
+/* Dalles du fond visibles à l'écran : { total, loaded } (carte NG, src/450). */
 function getNpfCurrentZoomVisibleTileCoverage() {
-    if (!map || !baseTileLayer) return { total: 0, loaded: 0 };
     try {
-        const mapContainer = map.getContainer?.();
-        const tiles = baseTileLayer._tiles || {};
-        const tileZoom = Number(baseTileLayer._tileZoom);
-        const mapZoom = Number(map.getZoom?.());
-        const targetZoom = Number.isFinite(tileZoom)
-            ? Math.round(tileZoom)
-            : Math.round(mapZoom);
-        if (!mapContainer || !Number.isFinite(targetZoom)) {
-            return { total: 0, loaded: 0 };
-        }
-
-        const mapRect = mapContainer.getBoundingClientRect();
-        let total = 0;
-        let loaded = 0;
-        Object.values(tiles).forEach(entry => {
-            const coords = entry?.coords;
-            const tile = entry?.el;
-            if (!coords || !tile || Number(coords.z) !== targetZoom) return;
-            if (tile.style?.display === 'none') return;
-
-            const rect = tile.getBoundingClientRect();
-            if (
-                rect.width <= 1
-                || rect.height <= 1
-                || rect.right <= mapRect.left
-                || rect.left >= mapRect.right
-                || rect.bottom <= mapRect.top
-                || rect.top >= mapRect.bottom
-            ) return;
-
-            total += 1;
-            if (
-                tile.classList?.contains('leaflet-tile-loaded')
-                || (tile.complete && Number(tile.naturalWidth) > 0)
-            ) loaded += 1;
-        });
-        return { total, loaded };
+        const c = npfCarteGpu.module ? npfCarteGpu.module.couverture() : null;
+        return c ? { total: c.total, loaded: c.chargees } : { total: 0, loaded: 0 };
     } catch (_) {
         return { total: 0, loaded: 0 };
     }
 }
-
-function settleNpfBaseTileZoomVisualSnapshot(reason = 'zoomend') {
-    const snapshot = npfBaseTileZoomVisualSnapshot;
-    const state = npfBaseTileZoomVisualSnapshotState;
-    if (!snapshot || !state || !map) return;
-
-    try {
-        const newZoom = Number(map.getZoom?.());
-        const newOrigin = map.getPixelOrigin?.();
-        if (
-            Number.isFinite(newZoom)
-            && newOrigin
-            && Number.isFinite(Number(newOrigin.x))
-            && Number.isFinite(Number(newOrigin.y))
-        ) {
-            const scale = Number(map.getZoomScale?.(newZoom, state.oldZoom));
-            if (Number.isFinite(scale) && scale > 0) {
-                const tx = scale * state.oldOriginX - Number(newOrigin.x);
-                const ty = scale * state.oldOriginY - Number(newOrigin.y);
-                /* Matrice explicite : x' = scale*x + tx, y' = scale*y + ty. */
-                snapshot.style.transform = `matrix(${scale},0,0,${scale},${tx},${ty})`;
-            }
-        }
-    } catch (_) {}
-
-    if (npfBaseTileZoomVisualSnapshotTimer) {
-        clearTimeout(npfBaseTileZoomVisualSnapshotTimer);
-        npfBaseTileZoomVisualSnapshotTimer = null;
-    }
-    const token = ++npfBaseTileZoomVisualSnapshotToken;
-    const settleStartedAt = Date.now();
-
-    const check = () => {
-        if (
-            token !== npfBaseTileZoomVisualSnapshotToken
-            || snapshot !== npfBaseTileZoomVisualSnapshot
-        ) return;
-
-        const coverage = getNpfCurrentZoomVisibleTileCoverage();
-        if (coverage.total > 0 && coverage.loaded >= coverage.total) {
-            clearNpfBaseTileZoomVisualSnapshot('current-level-ready');
-            return;
-        }
-
-        if (Date.now() - settleStartedAt >= NPF_BASE_TILE_ZOOM_VISUAL_MAX_HOLD_MS) {
-            clearNpfBaseTileZoomVisualSnapshot('timeout');
-            return;
-        }
-
-        npfBaseTileZoomVisualSnapshotTimer = setTimeout(
-            check,
-            NPF_BASE_TILE_ZOOM_VISUAL_POLL_MS
-        );
-    };
-
-    npfBaseTileZoomVisualSnapshotTimer = setTimeout(check, 0);
-}
-
 function initMap() {
     if (map) return;
-    map = L.map('map', {
-        attributionControl: false,
-        zoomControl: false,
-        maxZoom: GLOBAL_MAX_ZOOM,
- // v13.58 — iPad : moins d'animations Leaflet pour éviter les anciennes tuiles étirées/bleues après zoom.
-        zoomAnimation: false,
-        fadeAnimation: false,
-        markerZoomAnimation: false
-    });
+    /* v18.34 — vue, échelle, objets posés et fenêtres (noyau-carte.js) ; le dessin est fait par la carte NG (src/450). */
+    map = L.map('map', { maxZoom: GLOBAL_MAX_ZOOM });
+    brancherNpfCarteGpu();
 
     /*
      * v17.19 — fixer le cadrage de démarrage AVANT setupBaseTileLayer().
@@ -13659,197 +11512,20 @@ function initMap() {
         map.setView([46.6, 2.2], 5.5, { animate: false });
     }
 
-    map.on('movestart', () => {
-        const gpsFollowPan = isNpfGpsFollowProgrammaticPan();
-
-        /*
-         * v16.55 / v17.04 — le recentrage automatique GPS/simulation ne doit
-         * JAMAIS entrer dans le séquenceur Tuiles -> VFR -> HT -> Routes.
-         *
-         * Les calques déjà rendus restent visibles et se déplacent naturellement
-         * avec Leaflet. Routes/HT ne seront recalculés par leur mécanisme
-         * historique que si leur couverture devient insuffisante.
-         */
-        if (gpsFollowPan) {
-            /*
-             * v17.05 — si le GPS reprend pendant qu'une restitution issue
-             * d'un geste manuel est encore active, cette restitution concerne
-             * désormais un ancien viewport : on l'annule et on réaffiche
-             * immédiatement VFR/HT/Routes, sans recalcul lourd.
-             */
-            cancelNpfMapOverlayPriorityForGpsResume('gps-movestart');
-
-            /*
-             * Conserver le comportement historique SIA : arrêter uniquement
-             * un ancien travail SIA issu du mouvement carte, sans masquer les
-             * points déjà visibles et sans toucher aux tuiles.
-             */
-            if (typeof cancelObsoleteSiaMapMotionWork === 'function') {
-                cancelObsoleteSiaMapMotionWork('gps-movestart');
-            }
-            return;
-        }
-
-        /*
-         * v17.07 — priorité stricte uniquement pour un déplacement utilisateur.
-         * Le premier start ouvre le verrou ; les starts suivants du même geste
-         * sont ignorés jusqu'à stabilisation.
-         */
-        const startedNewNpfManualGesture = beginNpfMapOverlayPrioritySequence('movestart');
-
-        /*
-         * v17.12 — un seul epoch de priorité tuiles par geste manuel.
-         * `movestart` et `zoomstart` peuvent appartenir au même pinch/pan ;
-         * seul le premier start qui ouvre réellement le verrou de geste peut
-         * donc rebattre la priorité de la file IndexedDB et trimmer le cache.
-         */
-        if (startedNewNpfManualGesture) {
-            beginBaseMapZoomStabilityGuard('movestart');
-        }
-        beginMapVisualRenderGuard('movestart');
-        if (showRoadOverlayLayer) {
-            roadOverlayRefreshToken += 1;
-            clearTimeout(roadOverlayRefreshTimer);
-        }
-        if (showHighVoltageLinesLayer) {
-            highVoltageLinesRefreshToken += 1;
-            clearTimeout(highVoltageLinesRefreshTimer);
-        }
-    });
-    map.on('zoomstart', () => {
-        /*
-         * v17.11 — un pinch reconnu comme zoom ne doit jamais basculer ensuite
-         * en règle deux doigts, même si Safari a retardé des touchmove.
-         */
-        cancelTwoFingerRulerTimer();
-        if (!twoFingerRulerActive) twoFingerRulerStartPoints = null;
-
-        /* v17.15 — figer visuellement le fond déjà peint avant que Leaflet ne
-         * libère l'ancien niveau. La GridLayer réelle reste totalement autonome. */
-        beginNpfBaseTileZoomVisualSnapshot('zoomstart');
-
-        const startedNewNpfManualGesture = beginNpfMapOverlayPrioritySequence('zoomstart');
-        /* v17.12 : les starts secondaires du même geste ne recréent pas un epoch tuiles. */
-
-        if (!Number.isFinite(npfHeavyOverlayZoomStartLevel)) {
-            npfHeavyOverlayZoomStartLevel = Number(map.getZoom?.());
-        }
-        /* v16.60 — tout nouveau geste invalide une ancienne séquence lourde.
-         * Quand Routes + HT sont actifs, masquer les panes immédiatement :
-         * WebKit ne redimensionne/repeint plus les anciens Canvas pendant le pinch. */
-        npfHeavyOverlayZoomSerialToken += 1;
-        if (npfHeavyOverlayZoomSettleTimer) {
-            clearTimeout(npfHeavyOverlayZoomSettleTimer);
-            npfHeavyOverlayZoomSettleTimer = null;
-        }
-        if (hasEffectiveHeavyOverlayAtCurrentZoom()) {
-            /*
-             * v16.76 — Routes ON en tier 0 est volontairement inerte : à 5 NM
-             * et au-delà, aucune route n'est affichée et le zoom doit rester
-             * identique à la carte seule de référence v16.75.
-             */
-            setNpfHeavyOverlayPanesHidden(true);
-            /*
-             * v17.09 — aucun nettoyage de cache Routes pendant le geste.
-             * La mémoire source sera éventuellement libérée après le rendu,
-             * jamais au zoomstart : pendant le geste, seule la carte travaille.
-             */
-        }
-        if (directOfflineNpfZoomSettleTimer) {
-            clearTimeout(directOfflineNpfZoomSettleTimer);
-            directOfflineNpfZoomSettleTimer = null;
-        }
-        if (startedNewNpfManualGesture) {
-            beginBaseMapZoomStabilityGuard('zoomstart');
-        }
-        beginMapVisualRenderGuard('zoomstart');
-        if (showRoadOverlayLayer) {
-            roadOverlayRefreshToken += 1;
-            clearTimeout(roadOverlayRefreshTimer);
-        }
-        if (showHighVoltageLinesLayer) {
-            highVoltageLinesRefreshToken += 1;
-            clearTimeout(highVoltageLinesRefreshTimer);
-        }
-    });
     map.on('zoomend', enforceOfflineZoomLimit);
-    map.on('zoomend', () => {
-        /* v17.15 — recaler le snapshot de l'ancien niveau sur la vue finale ;
-         * les nouvelles tuiles réelles le recouvrent progressivement. */
-        settleNpfBaseTileZoomVisualSnapshot('zoomend');
-
-        /*
-         * v16.71 — retour ciblé au scheduling v16.50 : nettoyage immédiat de la
-         * file pour la vue finale, sans délai de stabilisation de 240 ms.
-         */
-        if (directOfflineNpfZoomSettleTimer) {
-            clearTimeout(directOfflineNpfZoomSettleTimer);
-            directOfflineNpfZoomSettleTimer = null;
-        }
-        try { pruneDirectOfflineNpfQueueForCurrentView('zoomend'); } catch (_) {}
-        try { trimDirectOfflineTileBlobCache(); } catch (_) {}
-        scheduleBaseMapStabilityRefresh('zoomend');
-        scheduleNpfOfflineZoomCleanup('zoomend');
-        scheduleNpfMapOverlayPriorityRestore('zoomend');
-        scheduleTrafficVisualResumeAfterMapInteraction('zoomend');
+    map.on('movestart zoomstart', () => {
+        if (isNpfGpsFollowProgrammaticPan()) return;
+        beginMapVisualRenderGuard();
     });
-    map.on('moveend', () => {
-        const gpsFollowPan = isNpfGpsFollowProgrammaticPan();
-
-        /*
-         * v17.04 — recentrage automatique GPS/simulation :
-         * - aucune purge tuiles ajoutée ;
-         * - aucune séquence de masquage/restauration overlays ;
-         * - aucun traitement visuel manuel.
-         *
-         * Les handlers historiques SIA / HT / Routes restent libres de gérer
-         * seulement les changements de couverture nécessaires.
-         */
-        if (gpsFollowPan) {
-            cancelNpfMapOverlayPriorityForGpsResume('gps-moveend');
-            scheduleNpfGpsTileCoverageRepair('gps-moveend');
-            return;
-        }
-
-        try { pruneDirectOfflineNpfQueueForCurrentView('moveend'); } catch (_) {}
-        scheduleNpfMapOverlayPriorityRestore('moveend');
-        scheduleTrafficVisualResumeAfterMapInteraction('moveend');
+    map.on('moveend zoomend', event => {
+        if (event.type === 'moveend' && isNpfGpsFollowProgrammaticPan()) return;
+        scheduleTrafficVisualResumeAfterMapInteraction(event.type);
     });
-    L.control.zoom({ position: 'bottomleft' }).addTo(map);
     ensureNauticalScaleControl();
     ensureTwoFingerRulerControl();
     installTrafficPopupMapDismissInteraction();
     applyMapNoBackgroundStyle();
 
-    if (map.createPane && !map.getPane('highVoltageLinesPane')) {
-        map.createPane('highVoltageLinesPane');
-        const htPane = map.getPane('highVoltageLinesPane');
-        if (htPane) htPane.style.zIndex = '385';
-    }
-    if (map.createPane && !map.getPane('roadOverlayCasingPane')) {
-        map.createPane('roadOverlayCasingPane');
-        const roadCasingPane = map.getPane('roadOverlayCasingPane');
-        if (roadCasingPane) {
-            roadCasingPane.style.zIndex = '405';
-            roadCasingPane.style.pointerEvents = 'none';
-        }
-    }
-    if (map.createPane && !map.getPane('roadOverlayLinePane')) {
-        map.createPane('roadOverlayLinePane');
-        const roadLinePane = map.getPane('roadOverlayLinePane');
-        if (roadLinePane) {
-            roadLinePane.style.zIndex = '410';
-            roadLinePane.style.pointerEvents = 'none';
-        }
-    }
-    if (map.createPane && !map.getPane('roadOverlayLabelPane')) {
-        map.createPane('roadOverlayLabelPane');
-        const roadLabelPane = map.getPane('roadOverlayLabelPane');
-        if (roadLabelPane) {
-            roadLabelPane.style.zIndex = '415';
-            roadLabelPane.style.pointerEvents = 'none';
-        }
-    }
     if (map.createPane && !map.getPane('trafficAdvisoryPane')) {
         map.createPane('trafficAdvisoryPane');
         const advisoryPane = map.getPane('trafficAdvisoryPane');
@@ -13929,77 +11605,8 @@ function initMap() {
     }
     if (!gaarPointTouchRenderer && L.svg) gaarPointTouchRenderer = L.svg({ padding: 0.35, pane: 'gaarPointTouchPane' });
 
-    if (map.createPane && !map.getPane('npfRunwaysPane')) {
-        map.createPane('npfRunwaysPane');
-        const runwayPane = map.getPane('npfRunwaysPane');
-        if (runwayPane) {
-            runwayPane.style.zIndex = '390';
-            runwayPane.style.pointerEvents = 'none';
-        }
-    }
-    /*
-     * v17.31 — canvas HT dans son propre pane (journal, section 16, piste 2).
-     * Sans option `pane`, Leaflet plaçait ce canvas dans overlayPane (z400) :
-     * le masquage de highVoltageLinesPane pendant les gestes n'avait aucun
-     * effet sur HT. Le canvas passe ainsi en z385, sous les pistes (z390).
-     *
-     * v17.33 — marge 0,35 -> 0,10 (journal, section 16, R2) : HT est masquée
-     * pendant les gestes manuels et Leaflet redessine ce canvas à chaque
-     * moveend ; mémoire et surface effacée à chaque recentrage divisées par 2.
-     */
-    highVoltageLinesRenderer = L.canvas
-        ? L.canvas({
-            padding: 0.10,
-            pane: 'highVoltageLinesPane'
-        })
-        : null;
-    /* v17.52 — A1 : marge 0,35 -> 0,10 comme HT et Routes (canvas pistes
-     * 51,4 -> 25,6 Mo sur iPad) ; petit bord redessiné en fin de long glisser. */
-    npfRunwayRenderer = L.canvas
-        ? L.canvas({
-            padding: 0.10,
-            pane: 'npfRunwaysPane'
-        })
-        : null;
-
-    /*
-     * v14.16 — un Canvas distinct par pane.
-     * Le partage d'un même renderer entre l'entourage et la ligne pouvait
-     * provoquer des redessins incomplets sur Safari/iPadOS.
-     */
-    /*
-     * v17.38 — marge Routes 0,55 -> 0,10 (comme HT en v17.33) : les panes Routes
-     * sont masqués pendant les gestes manuels et redessinés au moveend ; deux
-     * canvas d'environ 78 Mo chacun sur iPad passent à environ 26 Mo.
-     */
-    /*
-     * v17.57 — C : bordures et lignes des Routes sur UN SEUL canvas (−25,6 Mo
-     * sur iPad), dans le pane des lignes (rien entre les panes 405 et 410).
-     * L'ordre de dessin reste celui des deux canvas : toutes les bordures,
-     * puis toutes les lignes (placeRoadOverlayCasingBeforeLines, src/120).
-     * Les deux noms de variables sont gardés et désignent le même canvas.
-     */
-    roadOverlayLineRenderer = L.canvas
-        ? L.canvas({
-            padding: 0.10,
-            pane: 'roadOverlayLinePane'
-        })
-        : null;
-    roadOverlayCasingRenderer = roadOverlayLineRenderer;
-
     setupBaseTileLayer();
-    npfRunwayMapLayer = L.layerGroup().addTo(map);
     permanentAirportLayer = L.layerGroup().addTo(map);
-    airportOperationalLabelLayer = L.layerGroup().addTo(map);
-    /*
-     * v16.90 — les libellés nom/fréquence sont des DIV Leaflet. Sur iPad,
-     * on ne les compose plus pendant un geste de carte : ils disparaissent
-     * au début du drag/zoom puis sont reconstruits après stabilisation.
-     * Cela élimine aussi les reliquats tronqués observés après zoom arrière.
-     */
-    map.on('zoomstart dragstart', () => clearAirportOperationalLabelsForMapMotion());
-    map.on('zoomend', () => scheduleAirportOperationalLabelsRefresh(0));
-    map.on('moveend', () => scheduleAirportOperationalLabelsRefresh(180));
     routesLayer = L.layerGroup().addTo(map);
     fireHistoryLayer = L.layerGroup().addTo(map);
     waterPointsLayer = L.layerGroup().addTo(map);
@@ -14008,15 +11615,6 @@ function initMap() {
     gaarLayer = L.layerGroup().addTo(map);
     departmentsLayerGroup = L.layerGroup();
     departmentsLabelsLayer = L.layerGroup();
-    highVoltageLinesLayer = L.layerGroup();
-    roadOverlayCasingLayer = L.layerGroup();
-    roadOverlayLineLayer = L.layerGroup();
-    roadOverlayLabelsLayer = L.layerGroup();
-    roadOverlayLayer = L.layerGroup([
-        roadOverlayCasingLayer,
-        roadOverlayLineLayer,
-        roadOverlayLabelsLayer
-    ]);
     trafficLayer = L.layerGroup();
     trafficAdvisoryLayer = L.layerGroup();
     trafficAdvisoryLayer.addTo(trafficLayer);
@@ -14027,12 +11625,6 @@ function initMap() {
      * de carte et prépare les groupes. Les couches métier sont relâchées après
      * recherche communes/alias puis affichage PÉLIC.
      */
-    if (!npfStartupCorePriorityActive) {
-        drawNpfRunwayMapLayer();
-    }
-    map.on('zoomend', () => scheduleNpfRunwayMapRefresh('zoomend'));
-    map.on('moveend', () => { if (!isNpfGpsFollowProgrammaticPan()) scheduleNpfRunwayMapRefresh('moveend'); });
-
     applyPelicanVisualScale();
     map.on('zoomend', applyPelicanVisualScale);
 
@@ -14044,8 +11636,6 @@ function initMap() {
 
     /* v17.49 — pause des travaux pendant les gestes (voir src/260). */
     installNpfMapGesturePauseTracking();
-    /* v17.52 — DIAG : compteurs passifs des tuiles hors ligne (voir src/260). */
-    installNpfDiagOfflineTileCounters();
 
     /* v17.49 — PÉLIC et terrains proches de la vue seulement (voir src/220). */
     map.on('moveend zoomend popupopen', () => {
@@ -14058,129 +11648,6 @@ function initMap() {
         redrawGaarCircuits();
         scheduleStartupAuxiliaryLayers();
     }
-
-    map.on('moveend zoomend', event => {
-        const gpsFollowPan = event?.type === 'moveend' && isNpfGpsFollowProgrammaticPan();
-        const zoomEnded = event?.type === 'zoomend';
-
-        /*
-         * v17.02 — la restitution VFR -> HT -> Routes est pilotée par le
-         * séquenceur prioritaire. Ne pas lancer en parallèle l'ancien chemin.
-         */
-        if (isNpfMapOverlayPrioritySequenceActive()) return;
-        const finalZoom = Number(map.getZoom?.());
-        const startZoom = Number(npfHeavyOverlayZoomStartLevel);
-        const combinedZoomOut = !!(
-            zoomEnded
-            && showRoadOverlayLayer
-            && showHighVoltageLinesLayer
-            && hasLoadedHighVoltageLines
-            && isHighVoltageLayerEffectiveAtCurrentScale()
-            && Number.isFinite(startZoom)
-            && Number.isFinite(finalZoom)
-            && finalZoom < startZoom - 0.01
-        );
-
-        if (combinedZoomOut) {
-            /* v16.62 — ne plus exécuter une transaction à chaque zoomend
-             * intermédiaire du pinch. Le même Promise est conservé et le timer
-             * 360 ms est repoussé jusqu'au dernier niveau réellement atteint. */
-            scheduleSerializedHeavyOverlayZoomOut(startZoom, finalZoom);
-            return;
-        }
-
-        if (zoomEnded) {
-            /* Si le geste a finalement été inversé/annulé avant le seuil de
-             * zoom-out, invalider la transaction différée et rendre les panes. */
-            if (npfHeavyOverlayZoomOutPromise) {
-                cancelPendingSerializedHeavyOverlayZoomOut('zoomend-non-combine');
-            }
-            npfHeavyOverlayZoomStartLevel = null;
-            /*
-             * v16.83 — Routes seul ET HT seul sont désormais indépendants du
-             * chargement du fond OFFLINE à zoomend.
-             *
-             * Les panes sont réaffichés immédiatement ; le moteur tuiles v16.75
-             * continue son travail sans attente artificielle.
-             *
-             * La transaction sérialisée Routes+HT conserve, elle, son attente
-             * spécifique gérée séparément.
-             */
-            setNpfHeavyOverlayPanesHidden(false);
-        }
-
-        if (showRoadOverlayLayer) {
-            const roadTier = getRoadOverlayZoomTier();
-
-            if (roadTier > 0) {
-                if (roadOverlayLayer && !map.hasLayer(roadOverlayLayer)) {
-                    roadOverlayLayer.addTo(map);
-                }
-                if (!gpsFollowPan || !isRoadOverlayCoverageValidForCurrentView()) {
-                    scheduleRoadOverlayRefresh(gpsFollowPan ? 'gps-follow-edge' : 'map-change');
-                }
-            } else {
-                /*
-                 * v16.76 — tier 0 : Routes est un état mémorisé, pas un calque
-                 * actif. Aucun scheduleRoadOverlayRefresh() n'est lancé sur
-                 * moveend/zoomend. Le parent est retiré immédiatement et les
-                 * anciennes géométries sont libérées progressivement.
-                 */
-                roadOverlayRefreshToken += 1;
-                clearTimeout(roadOverlayRefreshTimer);
-                roadOverlayRefreshTimer = null;
-                try {
-                    if (roadOverlayLayer && map.hasLayer(roadOverlayLayer)) {
-                        map.removeLayer(roadOverlayLayer);
-                    }
-                } catch (_) {}
-
-                roadOverlayLoadedZoomTier = 0;
-
-                if (loadedRoadOverlayParts.size || roadOverlaySourceParts.size) {
-                    const cleanupToken = npfHeavyOverlayZoomSerialToken;
-                    clearRoadOverlayRenderedPartsProgressively(
-                        { resetTier: false, clearSources: true },
-                        cleanupToken
-                    ).catch(error => {
-                        console.warn('Nettoyage progressif Routes tier 0 impossible:', error);
-                    });
-                }
-            }
-        }
-        if (showHighVoltageLinesLayer) {
-            if (!isHighVoltageLayerEffectiveAtCurrentScale()) {
-                suppressHighVoltageLinesForWideScale(zoomEnded ? 'zoomend' : 'moveend');
-            } else if (!hasLoadedHighVoltageLines && !isHighVoltageLinesLoading) {
-                highVoltageLinesScaleSuppressed = false;
-                toggleHighVoltageLinesLayer(true, {
-                    silent: true,
-                    retry: true,
-                    source: 'scale-enter'
-                }).catch(() => {});
-            } else if (hasLoadedHighVoltageLines) {
-                highVoltageLinesScaleSuppressed = false;
-                if (highVoltageLinesLayer && !map.hasLayer(highVoltageLinesLayer)) highVoltageLinesLayer.addTo(map);
-                if (!gpsFollowPan || !isHighVoltageCoverageValidForCurrentView()) {
-                    scheduleHighVoltageLinesRefresh(gpsFollowPan ? 'gps-follow-edge' : 'map-change');
-                }
-            }
-            refreshHighVoltageLinesButtonState();
-        }
-    });
-
-    /*
-     * v17.42 — HT / Routes seulement sur le fond NPF-Q400 (et la carte en
-     * ligne) : à chaque reconstruction du fond de carte, la règle est
-     * réappliquée si « fond autorisé » a changé. État initial mémorisé ici.
-     */
-    map.on('layeradd', event => {
-        /* v17.79 — le calque des noms des communes n'est pas un changement de fond. */
-        if (event?.layer instanceof L.GridLayer && !event.layer.__npfCalqueNoms) {
-            scheduleNpfHeavyOverlayBaseMapSync('changement-de-fond');
-        }
-    });
-    try { syncNpfHeavyOverlaysWithBaseMap('init'); } catch (_) {}
 
     map.on('click', handleGaarMapClick);
 
@@ -14262,76 +11729,7 @@ function scheduleTrafficVisualResumeAfterMapInteraction(reason = 'map-end') {
     }, TRAFFIC_VISUAL_RESUME_AFTER_MAP_MS);
 }
 
-function beginBaseMapZoomStabilityGuard(reason = 'zoomstart') {
-    if (!map) return;
-
- // Annule les rafraîchissements post-geste qui ne correspondent plus à la vue courante.
-    baseMapStabilityRefreshToken += 1;
-
-    /*
-     * v14.94 — la carte NPF utilise une file IndexedDB limitée. Pendant un
-     * changement de zoom, les lectures encore en attente pour l'ancien niveau
-     * ne doivent pas retarder les nouvelles tuiles. Les lectures déjà actives
-     * sont rendues inoffensives par la génération existante.
-     */
-    if (
-        offlineTilesMode
-        && typeof isNpfOfflinePackSelection === 'function'
-        && isNpfOfflinePackSelection()
-    ) {
-        /*
-         * v17.00 — le nouveau viewport devient prioritaire dès le début du
-         * geste. Les transactions actives ne sont annulées qu'au zoomend/moveend
-         * si Leaflet ne retient plus réellement leur tuile.
-         */
-        try { markDirectOfflineNpfViewportPriority(reason); } catch (_) {}
-        /*
-         * v17.22 — protéger le niveau déjà peint pour un éventuel retour OUT,
-         * sans réduire artificiellement le LRU principal. Le cache NPF conserve
-         * donc sa limite historique de 160 entrées pendant le geste.
-         */
-        try { rememberCurrentNpfZoomLevelForFastReturn(`before-${reason}`); } catch (_) {}
-    }
-}
-
-
-function countVisibleLoadedBaseTiles() {
-    if (!map || !baseTileLayer) return 0;
-
-    try {
-        const container = baseTileLayer.getContainer?.();
-        if (!container) return 0;
-
-        const mapRect = map.getContainer().getBoundingClientRect();
-        const tiles = container.querySelectorAll(
-            'img.leaflet-tile.leaflet-tile-loaded'
-        );
-
-        let visibleLoaded = 0;
-
-        tiles.forEach(tile => {
-            if (!tile || tile.style.display === 'none') return;
-
-            const rect = tile.getBoundingClientRect();
-            if (
-                rect.width <= 1
-                || rect.height <= 1
-                || rect.right <= mapRect.left
-                || rect.left >= mapRect.right
-                || rect.bottom <= mapRect.top
-                || rect.top >= mapRect.bottom
-            ) {
-                return;
-            }
-
-            visibleLoaded += 1;
-        });
-
-        return visibleLoaded;
-    } catch (_) {
-        return 0;
-    }
-}
+function countVisibleLoadedBaseTiles() { return getNpfCurrentZoomVisibleTileCoverage().loaded; }
 
 async function waitForNpfVisibleBaseTilesReady(options = {}) {
     const isCancelled = typeof options.isCancelled === 'function'
@@ -14362,17 +11760,10 @@ async function waitForNpfVisibleBaseTilesReady(options = {}) {
     while (true) {
         if (isCancelled()) return false;
 
-        const state = typeof getVisibleBaseTileLoadStateForSia === 'function'
-            ? getVisibleBaseTileLoadStateForSia()
-            : {
-                total: getNpfRetainedBaseTileCount(),
-                loaded: countVisibleLoadedBaseTiles(),
-                tileZoomReady: true
-            };
+        const state = getNpfCurrentZoomVisibleTileCoverage();
 
         const visibleReady = state.total > 0
-            && state.loaded >= state.total
-            && state.tileZoomReady;
+            && state.loaded >= state.total;
 
         if (visibleReady) {
             stablePasses += 1;
@@ -14401,689 +11792,10 @@ async function waitForNpfVisibleBaseTilesReady(options = {}) {
     }
 }
 
-/*
- * v16.52 — fenêtre de priorité absolue aux tuiles lors de l'activation d'une
- * couche lourde. Une couche ne commence son travail que lorsque toutes les
- * tuiles visibles sont peintes ET que la file IndexedDB est au repos. Deux
- * frames supplémentaires sont laissées à Safari avant le traitement lourd.
- */
-async function waitForNpfLayerActivationTileWindow(layerKey, options = {}) {
-    const startedAt = NPF_STARTUP_DIAGNOSTIC.now();
-    const isCancelled = typeof options.isCancelled === 'function'
-        ? options.isCancelled
-        : () => false;
-    const maxWaitMs = Number.isFinite(Number(options.maxWaitMs))
-        ? Math.max(1000, Number(options.maxWaitMs))
-        : 12000;
-    let stablePasses = 0;
-    let maxQueued = 0;
-    let maxActive = 0;
-    let blankPasses = 0;
-
-    while (true) {
-        if (isCancelled()) return false;
-
-        const tileState = typeof getVisibleBaseTileLoadStateForSia === 'function'
-            ? getVisibleBaseTileLoadStateForSia()
-            : {
-                total: getNpfRetainedBaseTileCount(),
-                loaded: countVisibleLoadedBaseTiles(),
-                tileZoomReady: true
-            };
-        const activeReads = Math.max(0, Number(directOfflineNpfActiveReads || 0));
-        const queuedReads = Math.max(0, Number(directOfflineNpfReadQueue?.length || 0));
-        maxQueued = Math.max(maxQueued, queuedReads);
-        maxActive = Math.max(maxActive, activeReads);
-        if (Number(tileState.loaded || 0) === 0) blankPasses += 1;
-
-        const directNpfOffline = !!(
-            offlineTilesMode
-            && typeof isNpfOfflinePackSelection === 'function'
-            && isNpfOfflinePackSelection()
-        );
-        const tilesReady = !directNpfOffline || (
-            Number(tileState.total || 0) > 0
-            && Number(tileState.loaded || 0) >= Number(tileState.total || 0)
-            && tileState.tileZoomReady
-            && activeReads === 0
-            && queuedReads === 0
-        );
-
-        if (tilesReady) {
-            stablePasses += 1;
-            if (stablePasses >= 3) {
-                for (let frame = 0; frame < 2; frame += 1) {
-                    await new Promise(resolve => {
-                        if (typeof requestAnimationFrame === 'function') {
-                            requestAnimationFrame(() => resolve());
-                        } else {
-                            setTimeout(resolve, 0);
-                        }
-                    });
-                    if (isCancelled()) return false;
-                }
-                npfDiagSiaInteraction(
-                    'FILTRE CARTE',
-                    `couche=${String(layerKey || 'inconnue')} · tuiles-prêtes`,
-                    {
-                        waitMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - startedAt),
-                        maxQueued,
-                        maxActive,
-                        blankPasses,
-                        ...npfDiagTilesVisibleFields(),
-                        npfReadsQueued: Number(directOfflineNpfReadQueue?.length || 0),
-                        npfReadsActive: Number(directOfflineNpfActiveReads || 0)
-                    }
-                );
-                return true;
-            }
-        } else {
-            stablePasses = 0;
-        }
-
-        if (NPF_STARTUP_DIAGNOSTIC.now() - startedAt >= maxWaitMs) {
-            npfDiagSiaInteraction(
-                'FILTRE CARTE',
-                `couche=${String(layerKey || 'inconnue')} · attente-tuiles-timeout`,
-                {
-                    waitMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - startedAt),
-                    maxQueued,
-                    maxActive,
-                    blankPasses,
-                    ...npfDiagTilesVisibleFields(),
-                    npfReadsQueued: Number(directOfflineNpfReadQueue?.length || 0),
-                    npfReadsActive: Number(directOfflineNpfActiveReads || 0)
-                }
-            );
-            return false;
-        }
-
-        await new Promise(resolve => setTimeout(resolve, 80));
-    }
-}
-
-
-/*
- * v17.08 — Routes/HT strictement opportunistes.
- *
- * Objectif opérationnel : Routes ON / HT ON ne doivent jamais retirer de
- * fluidité au fond NPF par rapport à Routes OFF / HT OFF.
- *
- * Une couche lourde n'est autorisée à commencer son travail que lorsque :
- * - toutes les tuiles visibles sont peintes ;
- * - la file IndexedDB NPF est vide ;
- * - aucune lecture NPF n'est active ;
- * - cet état reste calme pendant 320 ms supplémentaires.
- *
- * Tout nouveau geste invalide les tokens Routes/HT existants : l'attente se
- * termine alors sans aucun rendu lourd. Le fond de carte reste prioritaire.
- */
-const NPF_HEAVY_OVERLAY_POST_TILE_QUIET_MS = 320;
-
-async function waitForNpfHeavyOverlayTileWindow(layerKey, options = {}) {
-    const isCancelled = typeof options.isCancelled === 'function'
-        ? options.isCancelled
-        : () => false;
-    const maxWaitMs = Number.isFinite(Number(options.maxWaitMs))
-        ? Math.max(1000, Number(options.maxWaitMs))
-        : 30000;
-
-    /*
-     * v17.38 — restitution après geste : le séquenceur (tuiles -> VFR -> HT ->
-     * Routes) vient de vérifier que les tuiles visibles sont stables. HT puis
-     * Routes refaisaient chacun ≈ 530 ms d'attente (3 passes + 2 frames + 320 ms
-     * de calme) sans nouvelle information. Une seule vérification immédiate
-     * suffit : tuiles toutes peintes, niveau prêt, aucune lecture en cours ou
-     * en file. Sinon, l'attente complète historique s'applique.
-     */
-    /*
-     * v17.39 — HT seul (visibleTilesEnough) : les tuiles VISIBLES peintes
-     * suffisent ; les tuiles de marge encore en lecture ne retardent plus HT.
-     * Si les tuiles visibles ne sont pas toutes peintes, l'attente complète
-     * historique s'applique comme avant.
-     */
-    const visibleTilesEnough = options.visibleTilesEnough === true;
-    if ((options.sequencerTilesSettled === true || visibleTilesEnough) && !isCancelled()) {
-        const tileState = typeof getVisibleBaseTileLoadStateForSia === 'function'
-            ? getVisibleBaseTileLoadStateForSia()
-            : {
-                total: getNpfRetainedBaseTileCount(),
-                loaded: countVisibleLoadedBaseTiles(),
-                tileZoomReady: true
-            };
-        const activeReads = Math.max(0, Number(directOfflineNpfActiveReads || 0));
-        const queuedReads = Math.max(0, Number(directOfflineNpfReadQueue?.length || 0));
-        const visiblePainted = (
-            Number(tileState.total || 0) > 0
-            && Number(tileState.loaded || 0) >= Number(tileState.total || 0)
-            && tileState.tileZoomReady
-        );
-        if (visiblePainted && (visibleTilesEnough || (activeReads === 0 && queuedReads === 0))) {
-            npfDiagSiaInteraction(
-                'FILTRE CARTE',
-                visibleTilesEnough
-                    ? `couche=${String(layerKey || 'inconnue')} · tuiles visibles peintes (sans attendre la marge)`
-                    : `couche=${String(layerKey || 'inconnue')} · tuiles-prêtes (séquenceur, sans seconde attente)`,
-                {
-                    waitMs: 0,
-                    ...npfDiagTilesVisibleFields(),
-                    npfReadsQueued: queuedReads,
-                    npfReadsActive: activeReads
-                }
-            );
-            return true;
-        }
-    }
-
-    const ready = await waitForNpfLayerActivationTileWindow(layerKey, {
-        maxWaitMs,
-        isCancelled
-    });
-    if (!ready || isCancelled()) return false;
-
-    const directNpfOffline = !!(
-        offlineTilesMode
-        && typeof isNpfOfflinePackSelection === 'function'
-        && isNpfOfflinePackSelection()
-    );
-    if (!directNpfOffline) return !isCancelled();
-
-    const nowMs = () => (
-        typeof performance !== 'undefined' && performance.now
-            ? performance.now()
-            : Date.now()
-    );
-    const startedAt = nowMs();
-    let stableSince = startedAt;
-
-    while (true) {
-        if (isCancelled()) return false;
-
-        const tileState = typeof getVisibleBaseTileLoadStateForSia === 'function'
-            ? getVisibleBaseTileLoadStateForSia()
-            : {
-                total: getNpfRetainedBaseTileCount(),
-                loaded: countVisibleLoadedBaseTiles(),
-                tileZoomReady: true
-            };
-        const activeReads = Math.max(0, Number(directOfflineNpfActiveReads || 0));
-        const queuedReads = Math.max(0, Number(directOfflineNpfReadQueue?.length || 0));
-        const tilesStillReady = (
-            Number(tileState.total || 0) > 0
-            && Number(tileState.loaded || 0) >= Number(tileState.total || 0)
-            && tileState.tileZoomReady
-            && activeReads === 0
-            && queuedReads === 0
-        );
-
-        const now = nowMs();
-        if (!tilesStillReady) {
-            stableSince = now;
-        } else if (now - stableSince >= NPF_HEAVY_OVERLAY_POST_TILE_QUIET_MS) {
-            return !isCancelled();
-        }
-
-        if (now - startedAt >= maxWaitMs) return false;
-        await new Promise(resolve => setTimeout(resolve, 70));
-    }
-}
-
-let npfOfflineZoomCleanupToken = 0;
-let npfZoomMemoryDiagTimer = null;
-
-function releaseStaleOfflineTileResources(reason = 'zoomend') {
-    if (!offlineTilesMode || !baseTileLayer) return;
-
-    try { baseTileLayer._pruneTiles?.(); } catch (_) {}
-
-    if (isNpfOfflinePackSelection()) {
-        /*
-         * Les blobs sont un cache d'appoint, pas les données Offline elles-mêmes.
-         * Les réduire ne touche jamais IndexedDB ni les packs installés.
-         */
-        trimDirectOfflineTileBlobCache(128);
-        while (directOfflineTileMissCache.size > 160) {
-            const oldestKey = directOfflineTileMissCache.keys().next().value;
-            directOfflineTileMissCache.delete(oldestKey);
-        }
-    }
-}
-
-function recordNpfZoomMemorySnapshot(reason = 'zoomend') {
-    /* v17.52 — C-a : plus de mesure de mise en page forcée en fin de zoom
-     * (jusqu'à 742 ms sur iPad) : mode « sans mesure DOM » des gestes. */
-    const snapshot = getNpfStartupDiagnosticOverlaySnapshot({ layoutFree: true });
-    npfDiagSiaInteraction(
-        'MÉMOIRE CARTE',
-        `raison=${reason} · zoom=${map?.getZoom?.() ?? '—'}`,
-        {
-            tilesLeaflet: snapshot.tilesRetained,
-            tilesDom: snapshot.tilesDom,
-            tilesVisible: snapshot.tilesVisible,
-            readsActive: snapshot.npfReadsActive,
-            readsQueued: snapshot.npfReadsQueued,
-            blobCache: snapshot.tileBlobCache,
-            routesSource: snapshot.routesSourceSegments,
-            routesSegments: snapshot.routesRenderedSegments,
-            htRendus: snapshot.htRenderedSegments,
-            pistesLayers: snapshot.runwayLayers,
-            siaLayers: snapshot.siaLayers
-        }
-    );
-}
-
-function scheduleNpfOfflineZoomCleanup(reason = 'zoomend') {
-    const token = ++npfOfflineZoomCleanupToken;
-    clearTimeout(npfZoomMemoryDiagTimer);
-
-    setTimeout(() => {
-        if (token !== npfOfflineZoomCleanupToken) return;
-        releaseStaleOfflineTileResources(reason + '-120ms');
-    }, 120);
-
-    npfZoomMemoryDiagTimer = setTimeout(() => {
-        if (token !== npfOfflineZoomCleanupToken) return;
-        npfZoomMemoryDiagTimer = null;
-        releaseStaleOfflineTileResources(reason + '-520ms');
-        recordNpfZoomMemorySnapshot(reason);
-    }, 520);
-}
-
-/*
- * v17.26 — auto-réparation ciblée des trous de tuiles pendant un suivi GPS long.
- *
- * Le DIAG réel v17.25 après ~1 h 30 de vol montre que les packs contiennent bien
- * les tuiles (36 trouvées / 0 absente à l'export), mais que des trous ponctuels
- * peuvent rester visibles après des milliers de recentrages GPS. Le zoom possède
- * déjà un filet de sécurité ; le moveend GPS quittait jusqu'ici avant tout contrôle.
- *
- * Contraintes :
- * - aucun changement de concurrence IndexedDB, scheduler, keepBuffer ou timeouts ;
- * - contrôle au maximum toutes les 5 s ;
- * - aucune action tant que des lectures NPF sont encore actives/en file ;
- * - suppression/recréation uniquement des tuiles visibles réellement bloquées ;
- * - les placeholders correspondant à une vraie absence mémorisée ne sont pas
- *   retentés en boucle ;
- * - redraw complet uniquement en dernier secours, avec cooldown de 20 s.
- */
-const NPF_GPS_TILE_REPAIR_MIN_INTERVAL_MS = 5000;
-const NPF_GPS_TILE_REPAIR_INITIAL_DELAY_MS = 650;
-const NPF_GPS_TILE_REPAIR_VERIFY_DELAY_MS = 1200;
-const NPF_GPS_TILE_REPAIR_FALLBACK_REDRAW_COOLDOWN_MS = 20000;
-let npfGpsTileRepairTimer = null;
-let npfGpsTileRepairLastCheckAt = 0;
-let npfGpsTileRepairLastFallbackRedrawAt = 0;
 let npfGpsTileRepairCheckCount = 0;
 let npfGpsTileRepairTriggeredCount = 0;
 let npfGpsTileRepairRecoveredCount = 0;
 let npfGpsTileRepairFallbackRedrawCount = 0;
-
-function getNpfExpectedVisibleTileCountForCurrentZoom(targetZoom = null) {
-    if (!map || !baseTileLayer) return 0;
-    try {
-        const zoom = Number.isFinite(Number(targetZoom))
-            ? Number(targetZoom)
-            : Number(baseTileLayer._tileZoom);
-        const mapZoom = Number(map.getZoom?.());
-        if (
-            !Number.isFinite(zoom)
-            || !Number.isFinite(mapZoom)
-            || Math.abs(zoom - mapZoom) > 0.001
-        ) {
-            return 0;
-        }
-
-        const pixelBounds = map.getPixelBounds?.();
-        const tileSizePoint = baseTileLayer.getTileSize?.();
-        const tileSize = Number(tileSizePoint?.x || tileSizePoint?.y || 256);
-        if (!pixelBounds?.min || !pixelBounds?.max || !Number.isFinite(tileSize) || tileSize <= 0) {
-            return 0;
-        }
-
-        const minX = Math.floor(Number(pixelBounds.min.x) / tileSize);
-        const minY = Math.floor(Number(pixelBounds.min.y) / tileSize);
-        const maxX = Math.floor((Number(pixelBounds.max.x) - 1) / tileSize);
-        const maxY = Math.floor((Number(pixelBounds.max.y) - 1) / tileSize);
-        if (![minX, minY, maxX, maxY].every(Number.isFinite)) return 0;
-
-        let total = 0;
-        for (let y = minY; y <= maxY; y += 1) {
-            for (let x = minX; x <= maxX; x += 1) {
-                const coords = { x, y, z: zoom };
-                if (
-                    typeof baseTileLayer._isValidTile === 'function'
-                    && !baseTileLayer._isValidTile(coords)
-                ) {
-                    continue;
-                }
-                total += 1;
-            }
-        }
-        return total;
-    } catch (_) {
-        return 0;
-    }
-}
-
-function collectNpfVisibleTileRepairState() {
-    const empty = {
-        zoom: null,
-        expected: 0,
-        totalEntries: 0,
-        healthy: 0,
-        knownMissPlaceholders: 0,
-        repairable: [],
-        missingSlots: 0
-    };
-    if (!map || !baseTileLayer) return empty;
-
-    try {
-        const mapContainer = map.getContainer?.();
-        const mapRect = mapContainer?.getBoundingClientRect?.();
-        const tiles = baseTileLayer._tiles || {};
-        const layerZoom = Number(baseTileLayer._tileZoom);
-        const mapZoom = Number(map.getZoom?.());
-        const targetZoom = Number.isFinite(layerZoom)
-            ? Math.round(layerZoom)
-            : Math.round(mapZoom);
-        if (!mapRect || !Number.isFinite(targetZoom)) return empty;
-
-        const state = {
-            ...empty,
-            zoom: targetZoom,
-            expected: getNpfExpectedVisibleTileCountForCurrentZoom(targetZoom)
-        };
-
-        Object.entries(tiles).forEach(([key, entry]) => {
-            const coords = entry?.coords;
-            const tile = entry?.el;
-            if (!coords || !tile || Number(coords.z) !== targetZoom) return;
-            if (tile.style?.display === 'none') return;
-
-            const rect = tile.getBoundingClientRect?.();
-            if (
-                !rect
-                || rect.width <= 1
-                || rect.height <= 1
-                || rect.right <= mapRect.left
-                || rect.left >= mapRect.right
-                || rect.bottom <= mapRect.top
-                || rect.top >= mapRect.bottom
-            ) {
-                return;
-            }
-
-            state.totalEntries += 1;
-            const loaded = !!(
-                tile.classList?.contains('leaflet-tile-loaded')
-                || (tile.complete && Number(tile.naturalWidth) > 0)
-            );
-            const placeholder = tile.__npfPlaceholder === true;
-            const retryablePlaceholder = placeholder && tile.__npfPlaceholderRetryable === true;
-
-            if (placeholder && !retryablePlaceholder) {
-                state.knownMissPlaceholders += 1;
-                return;
-            }
-
-            if (loaded && !placeholder) {
-                state.healthy += 1;
-                return;
-            }
-
-            if (!loaded || retryablePlaceholder) {
-                state.repairable.push({ key, coords, tile });
-            }
-        });
-
-        state.missingSlots = Math.max(
-            0,
-            Number(state.expected || 0) - Number(state.totalEntries || 0)
-        );
-        return state;
-    } catch (_) {
-        return empty;
-    }
-}
-
-function countNpfVisibleTileRepairProblems(state) {
-    if (!state) return 0;
-    return Math.max(0, Number(state.repairable?.length || 0))
-        + Math.max(0, Number(state.missingSlots || 0));
-}
-
-function runNpfGpsTileCoverageRepair(reason = 'gps-moveend') {
-    if (
-        !map
-        || !baseTileLayer
-        || !offlineTilesMode
-        || !isNpfOfflinePackSelection()
-    ) {
-        return false;
-    }
-
-    const layerZoom = Number(baseTileLayer._tileZoom);
-    const mapZoom = Number(map.getZoom?.());
-    if (
-        Number.isFinite(layerZoom)
-        && Number.isFinite(mapZoom)
-        && Math.abs(layerZoom - mapZoom) > 0.001
-    ) {
-        return false;
-    }
-
-    if (
-        Number(directOfflineNpfActiveReads || 0) > 0
-        || Number(directOfflineNpfReadQueue?.length || 0) > 0
-    ) {
-        return false;
-    }
-
-    npfGpsTileRepairLastCheckAt = Date.now();
-    npfGpsTileRepairCheckCount += 1;
-
-    const before = collectNpfVisibleTileRepairState();
-    const beforeProblems = countNpfVisibleTileRepairProblems(before);
-    if (beforeProblems <= 0) return false;
-
-    let removed = 0;
-    for (const candidate of before.repairable) {
-        try {
-            if (typeof baseTileLayer._removeTile === 'function') {
-                baseTileLayer._removeTile(candidate.key);
-                removed += 1;
-            }
-        } catch (_) {}
-    }
-
-    let updateRequested = false;
-    try {
-        if (typeof baseTileLayer._update === 'function') {
-            baseTileLayer._update(map.getCenter?.());
-            updateRequested = true;
-        }
-    } catch (_) {}
-
-    if (!updateRequested && removed > 0) {
-        try {
-            baseTileLayer.redraw?.();
-            updateRequested = true;
-            npfGpsTileRepairFallbackRedrawCount += 1;
-            npfGpsTileRepairLastFallbackRedrawAt = Date.now();
-        } catch (_) {}
-    }
-    if (!updateRequested) return false;
-
-    npfGpsTileRepairTriggeredCount += 1;
-    npfDiagSiaInteraction(
-        'TUILES GPS REPAIR',
-        `ciblée · ${reason} · z${before.zoom ?? '—'} · problèmes=${beforeProblems}`,
-        {
-            totalMs: 0,
-            expected: Number(before.expected || 0),
-            visibleEntries: Number(before.totalEntries || 0),
-            healthy: Number(before.healthy || 0),
-            repairable: Number(before.repairable?.length || 0),
-            missingSlots: Number(before.missingSlots || 0),
-            knownMissPlaceholders: Number(before.knownMissPlaceholders || 0),
-            removed,
-            npfReadsQueued: Number(directOfflineNpfReadQueue?.length || 0),
-            npfReadsActive: Number(directOfflineNpfActiveReads || 0)
-        }
-    );
-
-    const repairZoom = before.zoom;
-    setTimeout(() => {
-        if (!map || !baseTileLayer) return;
-        const currentZoom = Math.round(Number(map.getZoom?.()));
-        if (Number.isFinite(Number(repairZoom)) && currentZoom !== Number(repairZoom)) return;
-
-        const after = collectNpfVisibleTileRepairState();
-        const afterProblems = countNpfVisibleTileRepairProblems(after);
-        const recovered = Math.max(0, beforeProblems - afterProblems);
-        if (recovered > 0) npfGpsTileRepairRecoveredCount += recovered;
-
-        npfDiagSiaInteraction(
-            'TUILES GPS REPAIR',
-            `vérification · ${reason} · z${after.zoom ?? '—'} · reste=${afterProblems}`,
-            {
-                totalMs: NPF_GPS_TILE_REPAIR_VERIFY_DELAY_MS,
-                expected: Number(after.expected || 0),
-                visibleEntries: Number(after.totalEntries || 0),
-                healthy: Number(after.healthy || 0),
-                repairable: Number(after.repairable?.length || 0),
-                missingSlots: Number(after.missingSlots || 0),
-                knownMissPlaceholders: Number(after.knownMissPlaceholders || 0),
-                recovered,
-                npfReadsQueued: Number(directOfflineNpfReadQueue?.length || 0),
-                npfReadsActive: Number(directOfflineNpfActiveReads || 0)
-            }
-        );
-
-        if (
-            afterProblems > 0
-            && Number(directOfflineNpfActiveReads || 0) === 0
-            && Number(directOfflineNpfReadQueue?.length || 0) === 0
-            && Date.now() - npfGpsTileRepairLastFallbackRedrawAt
-                >= NPF_GPS_TILE_REPAIR_FALLBACK_REDRAW_COOLDOWN_MS
-        ) {
-            try {
-                npfGpsTileRepairLastFallbackRedrawAt = Date.now();
-                npfGpsTileRepairFallbackRedrawCount += 1;
-                baseTileLayer.redraw?.();
-                npfDiagSiaInteraction(
-                    'TUILES GPS REPAIR',
-                    `redraw secours · ${reason} · z${after.zoom ?? '—'} · reste=${afterProblems}`,
-                    {
-                        totalMs: 0,
-                        repairable: Number(after.repairable?.length || 0),
-                        missingSlots: Number(after.missingSlots || 0),
-                        npfReadsQueued: Number(directOfflineNpfReadQueue?.length || 0),
-                        npfReadsActive: Number(directOfflineNpfActiveReads || 0)
-                    }
-                );
-            } catch (_) {}
-        }
-    }, NPF_GPS_TILE_REPAIR_VERIFY_DELAY_MS);
-
-    return true;
-}
-
-function scheduleNpfGpsTileCoverageRepair(reason = 'gps-moveend') {
-    if (
-        !map
-        || !baseTileLayer
-        || !offlineTilesMode
-        || !isNpfOfflinePackSelection()
-    ) {
-        return;
-    }
-    if (npfGpsTileRepairTimer) return;
-
-    const elapsed = Date.now() - Number(npfGpsTileRepairLastCheckAt || 0);
-    const delay = Math.max(
-        NPF_GPS_TILE_REPAIR_INITIAL_DELAY_MS,
-        NPF_GPS_TILE_REPAIR_MIN_INTERVAL_MS - elapsed
-    );
-
-    npfGpsTileRepairTimer = setTimeout(() => {
-        npfGpsTileRepairTimer = null;
-        runNpfGpsTileCoverageRepair(reason);
-    }, delay);
-}
-
-function scheduleBaseMapStabilityRefresh(reason = 'map-stability') {
-    if (!map || !baseTileLayer) return;
-    const token = ++baseMapStabilityRefreshToken;
-
-    /*
-     * v15.37 — ne plus redessiner systématiquement toutes les tuiles après
-     * chaque zoom. Leaflet a déjà demandé le nouveau niveau de zoom.
-     *
-     * Le redraw forcé v15.00 provoquait une seconde vague de lectures
-     * IndexedDB sur la carte NPF. On conserve uniquement un filet de sécurité :
-     * si aucune tuile chargée n'est réellement visible après stabilisation,
-     * on déclenche alors un redraw unique.
-     */
-    const passes = [
-        { delay: 260, rescueRedraw: true },
-        { delay: 760, rescueRedraw: true }
-    ];
-
-    passes.forEach((pass, index) => {
-        setTimeout(() => {
-            if (token !== baseMapStabilityRefreshToken) return;
-            if (!map || !baseTileLayer) return;
-
-            try {
-                if (!map.hasLayer(baseTileLayer)) {
-                    baseTileLayer.addTo(map);
-                }
-
-                if (offlineTilesMode) {
-                    enforceOfflineZoomLimit();
-                }
-
-                const visibleLoaded = countVisibleLoadedBaseTiles({ currentLevelOnly: true });
-
-                const npfTileReadsBusy = !!(
-                    offlineTilesMode
-                    && typeof isNpfOfflinePackSelection === 'function'
-                    && isNpfOfflinePackSelection()
-                    && (
-                        Number(directOfflineNpfActiveReads || 0) > 0
-                        || Number(directOfflineNpfReadQueue?.length || 0) > 0
-                    )
-                );
-
-                if (
-                    pass.rescueRedraw
-                    && visibleLoaded === 0
-                    && !npfTileReadsBusy
-                    && typeof baseTileLayer.redraw === 'function'
-                ) {
-                    /*
-                     * Premier secours à 260 ms ; le second ne s'exécute que si
-                     * la carte est toujours réellement vide à 760 ms.
-                     */
-                    if (index === 0) {
-                        map.invalidateSize?.({
-                            animate: false,
-                            pan: false
-                        });
-                    }
-                    baseTileLayer.redraw();
-                }
-            } catch (error) {
-                console.warn(
-                    'Stabilisation fond de carte impossible:',
-                    reason,
-                    error
-                );
-            }
-        }, pass.delay);
-    });
-}
 
 function enforceOfflineZoomLimit() {
     if (!map || !offlineTilesMode) return;
@@ -15772,15 +12484,6 @@ const DIRECT_OFFLINE_NPF_TILE_CACHE_MAX = 160;
  * vers une échelle récemment affichée sans relecture IndexedDB.
  */
 const DIRECT_OFFLINE_NPF_ZOOM_RETURN_CACHE_MAX = 128;
-/*
- * v17.23/v17.24 — les niveaux opérationnels 50 NM (z7), 20 NM (z8) et
- * 10 NM (z9) restent protégés dans le cache retour pendant toute la session.
- * Ils ne comptent pas dans les 4 niveaux récents ordinaires et sont évincés en
- * dernier recours seulement si, à eux seuls, ils dépassaient la limite globale
- * de 128 blobs.
- */
-const DIRECT_OFFLINE_NPF_ZOOM_RETURN_LEVELS = 4;
-const DIRECT_OFFLINE_NPF_ZOOM_RETURN_PROTECTED_LEVELS = new Set([7, 8, 9]);
 const DIRECT_OFFLINE_TILE_MISS_CACHE_MAX = 512;
 const DIRECT_OFFLINE_TILE_MISS_CACHE_TTL_MS = 30000;
 const directOfflineTileBlobCache = new Map();
@@ -15851,10 +12554,6 @@ const DIRECT_OFFLINE_TILE_LOOKUP_HINT_MAX = 256;
 const DIRECT_OFFLINE_TILE_LOOKUP_PARENT_ZOOM = 8;
 let directOfflineNpfLastSuccessfulLookup = null;
 
-function markDirectOfflineNpfViewportPriority(reason = 'view-change') {
-    directOfflineTileViewPriorityEpoch += 1;
-    return directOfflineTileViewPriorityEpoch;
-}
 
 /*
  * v17.66 — Carte OACI 1/500 000 au zoom 11 natif : une tuile du zoom 11 absente
@@ -16653,111 +13352,6 @@ function clearDirectOfflineNpfZoomReturnCache() {
     directOfflineNpfIndexedDbLookupCount = 0;
 }
 
-function trimDirectOfflineNpfZoomReturnCache() {
-    /*
-     * v17.23/v17.24 — z7 (50 NM), z8 (20 NM) et z9 (10 NM) sont des niveaux
-     * de retour opérationnels : ils restent protégés même lorsque quatre niveaux
-     * plus rapprochés ont été visités ensuite.
-     */
-    const recentOrdinaryLevels = directOfflineNpfZoomReturnLevelOrder.filter(zoom =>
-        !DIRECT_OFFLINE_NPF_ZOOM_RETURN_PROTECTED_LEVELS.has(Number(zoom))
-    );
-
-    while (recentOrdinaryLevels.length > DIRECT_OFFLINE_NPF_ZOOM_RETURN_LEVELS) {
-        const oldZoom = recentOrdinaryLevels.shift();
-        const oldKeys = directOfflineNpfZoomReturnLevelKeys.get(oldZoom);
-        if (oldKeys) {
-            for (const key of oldKeys) directOfflineNpfZoomReturnBlobCache.delete(key);
-        }
-        directOfflineNpfZoomReturnLevelKeys.delete(oldZoom);
-        const orderIndex = directOfflineNpfZoomReturnLevelOrder.indexOf(oldZoom);
-        if (orderIndex >= 0) directOfflineNpfZoomReturnLevelOrder.splice(orderIndex, 1);
-    }
-
-    while (directOfflineNpfZoomReturnBlobCache.size > DIRECT_OFFLINE_NPF_ZOOM_RETURN_CACHE_MAX) {
-        let evictKey = null;
-
-        /* Évacuer d'abord une tuile d'un niveau ordinaire. */
-        for (const key of directOfflineNpfZoomReturnBlobCache.keys()) {
-            let keyZoom = null;
-            for (const [zoom, keys] of directOfflineNpfZoomReturnLevelKeys.entries()) {
-                if (keys.has(key)) {
-                    keyZoom = Number(zoom);
-                    break;
-                }
-            }
-            if (!DIRECT_OFFLINE_NPF_ZOOM_RETURN_PROTECTED_LEVELS.has(keyZoom)) {
-                evictKey = key;
-                break;
-            }
-        }
-
-        /* Secours borné : respecter malgré tout la limite absolue de 128. */
-        if (!evictKey) evictKey = directOfflineNpfZoomReturnBlobCache.keys().next().value;
-        if (!evictKey) break;
-
-        directOfflineNpfZoomReturnBlobCache.delete(evictKey);
-        for (const [zoom, keys] of directOfflineNpfZoomReturnLevelKeys.entries()) {
-            if (!keys.delete(evictKey)) continue;
-            if (!keys.size) {
-                directOfflineNpfZoomReturnLevelKeys.delete(zoom);
-                const orderIndex = directOfflineNpfZoomReturnLevelOrder.indexOf(zoom);
-                if (orderIndex >= 0) directOfflineNpfZoomReturnLevelOrder.splice(orderIndex, 1);
-            }
-            break;
-        }
-    }
-}
-
-function rememberCurrentNpfZoomLevelForFastReturn(reason = 'grid-ready') {
-    if (
-        !baseTileLayer
-        || !map
-        || !offlineTilesMode
-        || !isNpfOfflinePackSelection()
-    ) return 0;
-
-    const tileZoom = Number(baseTileLayer?._tileZoom);
-    if (!Number.isFinite(tileZoom)) return 0;
-
-    const nextKeys = new Set();
-    const entries = Object.values(baseTileLayer?._tiles || {});
-    for (const entry of entries) {
-        const coords = entry?.coords;
-        const tile = entry?.el;
-        if (!coords || Number(coords.z) !== tileZoom || !tile) continue;
-        const loaded = tile.classList?.contains('leaflet-tile-loaded')
-            || (tile.complete && Number(tile.naturalWidth) > 0);
-        if (!loaded) continue;
-
-        const cacheKey = buildDirectOfflineTileBlobCacheKey(coords);
-        if (!cacheKey) continue;
-        const blob = directOfflineTileBlobCache.get(cacheKey)
-            || directOfflineNpfZoomReturnBlobCache.get(cacheKey);
-        if (!blob) continue;
-
-        directOfflineNpfZoomReturnBlobCache.delete(cacheKey);
-        directOfflineNpfZoomReturnBlobCache.set(cacheKey, blob);
-        nextKeys.add(cacheKey);
-    }
-
-    if (!nextKeys.size) return 0;
-
-    const previousKeys = directOfflineNpfZoomReturnLevelKeys.get(tileZoom);
-    if (previousKeys) {
-        for (const key of previousKeys) {
-            if (!nextKeys.has(key)) directOfflineNpfZoomReturnBlobCache.delete(key);
-        }
-    }
-    directOfflineNpfZoomReturnLevelKeys.set(tileZoom, nextKeys);
-
-    const previousOrderIndex = directOfflineNpfZoomReturnLevelOrder.indexOf(tileZoom);
-    if (previousOrderIndex >= 0) directOfflineNpfZoomReturnLevelOrder.splice(previousOrderIndex, 1);
-    directOfflineNpfZoomReturnLevelOrder.push(tileZoom);
-    trimDirectOfflineNpfZoomReturnCache();
-    return nextKeys.size;
-}
-
 function rememberDirectOfflineTileMiss(cacheKey) {
     if (!cacheKey) return;
     directOfflineTileMissCache.delete(cacheKey);
@@ -17152,152 +13746,10 @@ async function findDirectOfflineTileBlob(coords) {
     return pending;
 }
 
-function buildDirectOfflineLeafletLayer(options = {}) {
-    const DirectOfflineGridLayer = L.GridLayer.extend({
-        createTile(coords, done) {
-            const tile = document.createElement('img');
-            tile.alt = '';
-            tile.setAttribute('role', 'presentation');
-            tile.decoding = 'async';
-            tile.style.width = '100%';
-            tile.style.height = '100%';
-            tile.__npfDisposed = false;
-            tile.__npfDone = false;
-            tile.__npfBlobUrl = '';
-            tile.__npfPlaceholder = false;
-            tile.__npfPlaceholderRetryable = false;
-
-            const revokeBlobUrl = () => {
-                const blobUrl = String(tile.__npfBlobUrl || '');
-                tile.__npfBlobUrl = '';
-                if (blobUrl) {
-                    try { URL.revokeObjectURL(blobUrl); } catch (_) {}
-                }
-            };
-            const finish = (error = null) => {
-                if (tile.__npfDone) return;
-                tile.__npfDone = true;
-                revokeBlobUrl();
-                try { done(error, tile); } catch (_) {}
-            };
-            tile.__npfFinish = finish;
-            tile.__npfDispose = () => {
-                if (tile.__npfDisposed) return;
-                tile.__npfDisposed = true;
-                tile.onload = null;
-                tile.onerror = null;
-                revokeBlobUrl();
-                try { tile.removeAttribute('src'); } catch (_) {}
-                finish(null);
-            };
-
-            tile.__npfReadRetryCount = 0;
-
-            const requestTileBlob = () => {
-                if (tile.__npfDisposed || tile.__npfDone) {
-                    finish(null);
-                    return;
-                }
-
-                findDirectOfflineTileBlob(coords)
-                    .then(blob => resolveOaci500000MissingTile(coords, blob))
-                    .then(blob => {
-                    if (tile.__npfDisposed) {
-                        finish(null);
-                        return;
-                    }
-
-                    if (blob === DIRECT_OFFLINE_TILE_ABORTED) {
-                        /*
-                         * v16.49 — une demande retirée d'une ancienne vue ne
-                         * doit pas se réinjecter dans la file. On ne retente que
-                         * si cette tuile appartient encore réellement à la
-                         * GridLayer et au zoom courant.
-                         */
-                        let stillNeeded = false;
-                        try {
-                            const tileKey = typeof this._tileCoordsToKey === 'function'
-                                ? this._tileCoordsToKey(coords)
-                                : `${coords.x}:${coords.y}:${coords.z}`;
-                            const retained = this._tiles?.[tileKey];
-                            stillNeeded = (
-                                !tile.__npfDisposed
-                                && Number(coords.z) === Math.round(Number(map?.getZoom?.()))
-                                && !!retained
-                                && (!retained.el || retained.el === tile)
-                            );
-                        } catch (_) {}
-
-                        if (!stillNeeded) {
-                            finish(null);
-                            return;
-                        }
-
-                        tile.__npfReadRetryCount += 1;
-                        directOfflineNpfTileRetryCount += 1;
-                        const retryDelay = Math.min(
-                            450,
-                            45 + tile.__npfReadRetryCount * 45
-                        );
-                        setTimeout(requestTileBlob, retryDelay);
-                        return;
-                    }
-
-                    if (!blob) {
-                        const cacheKey = buildDirectOfflineTileBlobCacheKey(coords);
-                        const cachedMissAt = Number(directOfflineTileMissCache.get(cacheKey)) || 0;
-                        const knownMiss = cachedMissAt > 0
-                            && Date.now() - cachedMissAt <= DIRECT_OFFLINE_TILE_MISS_CACHE_TTL_MS;
-                        tile.__npfPlaceholder = true;
-                        /* Une vraie absence connue ne doit pas être retentée en boucle. */
-                        tile.__npfPlaceholderRetryable = !knownMiss;
-                        tile.onload = () => finish(null);
-                        tile.onerror = error => finish(error || new Error('Tuile absente'));
-                        tile.src = OFFLINE_TILE_PLACEHOLDER_DATA_URL;
-                        return;
-                    }
-
-                    tile.__npfPlaceholder = false;
-                    tile.__npfPlaceholderRetryable = false;
-                    const blobUrl = URL.createObjectURL(blob);
-                    tile.__npfBlobUrl = blobUrl;
-                    tile.onload = () => finish(null);
-                    tile.onerror = error => finish(error || new Error('Décodage tuile impossible'));
-                    if (tile.__npfDisposed) {
-                        finish(null);
-                        return;
-                    }
-                    tile.src = blobUrl;
-                }).catch(error => {
-                    if (tile.__npfDisposed) {
-                        finish(null);
-                        return;
-                    }
-                    tile.__npfPlaceholder = true;
-                    tile.__npfPlaceholderRetryable = true;
-                    tile.onload = () => finish(null);
-                    tile.onerror = () => finish(error);
-                    tile.src = OFFLINE_TILE_PLACEHOLDER_DATA_URL;
-                });
-            };
-
-            requestTileBlob();
-            return tile;
-        }
-    });
-
-    const layer = new DirectOfflineGridLayer(options);
-    layer.on('tileunload', event => {
-        const tile = event?.tile;
-        try { tile?.__npfDispose?.(); } catch (_) {}
-    });
-    return layer;
-}
 
 function setupBaseTileLayer() {
     if (!map) return;
     /* v17.15 — une reconstruction de source/base invalide tout snapshot visuel. */
-    clearNpfBaseTileZoomVisualSnapshot('base-layer-rebuild');
     /*
      * v16.47 — une reconstruction visuelle de GridLayer n'est pas un changement
      * de source. Ne pas invalider ici les lectures IndexedDB déjà engagées :
@@ -17394,27 +13846,9 @@ function setupBaseTileLayer() {
     };
 
     baseTileLayer = offlineTilesMode
-        ? buildDirectOfflineLeafletLayer(tileLayerOptions)
+        ? L.gridLayer(tileLayerOptions)
         : L.tileLayer(tileLayerUrl, tileLayerOptions);
 
-    if (isNpfDirectOfflineLayer) {
-        baseTileLayer.on('load', () => {
-            try { rememberCurrentNpfZoomLevelForFastReturn('grid-load'); } catch (_) {}
-        });
-    }
-
-    if (!npfStartupDiagHasMark('first_tile')) {
-        try {
-            baseTileLayer.once('tileload', () => {
-                npfStartupDiagMark('first_tile', 'Première tuile affichée');
-                try { window.dispatchEvent(new CustomEvent('npf-startup-first-tile')); } catch (_) {}
-                try { window.markNpfAppReady?.(); } catch (_) {}
-            });
-            baseTileLayer.once('load', () => {
-                npfStartupDiagMark('base_tiles_loaded', 'Fond de carte visible chargé');
-            });
-        } catch (_) {}
-    }
     baseTileLayer.addTo(map);
     npfStartupDiagMark(
         'base_layer_added',
@@ -17427,6 +13861,7 @@ function setupBaseTileLayer() {
 
     applyMapNoBackgroundStyle();
     scheduleOfflineTileWake('setupBaseTileLayer');
+    syncNpfHeavyOverlaysWithBaseMap();
 }
 
 function clearCurrentSelection(options = {}) {
@@ -18302,8 +14737,6 @@ function setupEventListeners() {
         });
     }
 
-
-
     if (simulationModeButton) {
         refreshSimulationModeButtonState();
         simulationModeButton.addEventListener('click', () => {
@@ -19115,81 +15548,14 @@ function isNpfHeavyOverlayBaseMapAllowed() {
     return isNpfOfflinePackSelection();
 }
 
-let npfHeavyOverlayBaseMapAllowedLast = null;
-let npfHeavyOverlayBaseMapSyncTimer = null;
-
-/*
- * Appelé au démarrage puis à chaque reconstruction du fond de carte. Au
- * premier passage, seul l'état est mémorisé : le démarrage applique déjà la
- * règle. Ensuite, rien n'est fait tant que « fond autorisé » ne change pas.
- */
-function syncNpfHeavyOverlaysWithBaseMap(source = 'fond-de-carte') {
-    const allowed = isNpfHeavyOverlayBaseMapAllowed();
-    const previous = npfHeavyOverlayBaseMapAllowedLast;
-    npfHeavyOverlayBaseMapAllowedLast = allowed;
-
-    try { refreshHighVoltageLinesButtonState(); } catch (_) {}
-    try { refreshRoadOverlayButtonState(); } catch (_) {}
-
-    if (previous === null || previous === allowed || !map) return;
-
-    if (!allowed) {
-        if (showHighVoltageLinesLayer) {
-            highVoltageLinesRetryToken += 1;
-            suppressHighVoltageLinesForWideScale(source);
-            /*
-             * Comme au passage OFF (v17.33) : le dessin HT quitte la carte.
-             * Retrait à l'image suivante : Leaflet a pu programmer un dernier
-             * effacement du dessin, qui doit passer avant son retrait.
-             */
-            const removeHighVoltageRenderer = () => {
-                try {
-                    if (
-                        !isNpfHeavyOverlayBaseMapAllowed()
-                        && highVoltageLinesRenderer
-                        && map.hasLayer(highVoltageLinesRenderer)
-                        && !(highVoltageLinesLayer && map.hasLayer(highVoltageLinesLayer))
-                    ) {
-                        map.removeLayer(highVoltageLinesRenderer);
-                    }
-                    /* v18.06 — verrou de redessin remis à zéro (voir le passage OFF de toggleHighVoltageLinesLayer). */
-                    if (highVoltageLinesRenderer && !highVoltageLinesRenderer._map) highVoltageLinesRenderer._redrawRequest = null;
-                } catch (_) {}
-            };
-            if (typeof requestAnimationFrame === 'function') {
-                requestAnimationFrame(removeHighVoltageRenderer);
-            } else {
-                setTimeout(removeHighVoltageRenderer, 50);
-            }
-        }
-        if (showRoadOverlayLayer) {
-            /* Niveau 0 (« tier0-inerte ») : géométries libérées, aucune attente. */
-            toggleRoadOverlayLayer(true, { silent: true, source }).catch(() => {});
-        }
-        return;
-    }
-
-    /* Retour sur un fond autorisé : les calques reviennent selon les réglages. */
-    if (showHighVoltageLinesLayer) {
-        toggleHighVoltageLinesLayer(true, { silent: true, retry: true, source }).catch(() => {});
-    }
-    if (showRoadOverlayLayer) {
-        toggleRoadOverlayLayer(true, { silent: true, source }).catch(() => {});
-    }
-}
-
-function scheduleNpfHeavyOverlayBaseMapSync(source = 'fond-de-carte') {
-    clearTimeout(npfHeavyOverlayBaseMapSyncTimer);
-    npfHeavyOverlayBaseMapSyncTimer = setTimeout(() => {
-        npfHeavyOverlayBaseMapSyncTimer = null;
-        try { syncNpfHeavyOverlaysWithBaseMap(source); } catch (_) {}
-    }, 60);
+/* Carte changée (src/100) : boutons HT et Routes grisés ou rendus. Les lignes suivent la règle sur la carte NG (src/450). */
+function syncNpfHeavyOverlaysWithBaseMap() {
+    refreshHighVoltageLinesButtonState();
+    refreshRoadOverlayButtonState();
 }
 
 function isHighVoltageLayerEffectiveAtCurrentScale() {
     if (!map) return false;
-    /* v18.24 — carte GPU affichée : HT dessinées par elle (src/450). */
-    if (npfCarteGpuActive) return false;
     /* v17.42 — fond hors ligne autre que NPF-Q400 : HT jamais actif. */
     if (!isNpfHeavyOverlayBaseMapAllowed()) return false;
     const scaleNm = getCurrentNpfScaleNm();
@@ -19197,32 +15563,6 @@ function isHighVoltageLayerEffectiveAtCurrentScale() {
     return scaleNm < HIGH_VOLTAGE_LINES_HIDE_SCALE_NM - 0.000001;
 }
 
-function suppressHighVoltageLinesForWideScale(source = 'scale-50nm') {
-    if (!map || !highVoltageLinesLayer || isHighVoltageLayerEffectiveAtCurrentScale()) return false;
-
-    const hadVisual = !!(
-        map.hasLayer(highVoltageLinesLayer)
-        || highVoltageLinesRenderedGeoJsonLayer
-        || highVoltageLinesRenderedFeatureCount > 0
-    );
-    highVoltageLinesScaleSuppressed = true;
-    highVoltageLinesRefreshToken += 1;
-    clearTimeout(highVoltageLinesRefreshTimer);
-    highVoltageLinesRefreshTimer = null;
-    clearRenderedHighVoltageLines();
-    try {
-        if (map.hasLayer(highVoltageLinesLayer)) map.removeLayer(highVoltageLinesLayer);
-    } catch (_) {}
-    refreshHighVoltageLinesButtonState();
-    if (hadVisual) {
-        recordNpfStartupDiagnosticOverlaySnapshot(
-            isNpfHeavyOverlayBaseMapAllowed()
-                ? `lignes-ht masquées 50 NM · ${source}`
-                : `lignes-ht masquées · fond autre que NPF-Q400 · ${source}`
-        );
-    }
-    return true;
-}
 
 function refreshHighVoltageLinesButtonState() {
     const button = document.getElementById('high-voltage-lines-button');
@@ -19328,13 +15668,6 @@ function shouldRenderHighVoltageFeatureAtZoom(feature, zoom) {
     return true;
 }
 
-function getHighVoltageViewportPadForZoom(zoom) {
-    const z = Number(zoom);
-    if (Number.isFinite(z) && z <= 8) return 0.02;
-    if (Number.isFinite(z) && z <= 10) return 0.06;
-    if (Number.isFinite(z) && z <= 11) return 0.12;
-    return HIGH_VOLTAGE_LINES_VIEWPORT_PAD;
-}
 
 function appendHighVoltageGeometryLines(geometry, target) {
     if (!geometry || !target) return;
@@ -19356,452 +15689,8 @@ function appendHighVoltageGeometryLines(geometry, target) {
     }
 }
 
-function buildHighVoltageAggregatedRenderGeojson(features) {
-    const groups = new Map();
-
-    for (const feature of features || []) {
-        const band = getHighVoltageAggregationBand(feature);
-        if (!groups.has(band)) groups.set(band, []);
-        appendHighVoltageGeometryLines(feature?.geometry, groups.get(band));
-    }
-
-    const order = ['400', '225', '90', '63', 'autres'];
-    return {
-        type: 'FeatureCollection',
-        features: order
-            .filter(band => groups.get(band)?.length)
-            .map(band => ({
-                type: 'Feature',
-                properties: { tension: band, __npfHtGroup: band },
-                geometry: {
-                    type: 'MultiLineString',
-                    coordinates: groups.get(band)
-                }
-            }))
-    };
-}
-
-function clearRenderedHighVoltageLines() {
-    try {
-        if (highVoltageLinesRenderedGeoJsonLayer && highVoltageLinesLayer) {
-            highVoltageLinesLayer.removeLayer(highVoltageLinesRenderedGeoJsonLayer);
-        }
-    } catch (_) {}
-    try { highVoltageLinesLayer?.clearLayers?.(); } catch (_) {}
-    try { highVoltageLinesRenderer?._redraw?.(); } catch (_) {}
-    highVoltageLinesRenderedGeoJsonLayer = null;
-    highVoltageLinesRenderedFeatureCount = 0;
-    highVoltageLinesRenderedBounds = null;
-}
-
-function isHighVoltageCoverageValidForCurrentView() {
-    if (!map || !highVoltageLinesRenderedBounds || !highVoltageLinesRenderedGeoJsonLayer) return false;
-    try {
-        return roadOverlayBoundsContainBounds(highVoltageLinesRenderedBounds, map.getBounds());
-    } catch (_) {
-        return false;
-    }
-}
-
-async function refreshVisibleHighVoltageLines(source = 'refresh') {
-    if (!map || !highVoltageLinesLayer || !showHighVoltageLinesLayer || !hasLoadedHighVoltageLines) return;
-    if (!isHighVoltageLayerEffectiveAtCurrentScale()) {
-        suppressHighVoltageLinesForWideScale(source);
-        return;
-    }
-    highVoltageLinesScaleSuppressed = false;
-
-    const token = ++highVoltageLinesRefreshToken;
-
-    /*
-     * v17.08 — priorité absolue au fond NPF.
-     * Aucun scan, filtrage ni rendu HT ne commence tant que les tuiles ne sont
-     * pas totalement peintes et le scheduler IndexedDB au repos, puis calme
-     * pendant 320 ms. Cela vaut aussi pour les chemins sérialisés et pour la
-     * restitution Tuiles -> VFR -> HT -> Routes.
-     */
-    const tilesReady = await waitForNpfHeavyOverlayTileWindow('HT', {
-        maxWaitMs: 30000,
-        /* v17.38 — restitution : tuiles déjà vérifiées par le séquenceur. */
-        sequencerTilesSettled: source === 'overlay-priority-ht',
-        /* v17.39 — restitution après geste et relance après un déplacement hors
-         * geste : les tuiles visibles peintes suffisent. Démarrage, allumage du
-         * calque et nouvelles tentatives gardent l'attente complète. */
-        visibleTilesEnough: source === 'overlay-priority-ht'
-            || source === 'map-change'
-            || source === 'gps-follow-edge',
-        isCancelled: () => (
-            token !== highVoltageLinesRefreshToken
-            || !showHighVoltageLinesLayer
-        )
-    });
-    if (!tilesReady) {
-        if (token === highVoltageLinesRefreshToken && showHighVoltageLinesLayer) {
-            scheduleHighVoltageLinesRefresh('tile-priority-retry');
-        }
-        return;
-    }
-
-    const zoom = Number(map.getZoom?.());
-    const bounds = map.getBounds().pad(getHighVoltageViewportPadForZoom(zoom));
-    const visibleFeatures = [];
-
-    for (const feature of highVoltageLinesIndexedFeatures) {
-        if (!shouldRenderHighVoltageFeatureAtZoom(feature, zoom)) continue;
-        if (feature?.__npfBbox && !roadOverlayBboxIntersectsBounds(feature.__npfBbox, bounds)) continue;
-        visibleFeatures.push(feature);
-    }
-
-    if (token !== highVoltageLinesRefreshToken || !showHighVoltageLinesLayer) return;
-
-    const previousLayer = highVoltageLinesRenderedGeoJsonLayer;
-
-    if (!visibleFeatures.length) {
-        highVoltageLinesRenderedGeoJsonLayer = null;
-        highVoltageLinesRenderedFeatureCount = 0;
-        highVoltageLinesRenderedBounds = L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast());
-        try { if (previousLayer) highVoltageLinesLayer.removeLayer(previousLayer); } catch (_) {}
-        if (source !== 'map-change') {
-            recordNpfStartupDiagnosticOverlaySnapshot(`lignes-ht visible=0 · ${source}`);
-        }
-        return;
-    }
-
-    /*
-     * v17.10 — swap HT atomique.
-     * L'ancien rendu n'est JAMAIS supprimé avant que le nouveau soit construit
-     * et que le token soit encore valide. Si un pan/zoom interrompt ce calcul,
-     * la fonction quitte simplement et l'ancien HT reste disponible.
-     *
-     * Le bref chevauchement mémoire ancien+nouveau se produit uniquement après
-     * la fenêtre de priorité tuiles ; pendant un geste le renderer HT est
-     * suspendu, ce qui évite le coût graphique de ce double-buffer.
-     */
-    const renderGeojson = buildHighVoltageAggregatedRenderGeojson(visibleFeatures);
-    if (!renderGeojson.features.length) return;
-
-    const replacementLayer = L.geoJSON(renderGeojson, {
-        style: getHighVoltageLineStyle,
-        pane: 'highVoltageLinesPane',
-        renderer: highVoltageLinesRenderer || undefined,
-        interactive: false,
-        filter: feature => !!feature?.geometry
-    });
-
-    if (token !== highVoltageLinesRefreshToken || !showHighVoltageLinesLayer) return;
-
-    /*
-     * Commit atomique : nouveau d'abord, ancien ensuite. Après ce point, une
-     * interruption ne peut plus laisser la couche HT vide.
-     */
-    replacementLayer.addTo(highVoltageLinesLayer);
-    highVoltageLinesRenderedGeoJsonLayer = replacementLayer;
-    highVoltageLinesRenderedFeatureCount = visibleFeatures.length;
-    highVoltageLinesRenderedBounds = L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast());
-    try {
-        if (previousLayer && previousLayer !== replacementLayer) {
-            highVoltageLinesLayer.removeLayer(previousLayer);
-        }
-    } catch (_) {}
-
-    if (source !== 'map-change') {
-        recordNpfStartupDiagnosticOverlaySnapshot(`lignes-ht rendu ${source}`);
-    }
-}
-
-async function waitForNpfFinalZoomFirstTiles(options = {}) {
-    /*
-     * v16.70 — pendant un zoom arrière OFFLINE NPF, ne pas remettre les gros
-     * calques vectoriels au-dessus d'un fond encore vide. On attend seulement
-     * un premier noyau de tuiles du zoom final, pas la totalité de la file.
-     */
-    if (
-        !offlineTilesMode
-        || !isNpfOfflinePackSelection()
-        || !map
-        || !baseTileLayer
-    ) {
-        return true;
-    }
-
-    const startedAt = NPF_STARTUP_DIAGNOSTIC.now();
-    const timeoutMs = Number.isFinite(Number(options.timeoutMs))
-        ? Math.max(300, Number(options.timeoutMs))
-        : 2200;
-    const targetVisibleMax = Number.isFinite(Number(options.targetVisibleMax))
-        ? Math.max(1, Math.floor(Number(options.targetVisibleMax)))
-        : 8;
-    const pollMs = Number.isFinite(Number(options.pollMs))
-        ? Math.max(30, Math.floor(Number(options.pollMs)))
-        : 55;
-    const diagnosticMode = String(options.diagnosticMode || 'heavy');
-    const isCancelled = typeof options.isCancelled === 'function'
-        ? options.isCancelled
-        : () => false;
-    let maxQueued = 0;
-    let maxActive = 0;
-
-    while ((NPF_STARTUP_DIAGNOSTIC.now() - startedAt) < timeoutMs) {
-        if (isCancelled()) return false;
-
-        const retained = Math.max(0, getNpfRetainedBaseTileCount());
-        const visible = Math.max(0, countVisibleLoadedBaseTiles());
-        const queued = Math.max(0, Number(directOfflineNpfReadQueue?.length || 0));
-        const active = Math.max(0, Number(directOfflineNpfActiveReads || 0));
-        maxQueued = Math.max(maxQueued, queued);
-        maxActive = Math.max(maxActive, active);
-
-        const targetVisible = retained > 0
-            ? Math.max(
-                1,
-                Math.min(
-                    targetVisibleMax,
-                    Math.ceil(retained * 0.25)
-                )
-            )
-            : 1;
-
-        if (visible >= targetVisible) {
-            npfDiagSiaInteraction(
-                'TUILES ZOOM FINAL',
-                `état=premier-noyau-prêt · mode=${diagnosticMode} · zoom=${map.getZoom()} · visibles=${visible}/${retained}`,
-                {
-                    waitMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - startedAt),
-                    maxQueued,
-                    maxActive,
-                    targetVisible,
-                    concurrency: getDirectOfflineNpfMaxConcurrentReads()
-                }
-            );
-            return true;
-        }
-
-        await new Promise(resolve => setTimeout(resolve, pollMs));
-    }
-
-    npfDiagSiaInteraction(
-        'TUILES ZOOM FINAL',
-        `état=timeout · mode=${diagnosticMode} · zoom=${map?.getZoom?.() ?? '—'} · visibles=${npfDiagTilesVisibleLabel()}/${getNpfRetainedBaseTileCount()}`,
-        {
-            waitMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - startedAt),
-            maxQueued,
-            maxActive,
-            targetVisibleMax,
-            concurrency: getDirectOfflineNpfMaxConcurrentReads()
-        }
-    );
-    return false;
-}
-
-async function runSerializedHeavyOverlayZoomOut(startZoom, finalZoom) {
-    const token = ++npfHeavyOverlayZoomSerialToken;
-
-    roadOverlayRefreshToken += 1;
-    highVoltageLinesRefreshToken += 1;
-    clearTimeout(roadOverlayRefreshTimer);
-    clearTimeout(highVoltageLinesRefreshTimer);
-    roadOverlayRefreshTimer = null;
-    highVoltageLinesRefreshTimer = null;
-
-    /* v16.60 — les panes ont normalement déjà été masqués au zoomstart. On
-     * force l'état ici également pour les zooms programmatiques/limites. */
-    setNpfHeavyOverlayPanesHidden(true);
-    recordNpfStartupDiagnosticOverlaySnapshot(`zoom-out série · panes masqués z${startZoom}->${finalZoom}`);
-
-    /*
-     * v17.08 — même la séquence combinée Routes+HT attend désormais le repos
-     * complet des tuiles avant le moindre nettoyage/recalcul lourd.
-     */
-    const heavyWindowReady = await waitForNpfHeavyOverlayTileWindow('Routes+HT', {
-        maxWaitMs: 30000,
-        isCancelled: () => token !== npfHeavyOverlayZoomSerialToken || !map
-    });
-    if (!heavyWindowReady || token !== npfHeavyOverlayZoomSerialToken || !map) {
-        if (token === npfHeavyOverlayZoomSerialToken && map) {
-            setNpfHeavyOverlayPanesHidden(false);
-        }
-        return;
-    }
-
-    await yieldRoadOverlayRenderTurn();
-    if (token !== npfHeavyOverlayZoomSerialToken || !map) return;
-
-    /* 1 — Routes : aucune destruction monolithique. Sous le seuil, chaque
-     * partie Canvas est retirée sur une frame distincte. Si Routes restent
-     * visibles, refreshRoadOverlayVisibleParts applique la même libération
-     * progressive lors d'un changement de tier. */
-    if (showRoadOverlayLayer) {
-        const tier = getRoadOverlayZoomTier();
-        if (tier === 0) {
-            const cleared = await clearRoadOverlayRenderedPartsProgressively(
-                { resetTier: false, clearSources: true },
-                token
-            );
-            if (!cleared || token !== npfHeavyOverlayZoomSerialToken) return;
-            roadOverlayLoadedZoomTier = 0;
-        } else {
-            await refreshRoadOverlayVisibleParts('zoom-out-serial-routes');
-            if (token !== npfHeavyOverlayZoomSerialToken) return;
-            releaseRoadOverlaySourceCacheIfHeavy('zoom-out-serial-apres-routes');
-        }
-    }
-
-    await yieldRoadOverlayRenderTurn();
-    if (token !== npfHeavyOverlayZoomSerialToken || !map) return;
-
-    /* 2 — HT seulement après Routes. Son ancien rendu reste caché pendant la
-     * suppression ; un frame est rendu avant la reconstruction du viewport. */
-    if (
-        showHighVoltageLinesLayer
-        && hasLoadedHighVoltageLines
-        && isHighVoltageLayerEffectiveAtCurrentScale()
-    ) {
-        clearRenderedHighVoltageLines();
-        await yieldRoadOverlayRenderTurn();
-        if (token !== npfHeavyOverlayZoomSerialToken) return;
-        await refreshVisibleHighVoltageLines('zoom-out-serial-ht');
-        if (token !== npfHeavyOverlayZoomSerialToken) return;
-    } else if (showHighVoltageLinesLayer) {
-        suppressHighVoltageLinesForWideScale('zoom-out-serial-ht');
-    }
-
-    await yieldRoadOverlayRenderTurn();
-    if (token !== npfHeavyOverlayZoomSerialToken || !map) return;
-
-    /* Réafficher seulement les panes des calques qui doivent réellement rester
-     * visibles au zoom final. Le SIA ne repart qu'après résolution de Promise. */
-    if (roadOverlayLayer) {
-        try {
-            if (showRoadOverlayLayer && getRoadOverlayZoomTier() > 0 && !map.hasLayer(roadOverlayLayer)) roadOverlayLayer.addTo(map);
-            if ((!showRoadOverlayLayer || getRoadOverlayZoomTier() === 0) && map.hasLayer(roadOverlayLayer)) map.removeLayer(roadOverlayLayer);
-        } catch (_) {}
-    }
-    try {
-        if (
-            showHighVoltageLinesLayer
-            && hasLoadedHighVoltageLines
-            && isHighVoltageLayerEffectiveAtCurrentScale()
-            && highVoltageLinesLayer
-            && !map.hasLayer(highVoltageLinesLayer)
-        ) {
-            highVoltageLinesLayer.addTo(map);
-        }
-    } catch (_) {}
-    /*
-     * v17.08 — la reconstruction Routes+HT reste sérialisée, mais elle ne
-     * démarre qu'après repos complet du fond NPF. Le fond conserve donc la
-     * priorité absolue ; les panes ne reviennent qu'après reconstruction.
-     */
-    if (token !== npfHeavyOverlayZoomSerialToken || !map) return;
-
-    setNpfHeavyOverlayPanesHidden(false);
-    recordNpfStartupDiagnosticOverlaySnapshot(`zoom-out série · terminé z${startZoom}->${finalZoom}`);
-}
-
-function cancelPendingSerializedHeavyOverlayZoomOut(reason = 'annulé') {
-    if (npfHeavyOverlayZoomSettleTimer) {
-        clearTimeout(npfHeavyOverlayZoomSettleTimer);
-        npfHeavyOverlayZoomSettleTimer = null;
-    }
-    const pendingPromise = npfHeavyOverlayZoomOutPromise;
-    const resolvePending = npfHeavyOverlayPendingResolve;
-    npfHeavyOverlayPendingStartZoom = null;
-    npfHeavyOverlayPendingFinalZoom = null;
-    npfHeavyOverlayPendingResolve = null;
-    npfHeavyOverlayZoomOutPromise = null;
-    npfHeavyOverlayZoomSerialToken += 1;
-    try { setNpfHeavyOverlayPanesHidden(false); } catch (_) {}
-    if (typeof resolvePending === 'function') resolvePending();
-    try {
-        if (typeof siaHeavyZoomObservedPromise !== 'undefined' && siaHeavyZoomObservedPromise === pendingPromise) {
-            siaHeavyZoomObservedPromise = null;
-            siaHeavyZoomFinalRefreshPending = false;
-        }
-    } catch (_) {}
-    if (reason) recordNpfStartupDiagnosticOverlaySnapshot(`zoom-out différé · ${reason}`);
-}
-
-function cancelNpfHeavyOverlayWaitsForRoadStateChange(reason = 'routes-state-change') {
-    const hasSerializedPending = !!(
-        npfHeavyOverlayZoomOutPromise
-        || npfHeavyOverlayZoomSettleTimer
-    );
-
-    if (hasSerializedPending) {
-        cancelPendingSerializedHeavyOverlayZoomOut(reason);
-    } else {
-        /*
-         * Invalide toute transaction lourde déjà engagée.
-         */
-        npfHeavyOverlayZoomSerialToken += 1;
-        npfHeavyOverlayZoomStartLevel = null;
-        try { setNpfHeavyOverlayPanesHidden(false); } catch (_) {}
-    }
-}
-
-function scheduleSerializedHeavyOverlayZoomOut(startZoom, finalZoom) {
-    if (!Number.isFinite(npfHeavyOverlayPendingStartZoom)) {
-        npfHeavyOverlayPendingStartZoom = Number(startZoom);
-    }
-    npfHeavyOverlayPendingFinalZoom = Number(finalZoom);
-
-    if (!npfHeavyOverlayZoomOutPromise) {
-        npfHeavyOverlayZoomOutPromise = new Promise(resolve => {
-            npfHeavyOverlayPendingResolve = resolve;
-        });
-    }
-    const pendingPromise = npfHeavyOverlayZoomOutPromise;
-
-    if (npfHeavyOverlayZoomSettleTimer) clearTimeout(npfHeavyOverlayZoomSettleTimer);
-    npfHeavyOverlayZoomSettleTimer = setTimeout(async () => {
-        npfHeavyOverlayZoomSettleTimer = null;
-        const settledStart = Number(npfHeavyOverlayPendingStartZoom);
-        const settledFinal = Number(map?.getZoom?.());
-        const resolvePending = npfHeavyOverlayPendingResolve;
-        npfHeavyOverlayPendingStartZoom = null;
-        npfHeavyOverlayPendingFinalZoom = null;
-        npfHeavyOverlayPendingResolve = null;
-        npfHeavyOverlayZoomStartLevel = null;
-
-        try {
-            if (
-                Number.isFinite(settledStart)
-                && Number.isFinite(settledFinal)
-                && settledFinal < settledStart - 0.01
-                && showRoadOverlayLayer
-                && showHighVoltageLinesLayer
-                && hasLoadedHighVoltageLines
-            ) {
-                await runSerializedHeavyOverlayZoomOut(settledStart, settledFinal);
-            } else {
-                setNpfHeavyOverlayPanesHidden(false);
-            }
-        } catch (error) {
-            console.warn('Zoom out Routes/HT sérialisé impossible:', error);
-            setNpfHeavyOverlayPanesHidden(false);
-        } finally {
-            if (npfHeavyOverlayZoomOutPromise === pendingPromise) {
-                npfHeavyOverlayZoomOutPromise = null;
-            }
-            if (typeof resolvePending === 'function') resolvePending();
-        }
-    }, NPF_HEAVY_OVERLAY_ZOOM_SETTLE_MS);
-
-    return pendingPromise;
-}
-
-function scheduleHighVoltageLinesRefresh(source = 'scheduled') {
-    clearTimeout(highVoltageLinesRefreshTimer);
-    highVoltageLinesRefreshTimer = setTimeout(() => {
-        highVoltageLinesRefreshTimer = null;
-        refreshVisibleHighVoltageLines(source).catch(error => {
-            console.warn('Actualisation des lignes HT impossible:', source, error);
-        });
-    }, source === 'map-change' ? HIGH_VOLTAGE_LINES_MAP_CHANGE_DELAY_MS : 80);
-}
-
 async function loadHighVoltageLinesLayerData() {
-    if (!map || !highVoltageLinesLayer) return;
+    if (!map) return;
     if (hasLoadedHighVoltageLines) return;
 
     isHighVoltageLinesLoading = true;
@@ -19829,129 +15718,19 @@ async function loadHighVoltageLinesLayerData() {
     }
 }
 
-function scheduleHighVoltageLinesRetry(source = 'retry') {
-    const token = ++highVoltageLinesRetryToken;
-    const delays = [2500, 7000, 15000, 30000];
-    delays.forEach((delay) => {
-        setTimeout(() => {
-            if (token !== highVoltageLinesRetryToken) return;
-            if (!showHighVoltageLinesLayer || hasLoadedHighVoltageLines) return;
-            toggleHighVoltageLinesLayer(true, { silent: true, retry: false, source }).catch(() => {});
-        }, delay);
-    });
-}
 
+/* Réglage ON / OFF. Les lignes sont dessinées par la carte NG, qui lit ce réglage (src/450). */
 async function toggleHighVoltageLinesLayer(forceState = null, options = {}) {
     /* v17.42 — appui sur le bouton sur un fond autre que NPF-Q400 : réglage inchangé. */
     if (forceState === null && !isNpfHeavyOverlayBaseMapAllowed()) {
         refreshHighVoltageLinesButtonState();
         return;
     }
-
-    const shouldShow = forceState === null ? !showHighVoltageLinesLayer : Boolean(forceState);
-    const silent = !!options.silent;
-    const allowRetry = options.retry !== false;
-
-    showHighVoltageLinesLayer = shouldShow;
+    showHighVoltageLinesLayer = forceState === null ? !showHighVoltageLinesLayer : Boolean(forceState);
     localStorage.setItem(HIGH_VOLTAGE_LINES_LAYER_KEY, String(showHighVoltageLinesLayer));
     refreshHighVoltageLinesButtonState();
-
-    if (!showHighVoltageLinesLayer) {
-        highVoltageLinesScaleSuppressed = false;
-        highVoltageLinesRefreshToken += 1;
-        highVoltageLinesRetryToken += 1;
-        clearTimeout(highVoltageLinesRefreshTimer);
-        if (highVoltageLinesLayer && map?.hasLayer(highVoltageLinesLayer)) {
-            map.removeLayer(highVoltageLinesLayer);
-        }
-        /*
-         * v17.33 — R6 : HT OFF -> le canvas HT quitte la carte (mémoire libérée,
-         * plus de remise à zéro à chaque moveend). Leaflet le recrée dans son
-         * pane dès que des tracés HT reviennent sur la carte (HT ON). Jamais
-         * pendant un geste : uniquement ici, au passage OFF.
-         */
-        /*
-         * v18.06 — retrait du canvas à l'IMAGE SUIVANTE (comme au changement de fond de carte, plus haut) : retirer les
-         * lignes vient de programmer un dernier redessin ; retiré dans le même instant, Leaflet l'annulait sans remettre
-         * son verrou à zéro (_redrawRequest) et, au rallumage, plus rien n'était dessiné avant un déplacement de la carte
-         * (défaut introduit en v17.33). Retrait seulement si les HT sont toujours éteintes ; verrou remis à zéro par
-         * sécurité (comme le clignotement HT en v17.83).
-         */
-        const removeHighVoltageRendererOff = () => {
-            try {
-                if (
-                    !showHighVoltageLinesLayer
-                    && highVoltageLinesRenderer
-                    && map?.hasLayer(highVoltageLinesRenderer)
-                    && !(highVoltageLinesLayer && map.hasLayer(highVoltageLinesLayer))
-                ) {
-                    map.removeLayer(highVoltageLinesRenderer);
-                }
-                if (highVoltageLinesRenderer && !highVoltageLinesRenderer._map) highVoltageLinesRenderer._redrawRequest = null;
-            } catch (_) {}
-        };
-        if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(removeHighVoltageRendererOff);
-        } else {
-            setTimeout(removeHighVoltageRendererOff, 50);
-        }
-        recordNpfStartupDiagnosticOverlaySnapshot(`lignes-ht OFF · ${options.source || 'toggle'}`);
-        return;
-    }
-
-    if (!isHighVoltageLayerEffectiveAtCurrentScale()) {
-        suppressHighVoltageLinesForWideScale(options.source || 'toggle');
-        recordNpfStartupDiagnosticOverlaySnapshot(
-            `lignes-ht ON mémorisé · masquées 50 NM · ${options.source || 'toggle'}`
-        );
-        return;
-    }
-    highVoltageLinesScaleSuppressed = false;
-
-    if (
-        highVoltageLinesLayer
-        && map
-        && !npfMapOverlayPriorityActive
-        && !map.hasLayer(highVoltageLinesLayer)
-    ) {
-        highVoltageLinesLayer.addTo(map);
-    }
-
-    if (!hasLoadedHighVoltageLines) {
-        const ready = await waitForNpfLayerActivationTileWindow('HT', {
-            maxWaitMs: 12000,
-            isCancelled: () => !showHighVoltageLinesLayer
-        });
-        if (!ready || !showHighVoltageLinesLayer) {
-            if (allowRetry && showHighVoltageLinesLayer) scheduleHighVoltageLinesRetry(options.source || 'tile-priority');
-            recordNpfStartupDiagnosticOverlaySnapshot(`lignes-ht ON · ${options.source || 'toggle'} · attente tuiles`);
-            return;
-        }
-
-        const loadStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-        try {
-            await loadHighVoltageLinesLayerData();
-            npfDiagSiaInteraction('FILTRE CARTE', 'couche=HT · données-prêtes', {
-                layerMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - loadStartedAt),
-                htSegments: Number(highVoltageLinesFeatureCount || 0),
-                ...npfDiagTilesVisibleFields(),
-                npfReadsQueued: Number(directOfflineNpfReadQueue?.length || 0),
-                npfReadsActive: Number(directOfflineNpfActiveReads || 0)
-            });
-        } catch (error) {
-            console.warn('Chargement lignes HT différé:', options.source || 'manual', error);
-            if (allowRetry) scheduleHighVoltageLinesRetry(options.source || 'load-error');
-            if (!silent) {
-                alert("Chargement Lignes HT différé. L'application va réessayer automatiquement.");
-            }
-            return;
-        }
-    }
-
-    if (!showHighVoltageLinesLayer) return;
-    await refreshVisibleHighVoltageLines(options.source || 'toggle');
-    refreshHighVoltageLinesButtonState();
-    recordNpfStartupDiagnosticOverlaySnapshot(`lignes-ht ON · ${options.source || 'toggle'}`);
+    relireNpfCarteGpuReglages();
+    recordNpfStartupDiagnosticOverlaySnapshot(`lignes-ht ${showHighVoltageLinesLayer ? 'ON' : 'OFF'} · ${options.source || 'toggle'}`);
 }
 
 /*
@@ -20013,20 +15792,7 @@ function saveNpfHtBlinkSettings() {
 }
 
 function isNpfHtBlinkHtDisplayed() {
-    if (npfCarteGpuActive) return isNpfCarteGpuHtVisible();       // v18.30 : lignes HT dessinées par la carte GPU (src/450)
-    try {
-        return !!(
-            map
-            && showHighVoltageLinesLayer
-            && hasLoadedHighVoltageLines
-            && highVoltageLinesLayer
-            && map.hasLayer(highVoltageLinesLayer)
-            && highVoltageLinesRenderedGeoJsonLayer
-            && isHighVoltageLayerEffectiveAtCurrentScale()
-        );
-    } catch (_) {
-        return false;
-    }
+    return isNpfCarteGpuHtVisible();
 }
 
 function getNpfHtBlinkCenters() {
@@ -20069,19 +15835,11 @@ function clearNpfHtBlinkLayer() {
 function setNpfHtBlinkHtCanvasDimmed(dimmed) {
     if (npfHtBlinkHtCanvasDimmed === !!dimmed) return;
     npfHtBlinkHtCanvasDimmed = !!dimmed;
-    if (npfCarteGpuActive) { opaciteNpfCarteGpu('ht', dimmed ? 0.2 : 1); return; }       // v18.30
-    try {
-        const canvas = highVoltageLinesRenderer?._container;
-        if (canvas) canvas.style.opacity = dimmed ? '0.2' : '';
-    } catch (_) {}
+    opaciteNpfCarteGpu('ht', dimmed ? 0.2 : 1);
 }
 
 function setNpfHtBlinkLayerVisible(visible) {
-    if (npfCarteGpuActive) { opaciteNpfCarteGpu('htCligne', visible ? 1 : 0); return; }       // v18.30
-    try {
-        const canvas = npfHtBlinkRenderer?._container;
-        if (canvas) canvas.style.opacity = visible ? '1' : '0';
-    } catch (_) {}
+    opaciteNpfCarteGpu('htCligne', visible ? 1 : 0);
 }
 
 /* Portions d'une ligne [lon, lat]… comprises dans le cercle (calcul plan local, en NM). */
@@ -20982,7 +16740,6 @@ async function importRoadOverlayFile(file) {
     };
     saveRoadOverlayManifest(manifest);
 
-    clearRoadOverlayRenderedParts({ clearSources: true });
     if (progressBar) progressBar.style.width = '100%';
     if (statusMessage) {
         const totalFeatures = manifest.parts.reduce((sum, part) => sum + part.featureCount, 0);
@@ -20992,6 +16749,8 @@ async function importRoadOverlayFile(file) {
     showRoadOverlayLayer = true;
     localStorage.setItem(ROAD_OVERLAY_LAYER_KEY, 'true');
     await toggleRoadOverlayLayer(true, { silent: true, source: 'import' });
+    npfCarteGpu.module?.routesChangees();
+    preparerNpfIndexRoutes();
     refreshRoadOverlayInstalledStatus();
 
     window.setTimeout(() => {
@@ -21007,13 +16766,9 @@ async function deleteRoadOverlayData() {
     }
     showRoadOverlayLayer = false;
     localStorage.setItem(ROAD_OVERLAY_LAYER_KEY, 'false');
-    clearRoadOverlayRenderedParts({ clearSources: true });
-
-    if (roadOverlayLayer && map?.hasLayer(roadOverlayLayer)) {
-        map.removeLayer(roadOverlayLayer);
-    }
 
     await clearRoadOverlayCacheAndManifest();
+    npfCarteGpu.module?.routesChangees();
     refreshRoadOverlayButtonState();
     recordNpfStartupDiagnosticOverlaySnapshot('routes OFF · suppression');
 }
@@ -21119,31 +16874,6 @@ function getRoadOverlaySpatialCellRangeFromBbox(bbox) {
     };
 }
 
-function getRoadOverlaySpatialCellKeysForBounds(bounds) {
-    if (!bounds) return [];
-    let bbox;
-    try {
-        bbox = [
-            bounds.getWest(),
-            bounds.getSouth(),
-            bounds.getEast(),
-            bounds.getNorth()
-        ];
-    } catch (_) {
-        return [];
-    }
-
-    const range = getRoadOverlaySpatialCellRangeFromBbox(bbox);
-    if (!range) return [];
-
-    const keys = [];
-    for (let x = range.minX; x <= range.maxX; x += 1) {
-        for (let y = range.minY; y <= range.maxY; y += 1) {
-            keys.push(getRoadOverlaySpatialCellKey(x, y));
-        }
-    }
-    return keys;
-}
 
 function getRoadOverlaySpatialTierBucket(state, tier) {
     return state?.buckets?.get?.(Number(tier)) || null;
@@ -21174,54 +16904,6 @@ function cancelRoadOverlaySpatialBuilds(reason = '') {
 function clearRoadOverlaySpatialRamCaches() {
     roadOverlaySpatialManifestRam.clear();
     roadOverlaySpatialCellRam.clear();
-}
-
-function getRoadOverlaySpatialCellRamKey(partKey, tier, cellKey) {
-    return `${String(partKey)}|${Number(tier)}|${String(cellKey)}`;
-}
-
-function getRoadOverlaySpatialCellFromRam(partKey, tier, cellKey) {
-    const key = getRoadOverlaySpatialCellRamKey(partKey, tier, cellKey);
-    if (!roadOverlaySpatialCellRam.has(key)) return null;
-
-    const value = roadOverlaySpatialCellRam.get(key);
-
-    /*
-     * LRU léger : réinsérer en fin de Map à chaque hit.
-     */
-    roadOverlaySpatialCellRam.delete(key);
-    roadOverlaySpatialCellRam.set(key, value);
-    return value;
-}
-
-function setRoadOverlaySpatialCellInRam(partKey, tier, cellKey, payload) {
-    const key = getRoadOverlaySpatialCellRamKey(partKey, tier, cellKey);
-    roadOverlaySpatialCellRam.delete(key);
-    roadOverlaySpatialCellRam.set(key, payload);
-
-    while (roadOverlaySpatialCellRam.size > ROAD_OVERLAY_SPATIAL_RAM_CELL_LIMIT) {
-        const oldestKey = roadOverlaySpatialCellRam.keys().next().value;
-        if (oldestKey == null) break;
-        roadOverlaySpatialCellRam.delete(oldestKey);
-    }
-}
-
-async function mapRoadOverlaySpatialInBatches(items, concurrency, worker) {
-    const source = Array.isArray(items) ? items : [];
-    const width = Math.max(1, Math.floor(Number(concurrency) || 1));
-    const results = [];
-
-    for (let index = 0; index < source.length; index += width) {
-        const batch = source.slice(index, index + width);
-        const batchResults = await Promise.all(batch.map(worker));
-        results.push(...batchResults);
-
-        if (index + width < source.length) {
-            await yieldRoadOverlayRenderTurn();
-        }
-    }
-
-    return results;
 }
 
 function addRoadOverlaySpatialEntry(bucketMap, cellKey, entry) {
@@ -21479,293 +17161,6 @@ async function loadRoadOverlaySpatialManifest(cache, part) {
     }
 }
 
-async function collectRoadOverlaySpatialEntries(
-    entries,
-    bounds,
-    token,
-    tier,
-    seenIndexes,
-    features
-) {
-    if (!Array.isArray(entries)) return true;
-
-    for (let index = 0; index < entries.length; index += 1) {
-        if (
-            token !== roadOverlayRefreshToken
-            || !showRoadOverlayLayer
-            || tier !== roadOverlayLoadedZoomTier
-        ) {
-            return false;
-        }
-
-        const entry = entries[index];
-        const sourceIndex = Number(entry?.[0]);
-        const bbox = entry?.[1];
-        const feature = entry?.[2];
-
-        if (
-            !Number.isFinite(sourceIndex)
-            || seenIndexes.has(sourceIndex)
-            || !feature
-            || !roadOverlayBboxIntersectsBounds(bbox, bounds)
-            || !shouldLoadRoadOverlayFeatureForTier(feature, tier)
-        ) {
-            continue;
-        }
-
-        seenIndexes.add(sourceIndex);
-        try {
-            Object.defineProperty(feature, '__npfRoadBbox', {
-                value: bbox,
-                writable: true,
-                configurable: true,
-                enumerable: false
-            });
-        } catch (_) {}
-
-        features.push(feature);
-
-        if (
-            index > 0
-            && index % ROAD_OVERLAY_FILTER_YIELD_EVERY === 0
-        ) {
-            await yieldRoadOverlayRenderTurn();
-        }
-    }
-
-    return true;
-}
-
-async function buildRoadOverlayGeojsonFromSpatialState(
-    state,
-    tier,
-    bounds,
-    token
-) {
-    if (!state?.bucketReady) return null;
-    const tierBuckets = getRoadOverlaySpatialTierBucket(state, tier);
-    if (!tierBuckets) return null;
-
-    const features = [];
-    const seenIndexes = new Set();
-    const requestedKeys = getRoadOverlaySpatialCellKeysForBounds(bounds);
-
-    for (const cellKey of requestedKeys) {
-        const ok = await collectRoadOverlaySpatialEntries(
-            tierBuckets.get(cellKey),
-            bounds,
-            token,
-            tier,
-            seenIndexes,
-            features
-        );
-        if (!ok) return null;
-    }
-
-    const overflowEntries = state.overflow?.get?.(tier) || [];
-    const overflowOk = await collectRoadOverlaySpatialEntries(
-        overflowEntries,
-        bounds,
-        token,
-        tier,
-        seenIndexes,
-        features
-    );
-    if (!overflowOk) return null;
-
-    return {
-        type: 'FeatureCollection',
-        features
-    };
-}
-
-async function buildRoadOverlayGeojsonFromSpatialCache(
-    cache,
-    part,
-    spatialManifest,
-    tier,
-    bounds,
-    token
-) {
-    const tierManifest = spatialManifest?.tiers?.[String(tier)];
-    if (!tierManifest) return null;
-
-    const availableCells = new Set(
-        Array.isArray(tierManifest.cells) ? tierManifest.cells : []
-    );
-
-    const requestedKeys = getRoadOverlaySpatialCellKeysForBounds(bounds)
-        .filter(key => availableCells.has(key));
-
-    if (tierManifest.overflow) {
-        requestedKeys.push('__overflow__');
-    }
-
-    const features = [];
-    const seenIndexes = new Set();
-
-    const loadCellPayload = async cellKey => {
-        if (
-            token !== roadOverlayRefreshToken
-            || !showRoadOverlayLayer
-            || tier !== roadOverlayLoadedZoomTier
-        ) {
-            return null;
-        }
-
-        const ramPayload = getRoadOverlaySpatialCellFromRam(
-            part.key,
-            tier,
-            cellKey
-        );
-        if (ramPayload) {
-            return {
-                cellKey,
-                payload: ramPayload,
-                fromRam: true
-            };
-        }
-
-        const response = await cache.match(
-            buildRoadOverlaySpatialCellRequest(part.key, tier, cellKey)
-        );
-        if (!response || !response.ok) {
-            throw new Error(`Cellule Routes absente : ${part.name} ${cellKey}`);
-        }
-
-        const payload = await response.json();
-        if (
-            Number(payload?.v) !== ROAD_OVERLAY_SPATIAL_INDEX_VERSION
-            || String(payload?.p || '') !== String(part.key)
-            || Number(payload?.t) !== Number(tier)
-        ) {
-            throw new Error(`Cellule Routes invalide : ${part.name} ${cellKey}`);
-        }
-
-        setRoadOverlaySpatialCellInRam(
-            part.key,
-            tier,
-            cellKey,
-            payload
-        );
-
-        return {
-            cellKey,
-            payload,
-            fromRam: false
-        };
-    };
-
-    /*
-     * v16.79 — Cache.match() + response.json() ne sont plus strictement
-     * séquentiels. On charge les nouvelles cellules par petits lots de 4 afin
-     * de réduire la latence cumulée sans créer un pic de pression WebKit.
-     */
-    const loadedCells = await mapRoadOverlaySpatialInBatches(
-        requestedKeys,
-        ROAD_OVERLAY_SPATIAL_CELL_READ_CONCURRENCY,
-        loadCellPayload
-    );
-
-    let ramHits = 0;
-    let storageReads = 0;
-
-    for (const item of loadedCells) {
-        if (!item?.payload) return null;
-
-        if (item.fromRam) ramHits += 1;
-        else storageReads += 1;
-
-        const ok = await collectRoadOverlaySpatialEntries(
-            item.payload.e,
-            bounds,
-            token,
-            tier,
-            seenIndexes,
-            features
-        );
-        if (!ok) return null;
-    }
-
-    return {
-        type: 'FeatureCollection',
-        features,
-        __npfSpatialStats: {
-            cells: requestedKeys.length,
-            ramHits,
-            storageReads
-        }
-    };
-}
-
-function roadOverlayBboxIntersectsBounds(bbox, bounds) {
-    if (!Array.isArray(bbox) || bbox.length !== 4 || !bounds) return true;
-    const [minLon, minLat, maxLon, maxLat] = bbox.map(Number);
-    if (![minLon, minLat, maxLon, maxLat].every(Number.isFinite)) return true;
-
-    return !(
-        maxLon < bounds.getWest()
-        || minLon > bounds.getEast()
-        || maxLat < bounds.getSouth()
-        || minLat > bounds.getNorth()
-    );
-}
-
-function getRoadOverlayZoomTier() {
-    /* v18.24 — carte GPU affichée : routes dessinées par elle (src/450). */
-    if (npfCarteGpuActive) return 0;
-    /* v17.42 — fond hors ligne autre que NPF-Q400 : Routes jamais actif (niveau 0). */
-    if (!isNpfHeavyOverlayBaseMapAllowed()) return 0;
-
-    const zoom = map?.getZoom?.() ?? 0;
-
-    /*
-     * Niveau 0 : rien avant 2 NM.
-     * Niveau 1 : autoroutes uniquement à partir de 2 NM.
-     * Niveau 2 : A + N + D + M + T à partir de 1 NM.
-     */
-    if (zoom >= 12) return 2;
-    if (zoom >= 11) return 1;
-    return 0;
-}
-
-/*
- * v16.76 — le bouton Routes peut rester ON à une échelle où aucune route
- * n'est dessinée. Dans ce cas, le calque ne doit PAS faire basculer NPF dans
- * le mode "overlay lourd" : pas de masquage de pane, pas d'attente
- * TUILES ZOOM FINAL, pas de rafraîchissement routier sur moveend.
- */
-function isRoadOverlayEffectiveAtCurrentZoom() {
-    return !!(showRoadOverlayLayer && getRoadOverlayZoomTier() > 0);
-}
-
-function hasEffectiveHeavyOverlayAtCurrentZoom() {
-    return !!(
-        (showHighVoltageLinesLayer && isHighVoltageLayerEffectiveAtCurrentScale())
-        || isRoadOverlayEffectiveAtCurrentZoom()
-    );
-}
-
-function shouldLoadRoadOverlayFeatureForTier(feature, tier) {
-    const roadClass = String(
-        feature?.properties?.roadClass || ''
-    ).toUpperCase();
-
-    if (tier >= 2) {
-        return roadClass === 'A'
-            || roadClass === 'N'
-            || roadClass === 'D'
-            || roadClass === 'M'
-            || roadClass === 'T';
-    }
-
-    if (tier === 1) {
-        return roadClass === 'A';
-    }
-
-    return false;
-}
-
 function calculateRoadOverlayFeatureBbox(feature) {
     let minLon = Infinity;
     let minLat = Infinity;
@@ -21803,938 +17198,6 @@ function getRoadOverlayFeatureBbox(feature) {
     return bbox;
 }
 
-async function buildRoadOverlayGeojsonForTierAndBounds(geojson, tier, bounds, token) {
-    const sourceFeatures = Array.isArray(geojson?.features) ? geojson.features : [];
-    const features = [];
-
-    for (let index = 0; index < sourceFeatures.length; index += 1) {
-        if (
-            token !== roadOverlayRefreshToken
-            || !showRoadOverlayLayer
-            || tier !== roadOverlayLoadedZoomTier
-        ) {
-            return null;
-        }
-
-        const feature = sourceFeatures[index];
-        if (
-            shouldLoadRoadOverlayFeatureForTier(feature, tier)
-            && roadOverlayBboxIntersectsBounds(getRoadOverlayFeatureBbox(feature), bounds)
-        ) {
-            features.push(feature);
-        }
-
-        if (index > 0 && index % ROAD_OVERLAY_FILTER_YIELD_EVERY === 0) {
-            await yieldRoadOverlayRenderTurn();
-        }
-    }
-
-    return {
-        type: 'FeatureCollection',
-        features
-    };
-}
-
-/*
- * v16.44 — rendu Canvas agrégé par classe routière.
- * Le GeoJSON filtré conserve les features originales pour les cartouches et le
- * diagnostic, mais le dessin n'a plus besoin d'une Polyline Leaflet par feature.
- * Chaque classe A/N/D/M/T devient au maximum un MultiLineString par partie.
- */
-function buildRoadOverlayAggregatedRenderGeojson(filteredGeojson) {
-    const groupedLines = new Map();
-    const features = Array.isArray(filteredGeojson?.features)
-        ? filteredGeojson.features
-        : [];
-
-    for (const feature of features) {
-        const roadClass = String(feature?.properties?.roadClass || '').toUpperCase();
-        if (!roadClass) continue;
-        const lines = getRoadOverlayGeometryLines(feature);
-        if (!lines.length) continue;
-        if (!groupedLines.has(roadClass)) groupedLines.set(roadClass, []);
-        const target = groupedLines.get(roadClass);
-        for (const line of lines) {
-            if (Array.isArray(line) && line.length >= 2) target.push(line);
-        }
-    }
-
-    return {
-        type: 'FeatureCollection',
-        features: [...groupedLines.entries()]
-            .filter(([, lines]) => lines.length)
-            .map(([roadClass, lines]) => ({
-                type: 'Feature',
-                properties: { roadClass, ref: roadClass },
-                geometry: {
-                    type: 'MultiLineString',
-                    coordinates: lines
-                }
-            }))
-    };
-}
-
-function getRoadOverlayLineStyle(feature, casing = false) {
-    const roadClass = getRoadOverlayClassFromRef(
-        feature?.properties?.ref || feature?.properties?.roadClass
-    ) || String(feature?.properties?.roadClass || '');
-
-    const zoom = map?.getZoom?.() ?? 10;
-    const visibleAtCurrentZoom = shouldDisplayRoadOverlayFeature(feature);
-    const styleByClass = {
-        A: {
-            color: '#e85d04',
-            weight: zoom >= 12 ? 4.6 : 3.9,
-            casingWeight: zoom >= 12 ? 6.3 : 5.5
-        },
-        N: {
-            color: '#d62828',
-            weight: zoom >= 12 ? 4.0 : 3.3,
-            casingWeight: zoom >= 12 ? 5.6 : 4.9
-        },
-        T: {
-            color: '#d62828',
-            weight: zoom >= 12 ? 4.0 : 3.3,
-            casingWeight: zoom >= 12 ? 5.6 : 4.9
-        },
-        D: {
-            color: '#f0a202',
-            weight: zoom >= 13 ? 3.0 : 2.5,
-            casingWeight: zoom >= 13 ? 4.8 : 4.2
-        },
-        M: {
-            color: '#f0a202',
-            weight: zoom >= 13 ? 3.0 : 2.5,
-            casingWeight: zoom >= 13 ? 4.8 : 4.2
-        }
-    };
-
-    const selected = styleByClass[roadClass] || styleByClass.D;
-
-    /*
-     * Toutes les routes restent présentes dans les couches Leaflet. En dessous
-     * du zoom prévu, elles deviennent transparentes mais ne sont pas supprimées.
-     */
-    return {
-        color: casing ? '#ffffff' : selected.color,
-        weight: visibleAtCurrentZoom
-            ? (casing ? selected.casingWeight : selected.weight)
-            : 0,
-        /*
-         * v16.82 — les noms de villes sont imprimés dans le fond raster.
-         * Le calque Routes reste au-dessus mais devient plus transparent
-         * afin de laisser les toponymes lisibles.
-         */
-        opacity: visibleAtCurrentZoom
-            ? (casing ? 0.32 : 0.78)
-            : 0,
-        fillOpacity: 0,
-        lineCap: 'round',
-        lineJoin: 'round',
-        interactive: false,
-        pane: casing ? 'roadOverlayCasingPane' : 'roadOverlayLinePane'
-    };
-}
-
-function shouldDisplayRoadOverlayFeature(feature) {
-    const roadClass = String(feature?.properties?.roadClass || '').toUpperCase();
-    const zoom = map?.getZoom?.() ?? 10;
-
-    /*
-     * v14.20 — autoroutes à partir de l'échelle 2 NM environ.
-     * Sur la carte actuelle, cela correspond au niveau de zoom 11.
-     */
-    if (roadClass === 'A') return zoom >= 11;
-
-    /*
-     * v14.20 — nationales et départementales à partir de l'échelle 1 NM
-     * environ, correspondant au niveau de zoom 12.
-     */
-    if (roadClass === 'N' || roadClass === 'T') return zoom >= 12;
-    if (roadClass === 'D' || roadClass === 'M') return zoom >= 12;
-    return false;
-}
-
-function getRoadOverlayGeometryLines(feature) {
-    const geometry = feature?.geometry;
-    if (!geometry) return [];
-
-    if (geometry.type === 'LineString') {
-        return Array.isArray(geometry.coordinates)
-            ? [geometry.coordinates]
-            : [];
-    }
-
-    if (geometry.type === 'MultiLineString' && Array.isArray(geometry.coordinates)) {
-        return geometry.coordinates.filter(Array.isArray);
-    }
-
-    return [];
-}
-
-function getRoadOverlayLongestLineCoordinates(feature) {
-    return getRoadOverlayGeometryLines(feature).reduce((longest, line) => (
-        Array.isArray(line) && line.length > (longest?.length || 0)
-            ? line
-            : longest
-    ), null);
-}
-
-function getRoadOverlayLabelBounds() {
-    if (!map) return null;
-
-    try {
-        const size = map.getSize();
-        const margin = Math.max(
-            18,
-            Math.min(42, Math.round(Math.min(size.x, size.y) * 0.045))
-        );
-
-        if (size.x > margin * 2 + 20 && size.y > margin * 2 + 20) {
-            const northWest = map.containerPointToLatLng([margin, margin]);
-            const southEast = map.containerPointToLatLng([
-                size.x - margin,
-                size.y - margin
-            ]);
-            return L.latLngBounds(
-                [southEast.lat, northWest.lng],
-                [northWest.lat, southEast.lng]
-            );
-        }
-    } catch (_) {}
-
-    return map.getBounds();
-}
-
-function clipRoadOverlaySegmentToBounds(start, end, bounds) {
-    if (!Array.isArray(start) || !Array.isArray(end) || !bounds) return null;
-
-    const x0 = Number(start[0]);
-    const y0 = Number(start[1]);
-    const x1 = Number(end[0]);
-    const y1 = Number(end[1]);
-
-    if (![x0, y0, x1, y1].every(Number.isFinite)) return null;
-
-    const west = Number(bounds.getWest());
-    const east = Number(bounds.getEast());
-    const south = Number(bounds.getSouth());
-    const north = Number(bounds.getNorth());
-
-    if (![west, east, south, north].every(Number.isFinite)) return null;
-
-    const dx = x1 - x0;
-    const dy = y1 - y0;
-    const p = [-dx, dx, -dy, dy];
-    const q = [x0 - west, east - x0, y0 - south, north - y0];
-
-    let uStart = 0;
-    let uEnd = 1;
-
-    for (let index = 0; index < 4; index += 1) {
-        if (Math.abs(p[index]) < 1e-12) {
-            if (q[index] < 0) return null;
-            continue;
-        }
-
-        const ratio = q[index] / p[index];
-        if (p[index] < 0) {
-            uStart = Math.max(uStart, ratio);
-        } else {
-            uEnd = Math.min(uEnd, ratio);
-        }
-
-        if (uStart > uEnd) return null;
-    }
-
-    return [
-        [x0 + uStart * dx, y0 + uStart * dy],
-        [x0 + uEnd * dx, y0 + uEnd * dy]
-    ];
-}
-
-function getRoadOverlayVisibleSegments(feature, bounds) {
-    const segments = [];
-
-    getRoadOverlayGeometryLines(feature).forEach(line => {
-        if (!Array.isArray(line) || line.length < 2) return;
-
-        for (let index = 1; index < line.length; index += 1) {
-            const clipped = clipRoadOverlaySegmentToBounds(
-                line[index - 1],
-                line[index],
-                bounds
-            );
-            if (!clipped) continue;
-
-            const start = L.latLng(Number(clipped[0][1]), Number(clipped[0][0]));
-            const end = L.latLng(Number(clipped[1][1]), Number(clipped[1][0]));
-            const length = start.distanceTo(end);
-
-            if (!Number.isFinite(length) || length <= 0) continue;
-            segments.push({ start, end, length });
-        }
-    });
-
-    return segments;
-}
-
-function getRoadOverlayMidpointOnSegments(segments) {
-    if (!Array.isArray(segments) || !segments.length) return null;
-
-    const totalLength = segments.reduce(
-        (sum, segment) => sum + (Number(segment?.length) || 0),
-        0
-    );
-    if (!Number.isFinite(totalLength) || totalLength <= 0) return null;
-
-    const target = totalLength / 2;
-    let walked = 0;
-
-    for (const segment of segments) {
-        const length = Number(segment?.length) || 0;
-        if (walked + length >= target) {
-            const ratio = length > 0 ? (target - walked) / length : 0;
-            return L.latLng(
-                segment.start.lat + (segment.end.lat - segment.start.lat) * ratio,
-                segment.start.lng + (segment.end.lng - segment.start.lng) * ratio
-            );
-        }
-        walked += length;
-    }
-
-    return segments[segments.length - 1]?.end || null;
-}
-
-function getRoadOverlayFeatureLabelPoint(feature, bounds = null) {
-    /*
-     * v14.82 — placer le cartouche sur la portion de route réellement visible.
-     * Une marge intérieure en pixels évite qu'il soit coupé par le bord de la
-     * carte. Si aucune portion n'entre dans cette zone, on réessaie sur toute
-     * l'emprise visible avant d'abandonner.
-     */
-    const preferredBounds = bounds || getRoadOverlayLabelBounds();
-    const preferredSegments = preferredBounds
-        ? getRoadOverlayVisibleSegments(feature, preferredBounds)
-        : [];
-    const preferredPoint = getRoadOverlayMidpointOnSegments(preferredSegments);
-    if (preferredPoint) return preferredPoint;
-
-    const fullBounds = map?.getBounds?.();
-    if (fullBounds && fullBounds !== preferredBounds) {
-        const fullSegments = getRoadOverlayVisibleSegments(feature, fullBounds);
-        const fullPoint = getRoadOverlayMidpointOnSegments(fullSegments);
-        if (fullPoint) return fullPoint;
-    }
-
-    return null;
-}
-
-function getRoadOverlayLabelClassPriority(roadClass) {
-    const priorities = {
-        A: 0,
-        N: 1,
-        T: 1,
-        M: 2,
-        D: 3
-    };
-    return priorities[String(roadClass || '').toUpperCase()] ?? 4;
-}
-
-function getRoadOverlayLabelBranchPriority(ref) {
-    /*
-     * À classe identique, afficher d'abord les axes principaux D211, D1215,
-     * M35, etc., avant leurs branches D211E1, D1215E1 ou autres suffixes.
-     */
-    return /^[ANDMT]\d+$/.test(String(ref || '').toUpperCase()) ? 0 : 1;
-}
-
-function getRoadOverlayMinimumLabelLength(roadClass, zoom) {
-    if (roadClass === 'A' || roadClass === 'N' || roadClass === 'T') {
-        return zoom >= 13 ? 90 : 180;
-    }
-    if (roadClass === 'M') {
-        return zoom >= 13 ? 120 : 260;
-    }
-    /* v17.25 — à z13 (~0,5 NM sur la configuration iPad de référence),
-     * rendre davantage de références départementales candidates sans toucher
-     * aux autres niveaux de zoom. L'anti-collision reste inchangé. */
-    return zoom >= 14 ? 120 : (zoom >= 13 ? 180 : 520);
-}
-
-function getRoadOverlayMaximumLabelCount() {
-    if (!map) return 0;
-
-    const zoom = map.getZoom();
-    const size = map.getSize();
-    const area = Math.max(1, Number(size.x) * Number(size.y));
-
-    /* v17.25 — z13 : plafond relevé pour permettre environ 30 cartouches
-     * sur l'iPad de référence. Les priorités A/N/T/M/D et l'anti-collision
-     * restent inchangés ; z12 et z14+ conservent leur comportement propre. */
-    const absoluteLimit = zoom >= 14 ? 30 : (zoom >= 13 ? 30 : 14);
-    const areaPerLabel = zoom >= 14 ? 39000 : (zoom >= 13 ? 45000 : 76000);
-    const areaLimit = Math.max(8, Math.floor(area / areaPerLabel));
-
-    return Math.max(8, Math.min(absoluteLimit, areaLimit));
-}
-
-function getRoadOverlayLabelCollisionBox(point, ref) {
-    const screenPoint = map.latLngToContainerPoint(point);
-    const width = Math.max(36, Math.min(106, 18 + String(ref || '').length * 8));
-    const height = 24;
-    const padding = 8;
-
-    return {
-        left: screenPoint.x - width / 2 - padding,
-        right: screenPoint.x + width / 2 + padding,
-        top: screenPoint.y - height / 2 - padding,
-        bottom: screenPoint.y + height / 2 + padding
-    };
-}
-
-function roadOverlayLabelBoxesIntersect(first, second) {
-    return !(
-        first.right < second.left
-        || first.left > second.right
-        || first.bottom < second.top
-        || first.top > second.bottom
-    );
-}
-
-function addRoadOverlayLabelsForGeojson(geojson, partKey, candidatesByRef = new Map()) {
-    if (!map) return candidatesByRef;
-
-    const zoom = map.getZoom();
-    const bounds = getRoadOverlayLabelBounds() || map.getBounds();
-
-    (geojson?.features || []).forEach(feature => {
-        if (!shouldDisplayRoadOverlayFeature(feature)) return;
-
-        const roadClass = String(feature?.properties?.roadClass || '').toUpperCase();
-        if (
-            (roadClass === 'D' || roadClass === 'M' || roadClass === 'T')
-            && zoom < 12
-        ) return;
-
-        const ref = normalizeRoadOverlayDisplayReference(
-            feature?.properties?.ref
-        );
-        if (!ref) return;
-
-        const segments = getRoadOverlayVisibleSegments(feature, bounds);
-        const visibleLength = segments.reduce(
-            (sum, segment) => sum + (Number(segment?.length) || 0),
-            0
-        );
-
-        if (
-            !Number.isFinite(visibleLength)
-            || visibleLength < getRoadOverlayMinimumLabelLength(roadClass, zoom)
-        ) {
-            return;
-        }
-
-        const point = getRoadOverlayMidpointOnSegments(segments)
-            || getRoadOverlayFeatureLabelPoint(feature, bounds);
-        if (!point || !map.getBounds().contains(point)) return;
-
-        const candidate = {
-            ref,
-            roadClass,
-            point,
-            visibleLength,
-            partKey,
-            classPriority: getRoadOverlayLabelClassPriority(roadClass),
-            branchPriority: getRoadOverlayLabelBranchPriority(ref)
-        };
-
-        const existing = candidatesByRef.get(ref);
-        if (
-            !existing
-            || candidate.classPriority < existing.classPriority
-            || (
-                candidate.classPriority === existing.classPriority
-                && candidate.branchPriority < existing.branchPriority
-            )
-            || (
-                candidate.classPriority === existing.classPriority
-                && candidate.branchPriority === existing.branchPriority
-                && candidate.visibleLength > existing.visibleLength
-            )
-        ) {
-            candidatesByRef.set(ref, candidate);
-        }
-    });
-
-    return candidatesByRef;
-}
-
-function renderRoadOverlayLabelCandidates(candidatesByRef) {
-    if (!roadOverlayLabelsLayer || !map || !(candidatesByRef instanceof Map)) return;
-
-    const maximumLabels = getRoadOverlayMaximumLabelCount();
-    if (maximumLabels <= 0) return;
-
-    const candidates = Array.from(candidatesByRef.values()).sort((first, second) => (
-        first.classPriority - second.classPriority
-        || first.branchPriority - second.branchPriority
-        || second.visibleLength - first.visibleLength
-        || String(first.ref).localeCompare(String(second.ref), 'fr', {
-            numeric: true,
-            sensitivity: 'base'
-        })
-    ));
-
-    const occupiedBoxes = [];
-    let displayed = 0;
-
-    for (const candidate of candidates) {
-        if (displayed >= maximumLabels) break;
-
-        const box = getRoadOverlayLabelCollisionBox(
-            candidate.point,
-            candidate.ref
-        );
-        if (occupiedBoxes.some(existing => (
-            roadOverlayLabelBoxesIntersect(box, existing)
-        ))) {
-            continue;
-        }
-
-        occupiedBoxes.push(box);
-
-        const marker = L.marker(candidate.point, {
-            pane: 'roadOverlayLabelPane',
-            interactive: false,
-            keyboard: false,
-            icon: L.divIcon({
-                className: 'road-overlay-label-marker',
-                html: `<span class="road-overlay-ref road-overlay-ref-${candidate.roadClass.toLowerCase()}">${escapeHtml(candidate.ref)}</span>`,
-                iconSize: null
-            })
-        });
-        marker.__npfRoadPartKey = candidate.partKey;
-        marker.__npfRoadRef = candidate.ref;
-        marker.addTo(roadOverlayLabelsLayer);
-        displayed += 1;
-    }
-}
-
-/*
- * v17.84 — ÉTIQUETTES DU CALQUE ROUTIER v7 : numéro répété le long de chaque route.
- * Préparé sur PC (outil preparer_etiquettes_routes.js, jamais sur l'iPad) : les tronçons d'un même numéro sont
- * recollés en BRANCHES (nouvelle branche à chaque carrefour ou changement de numéro), avec une position candidate
- * tous les 400 m et, pour chaque zoom 11 à 15, « place libre de tout nom de commune du calque noms V11 ».
- * properties.lb = [branche (<0 : chaussée double), début (<0 : tronçon à l'envers), longueur, 1re position, masques].
- * Ici, à la fin d'un geste seulement, sans réseau : positions visibles et libres, puis
- *  1) au moins une étiquette par branche visible (assez longue à l'écran) ;
- *  2) numéro répété environ tous les 300 px (240 / 280 px à 2 / 1 NM) ;
- * sans chevauchement entre étiquettes ni sur les terrains, points VFR / SIA, icônes et autres marqueurs.
- */
-const ROAD_OVERLAY_LABEL_SLOT_M = 400;
-const ROAD_OVERLAY_LABEL_SLOT_B32 = '0123456789abcdefghijklmnopqrstuv';
-const ROAD_OVERLAY_LABEL_MAX_COUNT = 140;
-let roadOverlayLabelStats = { mode: '', slots: 0, branches: 0, obstacles: 0, labels: 0, lastMs: 0 };
-/* Jeton : un placement en cours (lots d'étiquettes) s'arrête dès qu'un autre commence ou que le calque est vidé. */
-let roadOverlayLabelBuildToken = 0;
-const ROAD_OVERLAY_LABEL_GRID_PX = 64;
-const ROAD_OVERLAY_LABEL_MARKER_BATCH = 12;
-
-function getRoadOverlayLabelSpacingPx(zoom) {
-    if (zoom >= 13) return 300;
-    if (zoom >= 12) return 280;
-    return 240;
-}
-
-function roadOverlayRecordHasLabelSlots(record) {
-    if (!record) return false;
-    if (typeof record.hasLabelSlots === 'boolean') return record.hasLabelSlots;
-    const features = record.geojson?.features || [];
-    let found = false;
-    for (let index = 0; index < features.length && index < 400; index += 1) {
-        if (Array.isArray(features[index]?.properties?.lb)) {
-            found = true;
-            break;
-        }
-    }
-    record.hasLabelSlots = found;
-    return found;
-}
-
-function roadOverlayLabelDistanceM(a, b) {
-    /* Même formule que l'outil de préparation (équirectangulaire locale). */
-    const rad = Math.PI / 180;
-    const x = (b[0] - a[0]) * rad * Math.cos((a[1] + b[1]) / 2 * rad);
-    const y = (b[1] - a[1]) * rad;
-    return Math.hypot(x, y) * 6371008.8;
-}
-
-function getRoadOverlaySlotLabelCandidates(zoom, viewBounds, inner) {
-    const candidates = [];
-    const seen = new Set();
-    const maskBit = 1 << (Math.max(11, Math.min(15, zoom)) - 11);
-
-    loadedRoadOverlayParts.forEach((record, partKey) => {
-        if (
-            record?.tier !== roadOverlayLoadedZoomTier
-            || !record?.geojson?.features?.length
-        ) {
-            return;
-        }
-
-        for (const feature of record.geojson.features) {
-            const lb = feature?.properties?.lb;
-            if (!Array.isArray(lb) || !lb[4]) continue;
-            if (!shouldDisplayRoadOverlayFeature(feature)) continue;
-
-            const roadClass = String(feature.properties.roadClass || '').toUpperCase();
-            if ((roadClass === 'D' || roadClass === 'M' || roadClass === 'T') && zoom < 12) continue;
-            if (!roadOverlayBboxIntersectsBounds(getRoadOverlayFeatureBbox(feature), viewBounds)) continue;
-
-            const ref = normalizeRoadOverlayDisplayReference(feature.properties.ref);
-            if (!ref) continue;
-
-            const [branchRaw, startRaw, branchLength, firstSlot, masks] = lb;
-            const reversed = startRaw < 0;
-            const start = reversed ? -startRaw - 1 : startRaw;
-            const coordinates = feature.geometry?.type === 'LineString'
-                ? feature.geometry.coordinates
-                : getRoadOverlayLongestLineCoordinates(feature);
-            if (!Array.isArray(coordinates) || coordinates.length < 2) continue;
-            const line = reversed ? coordinates.slice().reverse() : coordinates;
-
-            let walked = 0;
-            let segmentIndex = 1;
-            let segmentLength = roadOverlayLabelDistanceM(line[0], line[1]);
-
-            for (let slot = 0; slot < masks.length; slot += 1) {
-                const mask = ROAD_OVERLAY_LABEL_SLOT_B32.indexOf(masks[slot]);
-                if (mask < 0 || !(mask & maskBit)) continue;
-
-                const k = firstSlot + slot;
-                const key = branchRaw + ':' + k;
-                if (seen.has(key)) continue;
-
-                const along = (
-                    branchLength < ROAD_OVERLAY_LABEL_SLOT_M
-                        ? branchLength / 2
-                        : (k + 0.5) * ROAD_OVERLAY_LABEL_SLOT_M
-                ) - start;
-
-                while (walked + segmentLength < along && segmentIndex < line.length - 1) {
-                    walked += segmentLength;
-                    segmentIndex += 1;
-                    segmentLength = roadOverlayLabelDistanceM(line[segmentIndex - 1], line[segmentIndex]);
-                }
-                const a = line[segmentIndex - 1];
-                const b = line[segmentIndex];
-                const ratio = segmentLength > 0
-                    ? Math.max(0, Math.min(1, (along - walked) / segmentLength))
-                    : 0;
-                const lon = a[0] + (b[0] - a[0]) * ratio;
-                const lat = a[1] + (b[1] - a[1]) * ratio;
-                const point = map.latLngToContainerPoint([lat, lon]);
-                if (
-                    point.x < inner.left || point.x > inner.right
-                    || point.y < inner.top || point.y > inner.bottom
-                ) {
-                    continue;
-                }
-
-                seen.add(key);
-                candidates.push({
-                    ref,
-                    roadClass,
-                    branch: Math.abs(branchRaw),
-                    double: branchRaw < 0,
-                    branchLength,
-                    k,
-                    x: point.x,
-                    y: point.y,
-                    latlng: L.latLng(lat, lon),
-                    partKey
-                });
-            }
-        }
-    });
-
-    return candidates;
-}
-
-function collectRoadOverlayLabelObstacles() {
-    const boxes = [];
-    if (!map) return boxes;
-    const size = map.getSize();
-    const visible = box => !(box.right < 0 || box.left > size.x || box.bottom < 0 || box.top > size.y);
-
-    /* Terrains, points VRP, waypoints, trafic, avion… (marqueurs DOM). */
-    try {
-        const container = map.getContainer();
-        const origin = container.getBoundingClientRect();
-        container.querySelectorAll('.leaflet-marker-icon').forEach(element => {
-            if (element.classList.contains('road-overlay-label-marker')) return;
-            const rect = element.getBoundingClientRect();
-            if (rect.width < 2 || rect.height < 2) return;
-            const box = {
-                left: rect.left - origin.left,
-                right: rect.right - origin.left,
-                top: rect.top - origin.top,
-                bottom: rect.bottom - origin.top
-            };
-            if (visible(box)) boxes.push(box);
-        });
-    } catch (_) {}
-
-    /* Boutons et panneaux posés sur la carte (recherche, colonnes de boutons, « Survolée », échelle, DIAG…) :
-     * une étiquette dessous ne se verrait pas. Les enfants visibles des conteneurs, pas les conteneurs entiers. */
-    try {
-        const origin = map.getContainer().getBoundingClientRect();
-        const addElement = element => {
-            if (!element || element.offsetParent === null) return;
-            const rect = element.getBoundingClientRect();
-            if (rect.width < 2 || rect.height < 2) return;
-            const box = {
-                left: rect.left - origin.left,
-                right: rect.right - origin.left,
-                top: rect.top - origin.top,
-                bottom: rect.bottom - origin.top
-            };
-            if (visible(box)) boxes.push(box);
-        };
-        ['left-map-action-buttons', 'main-action-buttons', 'ui-overlay'].forEach(id => {
-            const container = document.getElementById(id);
-            if (container) Array.from(container.children).forEach(addElement);
-        });
-        ['nearest-commune-display', 'commune-info-display', 'traffic-status-display', 'sia-profile-swipe-handle', 'yul-trace-button']
-            .forEach(id => addElement(document.getElementById(id)));
-        map.getContainer().querySelectorAll('.leaflet-control').forEach(addElement);
-    } catch (_) {}
-
-    /* Points SIA (VFR, ADHP…) et icônes AER / VOL / PJE dessinés sur canvas. */
-    const addCircle = layer => {
-        if (!(layer instanceof L.CircleMarker) || layer instanceof L.Circle || !layer._map || !layer._latlng) return;
-        const point = map.latLngToContainerPoint(layer._latlng);
-        const radius = Number(layer._radius || layer.options?.radius || 4) + 1;
-        const box = { left: point.x - radius, right: point.x + radius, top: point.y - radius, bottom: point.y + radius };
-        if (visible(box)) boxes.push(box);
-    };
-    try {
-        if (typeof siaPointRenderer !== 'undefined' && siaPointRenderer?._layers) {
-            Object.values(siaPointRenderer._layers).forEach(addCircle);
-        }
-    } catch (_) {}
-    try {
-        if (typeof siaAirspaceRenderer !== 'undefined' && siaAirspaceRenderer?._layers) {
-            Object.values(siaAirspaceRenderer._layers).forEach(addCircle);
-        }
-    } catch (_) {}
-    try {
-        if (typeof siaDotherIconTouchGroup !== 'undefined' && siaDotherIconTouchGroup && map.hasLayer(siaDotherIconTouchGroup)) {
-            siaDotherIconTouchGroup.eachLayer(addCircle);
-        }
-    } catch (_) {}
-
-    return boxes;
-}
-
-function getRoadOverlaySlotLabelBox(candidate) {
-    const width = Math.max(36, Math.min(106, 18 + String(candidate.ref || '').length * 8));
-    const height = 24;
-    const padding = 3;
-    return {
-        left: candidate.x - width / 2 - padding,
-        right: candidate.x + width / 2 + padding,
-        top: candidate.y - height / 2 - padding,
-        bottom: candidate.y + height / 2 + padding
-    };
-}
-
-function addRoadOverlayLabelMarker(candidate) {
-    const marker = L.marker(candidate.latlng || candidate.point, {
-        pane: 'roadOverlayLabelPane',
-        interactive: false,
-        keyboard: false,
-        icon: L.divIcon({
-            className: 'road-overlay-label-marker',
-            html: `<span class="road-overlay-ref road-overlay-ref-${candidate.roadClass.toLowerCase()}">${escapeHtml(candidate.ref)}</span>`,
-            iconSize: null
-        })
-    });
-    marker.__npfRoadPartKey = candidate.partKey;
-    marker.__npfRoadRef = candidate.ref;
-    marker.addTo(roadOverlayLabelsLayer);
-}
-
-async function renderRoadOverlaySlotLabels() {
-    /*
-     * Découpé pour ne jamais bloquer l'iPad (mesuré CPU ×6) : positions, pause, choix des places, puis
-     * création des étiquettes par lots de ROAD_OVERLAY_LABEL_MARKER_BATCH avec une pause entre deux lots.
-     */
-    const token = ++roadOverlayLabelBuildToken;
-    let workMs = 0;
-    let longestSliceMs = 0;
-    const endSlice = () => {
-        const ms = performance.now() - startedAt;
-        workMs += ms;
-        longestSliceMs = Math.max(longestSliceMs, ms);
-    };
-    let startedAt = performance.now();
-    const zoom = Number(map.getZoom());
-    const size = map.getSize();
-    const margin = Math.max(18, Math.min(42, Math.round(Math.min(size.x, size.y) * 0.045)));
-    const inner = { left: margin, right: size.x - margin, top: margin, bottom: size.y - margin };
-    const viewBounds = map.getBounds();
-
-    const candidates = getRoadOverlaySlotLabelCandidates(zoom, viewBounds, inner);
-    const obstacles = collectRoadOverlayLabelObstacles();
-    endSlice();
-    await yieldRoadOverlayRenderTurn();
-    if (token !== roadOverlayLabelBuildToken) return;
-    startedAt = performance.now();
-
-    /* Zones occupées rangées dans une grille : chaque essai ne compare que les zones voisines. */
-    const grid = new Map();
-    const cellsOf = box => {
-        const keys = [];
-        for (let x = Math.floor(box.left / ROAD_OVERLAY_LABEL_GRID_PX); x <= Math.floor(box.right / ROAD_OVERLAY_LABEL_GRID_PX); x += 1) {
-            for (let y = Math.floor(box.top / ROAD_OVERLAY_LABEL_GRID_PX); y <= Math.floor(box.bottom / ROAD_OVERLAY_LABEL_GRID_PX); y += 1) {
-                keys.push(x + ':' + y);
-            }
-        }
-        return keys;
-    };
-    const occupy = box => {
-        cellsOf(box).forEach(key => {
-            if (!grid.has(key)) grid.set(key, []);
-            grid.get(key).push(box);
-        });
-    };
-    const collides = box => cellsOf(box).some(key => (
-        (grid.get(key) || []).some(other => roadOverlayLabelBoxesIntersect(box, other))
-    ));
-    obstacles.forEach(occupy);
-
-    const placedByRef = new Map();
-    const placed = [];
-    const spacing = getRoadOverlayLabelSpacingPx(zoom);
-    let metersPerPixel = 1;
-    try {
-        metersPerPixel = map.distance(
-            map.containerPointToLatLng([size.x / 2 - 50, size.y / 2]),
-            map.containerPointToLatLng([size.x / 2 + 50, size.y / 2])
-        ) / 100 || 1;
-    } catch (_) {}
-
-    const branches = new Map();
-    for (const candidate of candidates) {
-        let branch = branches.get(candidate.branch);
-        if (!branch) {
-            branch = {
-                ref: candidate.ref,
-                roadClass: candidate.roadClass,
-                double: candidate.double,
-                lengthPx: candidate.branchLength / metersPerPixel,
-                classPriority: getRoadOverlayLabelClassPriority(candidate.roadClass),
-                branchPriority: getRoadOverlayLabelBranchPriority(candidate.ref),
-                slots: []
-            };
-            branches.set(candidate.branch, branch);
-        }
-        branch.slots.push(candidate);
-    }
-    const ordered = Array.from(branches.values()).sort((first, second) => (
-        first.classPriority - second.classPriority
-        || first.branchPriority - second.branchPriority
-        || Number(first.double) - Number(second.double)
-        || second.slots.length - first.slots.length
-        || second.lengthPx - first.lengthPx
-    ));
-    ordered.forEach(branch => branch.slots.sort((first, second) => first.k - second.k));
-
-    const nearestSameRef = candidate => {
-        let nearest = Infinity;
-        for (const other of placedByRef.get(candidate.ref) || []) {
-            nearest = Math.min(nearest, Math.hypot(other.x - candidate.x, other.y - candidate.y));
-        }
-        return nearest;
-    };
-    const place = (candidate, box) => {
-        occupy(box);
-        if (!placedByRef.has(candidate.ref)) placedByRef.set(candidate.ref, []);
-        placedByRef.get(candidate.ref).push(candidate);
-        placed.push(candidate);
-    };
-
-    /* 1) Au moins une étiquette par branche visible (chaussée double exceptée) : la position libre la plus
-     *    proche du milieu de la partie visible, sauf si le même numéro est déjà affiché tout près. */
-    for (const branch of ordered) {
-        if (placed.length >= ROAD_OVERLAY_LABEL_MAX_COUNT) break;
-        if (branch.double || branch.lengthPx < 40) continue;
-        const middle = branch.slots[Math.floor((branch.slots.length - 1) / 2)].k;
-        const byMiddle = branch.slots.slice().sort((first, second) => Math.abs(first.k - middle) - Math.abs(second.k - middle));
-        for (const candidate of byMiddle) {
-            if (nearestSameRef(candidate) < 150) break;
-            const box = getRoadOverlaySlotLabelBox(candidate);
-            if (collides(box)) continue;
-            place(candidate, box);
-            break;
-        }
-    }
-
-    /* 2) Répétition le long de chaque branche, environ tous les « spacing » pixels. */
-    for (const branch of ordered) {
-        if (branch.double) continue;
-        for (const candidate of branch.slots) {
-            if (placed.length >= ROAD_OVERLAY_LABEL_MAX_COUNT) break;
-            if (nearestSameRef(candidate) < spacing) continue;
-            const box = getRoadOverlaySlotLabelBox(candidate);
-            if (collides(box)) continue;
-            place(candidate, box);
-        }
-    }
-    endSlice();
-
-    /* 3) Création des étiquettes par petits lots. */
-    for (let index = 0; index < placed.length; index += ROAD_OVERLAY_LABEL_MARKER_BATCH) {
-        await yieldRoadOverlayRenderTurn();
-        if (token !== roadOverlayLabelBuildToken || !roadOverlayLabelsLayer) return;
-        startedAt = performance.now();
-        placed.slice(index, index + ROAD_OVERLAY_LABEL_MARKER_BATCH).forEach(addRoadOverlayLabelMarker);
-        endSlice();
-    }
-
-    roadOverlayLabelStats = {
-        mode: 'v7',
-        slots: candidates.length,
-        branches: branches.size,
-        obstacles: obstacles.length,
-        labels: placed.length,
-        lastMs: Math.round(workMs),
-        plusLongueTrancheMs: Math.round(longestSliceMs)
-    };
-}
-
-function getRoadOverlayStyleBand() {
-    const zoom = map?.getZoom?.() ?? 0;
-    if (zoom >= 13) return 3;
-    if (zoom >= 12) return 2;
-    if (zoom >= 11) return 1;
-    return 0;
-}
-
-function getRoadOverlayPartSignature(parts, tier) {
-    const keys = (Array.isArray(parts) ? parts : [])
-        .map(part => String(part?.key || ''))
-        .filter(Boolean)
-        .sort((left, right) => left.localeCompare(
-            right,
-            'fr',
-            { numeric: true, sensitivity: 'base' }
-        ));
-    return `${Number(tier) || 0}|${keys.join('|')}`;
-}
-
 function getLoadedRoadOverlayPartSignature(tier) {
     const keys = [];
     loadedRoadOverlayParts.forEach((record, key) => {
@@ -22748,911 +17211,30 @@ function getLoadedRoadOverlayPartSignature(tier) {
     return `${Number(tier) || 0}|${keys.join('|')}`;
 }
 
-function shouldRefreshRoadOverlayLabelsForView({ force = false } = {}) {
-    if (!map) return false;
-    if (force) return true;
-
-    const center = map.getCenter?.();
-    const zoom = Number(map.getZoom?.());
-    const now = Date.now();
-
-    if (
-        !center
-        || !roadOverlayLastLabelCenter
-        || !Number.isFinite(roadOverlayLastLabelZoom)
-        || zoom !== roadOverlayLastLabelZoom
-    ) {
-        return true;
-    }
-
-    if (
-        now - roadOverlayLastLabelRefreshAt
-        >= ROAD_OVERLAY_LABEL_REFRESH_MAX_INTERVAL_MS
-    ) {
-        return true;
-    }
-
-    /*
-     * v17.84 — placement refait à la fin de CHAQUE geste (même petit) : avant, un déplacement de moins de
-     * 1 200 m / 24 % de l'écran gardait les étiquettes placées pour l'ancienne vue (souvent hors écran).
-     */
-    try {
-        const last = map.latLngToContainerPoint(roadOverlayLastLabelCenter);
-        const size = map.getSize();
-        return Math.hypot(last.x - size.x / 2, last.y - size.y / 2) >= 2;
-    } catch (_) {}
-
-    try {
-        const bounds = map.getBounds();
-        const westPoint = L.latLng(center.lat, bounds.getWest());
-        const eastPoint = L.latLng(center.lat, bounds.getEast());
-        const viewportWidthMeters = westPoint.distanceTo(eastPoint);
-        const minimumShiftMeters = Math.max(
-            1200,
-            viewportWidthMeters * ROAD_OVERLAY_LABEL_REFRESH_VIEWPORT_RATIO
-        );
-        return center.distanceTo(roadOverlayLastLabelCenter) >= minimumShiftMeters;
-    } catch (_) {
-        return false;
-    }
-}
-
-function rememberRoadOverlayLabelView() {
-    if (!map) return;
-    try {
-        const center = map.getCenter();
-        roadOverlayLastLabelCenter = L.latLng(center.lat, center.lng);
-    } catch (_) {
-        roadOverlayLastLabelCenter = null;
-    }
-    roadOverlayLastLabelZoom = Number(map.getZoom?.());
-    roadOverlayLastLabelRefreshAt = Date.now();
-}
-
-function resetRoadOverlayRefreshState() {
-    roadOverlayLastVisiblePartSignature = '';
-    roadOverlayLastStyleBand = -1;
-    roadOverlayLastLabelCenter = null;
-    roadOverlayLastLabelZoom = -1;
-    roadOverlayLastLabelRefreshAt = 0;
-    roadOverlayRenderedBounds = null;
-    roadOverlayRenderedPartSignature = '';
-}
-
-function clearRoadOverlaySourceParts() {
-    roadOverlaySourceParts.clear();
-}
-
-function releaseRoadOverlaySourceCacheIfHeavy(reason = '', force = false) {
-    const before = getNpfRoadSourceFeatureCount();
-    if (before <= 0) return false;
-    if (!force && before <= ROAD_OVERLAY_SOURCE_FEATURE_SOFT_LIMIT) return false;
-    clearRoadOverlaySourceParts();
-    recordNpfStartupDiagnosticOverlaySnapshot(
-        `routes cache source libéré · ${reason || 'mémoire'} · avant=${before}`
-    );
-    return true;
-}
-
-function pruneRoadOverlaySourceParts(visibleKeys) {
-    if (!(visibleKeys instanceof Set)) return;
-    [...roadOverlaySourceParts.keys()].forEach(key => {
-        if (!visibleKeys.has(key)) roadOverlaySourceParts.delete(key);
-    });
-}
-
-function roadOverlayBoundsContainBounds(outerBounds, innerBounds) {
-    if (!outerBounds || !innerBounds) return false;
-    try {
-        return outerBounds.getWest() <= innerBounds.getWest()
-            && outerBounds.getEast() >= innerBounds.getEast()
-            && outerBounds.getSouth() <= innerBounds.getSouth()
-            && outerBounds.getNorth() >= innerBounds.getNorth();
-    } catch (_) {
-        return false;
-    }
-}
-
-function cloneRoadOverlayBounds(bounds) {
-    try {
-        return L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast());
-    } catch (_) {
-        return null;
-    }
-}
-
-function roadOverlaySourceRecordCoversBounds(record, tier, bounds) {
-    if (!record || !bounds) return false;
-    if (Number(record.tier) !== Number(tier)) return false;
-    return roadOverlayBoundsContainBounds(record.coverageBounds, bounds);
-}
-
-function buildRoadOverlaySourceWorksetBounds(renderBounds, tier) {
-    if (!renderBounds?.pad) return renderBounds || null;
-    const ratio = tier === 1
-        ? ROAD_OVERLAY_SOURCE_WORKSET_PAD_TIER_1
-        : ROAD_OVERLAY_SOURCE_WORKSET_PAD_TIER_2;
-    try {
-        return renderBounds.pad(ratio);
-    } catch (_) {
-        return renderBounds;
-    }
-}
-
-function isRoadOverlayCoverageValidForCurrentView() {
-    if (!map || !roadOverlayRenderedBounds || roadOverlayLoadedZoomTier !== getRoadOverlayZoomTier()) return false;
-    try {
-        return roadOverlayBoundsContainBounds(roadOverlayRenderedBounds, map.getBounds());
-    } catch (_) {
-        return false;
-    }
-}
-
-function setNpfHeavyOverlayPanesHidden(hidden) {
-    /*
-     * v17.02 — pendant la séquence prioritaire, elle seule décide quand HT et
-     * Routes redeviennent visibles. Un ancien appel `hidden=false` ne doit pas
-     * court-circuiter l'ordre tuiles -> VFR -> HT -> Routes.
-     */
-    if (npfMapOverlayPriorityActive) {
-        applyNpfMapOverlayPriorityVisibility();
-        return;
-    }
-
-    const shouldHide = !!hidden;
-    if (npfHeavyOverlayPanesHidden === shouldHide) return;
-    npfHeavyOverlayPanesHidden = shouldHide;
-    const visibility = shouldHide ? 'hidden' : 'visible';
-    ['roadOverlayCasingPane', 'roadOverlayLinePane', 'roadOverlayLabelPane', 'highVoltageLinesPane'].forEach(name => {
-        try {
-            const pane = map?.getPane?.(name);
-            if (pane) pane.style.visibility = visibility;
-        } catch (_) {}
-    });
-}
-
-async function clearRoadOverlayRenderedPartsProgressively(options = {}, serialToken = null) {
-    const records = [...loadedRoadOverlayParts.entries()];
-    loadedRoadOverlayParts.clear();
-
-    /* Les cartouches sont peu nombreux : les retirer d'abord évite les labels
-     * orphelins pendant la libération progressive des géométries. */
-    roadOverlayLabelBuildToken += 1;
-    try { roadOverlayLabelsLayer?.clearLayers(); } catch (_) {}
-
-    for (let index = 0; index < records.length; index += 1) {
-        if (serialToken !== null && serialToken !== npfHeavyOverlayZoomSerialToken) return false;
-        const [partKey, record] = records[index];
-        try { if (record?.casing) roadOverlayCasingLayer?.removeLayer(record.casing); } catch (_) {}
-        try { if (record?.lines) roadOverlayLineLayer?.removeLayer(record.lines); } catch (_) {}
-        try {
-            if (record) {
-                record.casing = null;
-                record.lines = null;
-                record.geojson = null;
-                record.renderGeojson = null;
-            }
-        } catch (_) {}
-        if (options.clearSources === true) roadOverlaySourceParts.delete(partKey);
-
-        /* Une seule partie par frame : pas de destruction de plusieurs milliers
-         * de commandes Canvas dans la même tranche JavaScript sur iPadOS. */
-        await yieldRoadOverlayRenderTurn();
-    }
-
-    if (options.clearSources === true && roadOverlaySourceParts.size) {
-        const sourceKeys = [...roadOverlaySourceParts.keys()];
-        for (let index = 0; index < sourceKeys.length; index += 8) {
-            if (serialToken !== null && serialToken !== npfHeavyOverlayZoomSerialToken) return false;
-            sourceKeys.slice(index, index + 8).forEach(key => roadOverlaySourceParts.delete(key));
-            await yieldRoadOverlayRenderTurn();
-        }
-    }
-
-    /* Les groupes doivent maintenant être quasi vides ; ce nettoyage final ne
-     * concentre plus la destruction de toutes les parties dans un seul frame. */
-    try { roadOverlayCasingLayer?.clearLayers(); } catch (_) {}
-    try { roadOverlayLineLayer?.clearLayers(); } catch (_) {}
-    try { roadOverlayCasingRenderer?._redraw?.(); } catch (_) {}
-    try { roadOverlayLineRenderer?._redraw?.(); } catch (_) {}
-
-    resetRoadOverlayRefreshState();
-    if (options.resetTier !== false) roadOverlayLoadedZoomTier = -1;
-    return true;
-}
-
-function clearRoadOverlayRenderedParts(options = {}) {
-    loadedRoadOverlayParts.clear();
-
-    try { roadOverlayCasingLayer?.clearLayers(); } catch (_) {}
-    try { roadOverlayLineLayer?.clearLayers(); } catch (_) {}
-    roadOverlayLabelBuildToken += 1;
-    try { roadOverlayLabelsLayer?.clearLayers(); } catch (_) {}
-
-    /*
-     * Libérer immédiatement les géométries et les commandes Canvas. Cette
-     * opération est essentielle sur iPad lorsque l'on revient à un zoom où
-     * aucune route ne doit être affichée.
-     */
-    try { roadOverlayCasingRenderer?._redraw?.(); } catch (_) {}
-    try { roadOverlayLineRenderer?._redraw?.(); } catch (_) {}
-
-    resetRoadOverlayRefreshState();
-    if (options.clearSources === true) {
-        clearRoadOverlaySourceParts();
-    }
-
-    if (options.resetTier !== false) {
-        roadOverlayLoadedZoomTier = -1;
-    }
-}
-
-function yieldRoadOverlayRenderTurn() {
-    return new Promise(resolve => {
-        if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(() => {
-                setTimeout(resolve, 0);
-            });
-            return;
-        }
-        setTimeout(resolve, 0);
-    });
-}
-
-async function getRoadOverlaySourcePart(part, token, tier, renderBounds) {
-    const cached = roadOverlaySourceParts.get(part.key);
-
-    if (roadOverlaySourceRecordCoversBounds(cached, tier, renderBounds)) {
-        return cached;
-    }
-
-    const startedAt = NPF_STARTUP_DIAGNOSTIC.now();
-    const coverageBounds = buildRoadOverlaySourceWorksetBounds(
-        renderBounds,
-        tier
-    );
-
-    let compactGeojson = null;
-    let rawFeatureCount = Number(part?.featureCount || 0);
-    let sourceKind = 'inconnu';
-
-    const spatialCache = await caches.open(ROAD_OVERLAY_SPATIAL_CACHE_NAME);
-    const spatialManifest = await loadRoadOverlaySpatialManifest(
-        spatialCache,
-        part
-    );
-
-    if (spatialManifest) {
-        try {
-            compactGeojson = await buildRoadOverlayGeojsonFromSpatialCache(
-                spatialCache,
-                part,
-                spatialManifest,
-                tier,
-                coverageBounds,
-                token
-            );
-            rawFeatureCount = Number(
-                spatialManifest.rawFeatureCount
-                || rawFeatureCount
-                || 0
-            );
-            sourceKind = 'cellules-cache';
-        } catch (error) {
-            console.warn('Index spatial Routes ignoré:', part.name, error);
-            try {
-                await spatialCache.delete(
-                    buildRoadOverlaySpatialManifestRequest(part.key)
-                );
-            } catch (_) {}
-            compactGeojson = null;
-        }
-    }
-
-    if (
-        token !== roadOverlayRefreshToken
-        || !showRoadOverlayLayer
-        || tier !== roadOverlayLoadedZoomTier
-    ) {
-        return null;
-    }
-
-    if (!compactGeojson) {
-        const buildState = roadOverlaySpatialBuildStates.get(part.key);
-
-        if (buildState?.bucketReady) {
-            compactGeojson = await buildRoadOverlayGeojsonFromSpatialState(
-                buildState,
-                tier,
-                coverageBounds,
-                token
-            );
-            rawFeatureCount = Number(
-                buildState.rawFeatureCount
-                || rawFeatureCount
-                || 0
-            );
-            sourceKind = 'cellules-memoire';
-        } else if (buildState?.rawGeojson) {
-            compactGeojson = await buildRoadOverlayGeojsonForTierAndBounds(
-                buildState.rawGeojson,
-                tier,
-                coverageBounds,
-                token
-            );
-            rawFeatureCount = Number(
-                buildState.rawFeatureCount
-                || rawFeatureCount
-                || 0
-            );
-            sourceKind = 'brut-memoire';
-        }
-    }
-
-    if (!compactGeojson) {
-        const sourceCache = await caches.open(ROAD_OVERLAY_CACHE_NAME);
-        const response = await sourceCache.match(
-            buildRoadOverlayCacheRequest(part.key)
-        );
-        if (!response || !response.ok) {
-            throw new Error(`Partie routière absente : ${part.name}`);
-        }
-
-        const storedGeojson = await response.json();
-        const sourceFeatures = Array.isArray(storedGeojson?.features)
-            ? storedGeojson.features
-            : [];
-        rawFeatureCount = sourceFeatures.length;
-
-        if (
-            token !== roadOverlayRefreshToken
-            || !showRoadOverlayLayer
-            || tier !== roadOverlayLoadedZoomTier
-        ) {
-            return null;
-        }
-
-        compactGeojson = await buildRoadOverlayGeojsonForTierAndBounds(
-            storedGeojson,
-            tier,
-            coverageBounds,
-            token
-        );
-        if (!compactGeojson) return null;
-
-        sourceKind = 'brut-initial';
-
-        scheduleRoadOverlaySpatialIndexBuild(
-            part,
-            storedGeojson,
-            rawFeatureCount
-        );
-    }
-
-    if (!compactGeojson) return null;
-
-    if (
-        token !== roadOverlayRefreshToken
-        || !showRoadOverlayLayer
-        || tier !== roadOverlayLoadedZoomTier
-    ) {
-        return null;
-    }
-
-    const retainedFeatureCount = Array.isArray(compactGeojson.features)
-        ? compactGeojson.features.length
-        : 0;
-
-    const spatialStats = compactGeojson.__npfSpatialStats || null;
-
-    const record = {
-        geojson: compactGeojson,
-        featureCount: retainedFeatureCount,
-        rawFeatureCount,
-        tier,
-        sourceKind,
-        coverageBounds: cloneRoadOverlayBounds(coverageBounds)
-    };
-    roadOverlaySourceParts.set(part.key, record);
-
-    npfDiagSiaInteraction(
-        'ROUTES SOURCE',
-        `partie=${part.name} · tier=${tier} · source=${sourceKind} · brut=${rawFeatureCount} · retenu=${retainedFeatureCount}`
-            + (spatialStats
-                ? ` · cellules=${spatialStats.cells} · ram=${spatialStats.ramHits} · storage=${spatialStats.storageReads}`
-                : ''),
-        {
-            totalMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - startedAt),
-            rawFeatures: rawFeatureCount,
-            retainedFeatures: retainedFeatureCount,
-            spatialCells: Number(spatialStats?.cells || 0),
-            spatialRamHits: Number(spatialStats?.ramHits || 0),
-            spatialStorageReads: Number(spatialStats?.storageReads || 0)
-        }
-    );
-
-    return record;
-}
-
-async function loadRoadOverlayPart(part, token, tier, renderBounds) {
-    const sourceRecord = await getRoadOverlaySourcePart(
-        part,
-        token,
-        tier,
-        renderBounds
-    );
-    if (!sourceRecord) return null;
-
-    if (
-        token !== roadOverlayRefreshToken
-        || !showRoadOverlayLayer
-        || tier !== roadOverlayLoadedZoomTier
-    ) {
-        return null;
-    }
-
-    const geojson = await buildRoadOverlayGeojsonForTierAndBounds(
-        sourceRecord.geojson,
-        tier,
-        renderBounds,
-        token
-    );
-    if (!geojson) return null;
-
-    if (!geojson.features.length) {
-        const emptyRecord = {
-            casing: null,
-            lines: null,
-            geojson,
-            tier,
-            sourceFeatureCount: sourceRecord.featureCount,
-            rawSourceFeatureCount: sourceRecord.rawFeatureCount
-        };
-        loadedRoadOverlayParts.set(part.key, emptyRecord);
-        return emptyRecord;
-    }
-
-    const renderGeojson = buildRoadOverlayAggregatedRenderGeojson(geojson);
-    const casing = L.geoJSON(renderGeojson, {
-        pane: 'roadOverlayCasingPane',
-        renderer: roadOverlayCasingRenderer || undefined,
-        interactive: false,
-        style: feature => getRoadOverlayLineStyle(feature, true)
-    });
-    const lines = L.geoJSON(renderGeojson, {
-        pane: 'roadOverlayLinePane',
-        renderer: roadOverlayLineRenderer || undefined,
-        interactive: false,
-        style: feature => getRoadOverlayLineStyle(feature, false)
-    });
-
-    casing.addTo(roadOverlayCasingLayer);
-    lines.addTo(roadOverlayLineLayer);
-    placeRoadOverlayCasingBeforeLines(casing);
-
-    const record = {
-        casing,
-        lines,
-        geojson,
-        renderGeojson,
-        tier,
-        sourceFeatureCount: sourceRecord.featureCount,
-        rawSourceFeatureCount: sourceRecord.rawFeatureCount,
-        renderGroupCount: renderGeojson.features.length
-    };
-    loadedRoadOverlayParts.set(part.key, record);
-    return record;
-}
-
 /*
- * v17.57 — C : un seul canvas pour bordures et lignes. Leaflet dessine les
- * tracés dans l'ordre d'ajout ; les bordures d'une nouvelle partie sont donc
- * replacées juste après la dernière bordure déjà présente, avant toutes les
- * lignes, dans leur ordre d'origine : même rendu qu'avec deux canvas.
+ * v18.34 — index des routes par cases (0,15°) : la carte NG ne lit que les cases à l'écran (carte-gpu-routes.js). Il est fabriqué une fois,
+ * après l'import ou le téléchargement du calque ; d'ici là elle lit le fichier complet de la partie.
  */
-function placeRoadOverlayCasingBeforeLines(casingGroup) {
-    const renderer = roadOverlayCasingRenderer;
-    if (!renderer || renderer !== roadOverlayLineRenderer || !casingGroup) return;
-    const paths = [];
-    casingGroup.eachLayer(layer => {
-        if (layer && typeof layer.eachLayer === 'function' && !layer._order) {
-            layer.eachLayer(inner => paths.push(inner));
-        } else if (layer) {
-            paths.push(layer);
-        }
-    });
-    paths.forEach(path => { path.__npfRoadCasing = true; });
-    const nodes = paths.map(path => path._order).filter(Boolean);
-    if (!nodes.length) return;
-    const unlink = node => {
-        if (node.prev) node.prev.next = node.next; else renderer._drawFirst = node.next;
-        if (node.next) node.next.prev = node.prev; else renderer._drawLast = node.prev;
-        node.prev = null;
-        node.next = null;
-    };
-    nodes.forEach(unlink);
-    let anchor = null;
-    for (let node = renderer._drawFirst; node; node = node.next) {
-        if (node.layer && node.layer.__npfRoadCasing) anchor = node;
-    }
-    nodes.forEach(node => {
-        if (anchor) {
-            node.prev = anchor;
-            node.next = anchor.next;
-            if (anchor.next) anchor.next.prev = node; else renderer._drawLast = node;
-            anchor.next = node;
-        } else {
-            node.prev = null;
-            node.next = renderer._drawFirst;
-            if (renderer._drawFirst) renderer._drawFirst.prev = node;
-            renderer._drawFirst = node;
-            if (!renderer._drawLast) renderer._drawLast = node;
-        }
-        anchor = node;
-    });
-    try { renderer._requestRedraw(paths[0]); } catch (_) {}
-}
-
-async function waitForRoadOverlayOfflineTiles(token) {
-    return waitForNpfVisibleBaseTilesReady({
-        maxWaitMs: ROAD_OVERLAY_TILE_PRIORITY_MAX_WAIT_MS,
-        pollMs: 80,
-        isCancelled: () => (
-            token !== roadOverlayRefreshToken
-            || !showRoadOverlayLayer
-        )
-    });
-}
-
-function rebuildRoadOverlayLabels() {
-    if (!roadOverlayLabelsLayer) return;
-    roadOverlayLabelBuildToken += 1;
-    roadOverlayLabelsLayer.clearLayers();
-
-    /*
-     * v14.87 — préparer d'abord tous les candidats des parties visibles.
-     * Le meilleur tronçon de chaque référence est retenu, puis les cartouches
-     * sont triés et filtrés globalement pour éviter les amas illisibles.
-     */
-    let slotParts = 0;
-    loadedRoadOverlayParts.forEach(record => {
-        if (record?.tier === roadOverlayLoadedZoomTier && roadOverlayRecordHasLabelSlots(record)) slotParts += 1;
-    });
-    if (slotParts > 0) {
-        /* v17.84 — Calque Routier v7 : nouveau placement (numéro répété, chaque branche). */
-        renderRoadOverlaySlotLabels().catch(error => {
-            console.warn('Étiquettes du calque routier (v7) :', error);
-            try { roadOverlayLabelsLayer.clearLayers(); } catch (_) {}
-        });
-        return;
-    }
-
-    const startedAt = performance.now();
-    const candidatesByRef = new Map();
-
-    loadedRoadOverlayParts.forEach((record, partKey) => {
-        if (
-            record?.tier !== roadOverlayLoadedZoomTier
-            || !record?.geojson?.features?.length
-        ) {
-            return;
-        }
-
-        addRoadOverlayLabelsForGeojson(
-            record.geojson,
-            partKey,
-            candidatesByRef
-        );
-    });
-
-    renderRoadOverlayLabelCandidates(candidatesByRef);
-    roadOverlayLabelStats = {
-        mode: 'ancien',
-        slots: candidatesByRef.size,
-        branches: 0,
-        obstacles: 0,
-        labels: roadOverlayLabelsLayer.getLayers().length,
-        lastMs: Math.round(performance.now() - startedAt)
-    };
-}
-
-async function refreshRoadOverlayVisibleParts(source = 'refresh') {
-    if (!showRoadOverlayLayer || !map || !roadOverlayLayer) return;
-    /* v17.42 — fond hors ligne autre que NPF-Q400 : aucune attente, aucune lecture. */
-    if (!isNpfHeavyOverlayBaseMapAllowed()) return;
-
-    const manifest = getRoadOverlayManifest();
-    if (!manifest.parts.length) {
-        refreshRoadOverlayButtonState();
-        return;
-    }
-
-    const token = ++roadOverlayRefreshToken;
-    const currentTier = getRoadOverlayZoomTier();
-    const currentStyleBand = getRoadOverlayStyleBand();
-    const forceRefresh = source !== 'map-change';
-    let trafficSuspendedForRoad = false;
-
-    /*
-     * v17.08 — même règle que HT : Routes ne font absolument aucun travail
-     * lourd tant que le fond NPF n'est pas entièrement prêt et au repos.
-     * Le contrôle est placé AVANT les nettoyages/changements de tier afin que
-     * Routes ON ne coûte rien à la fluidité d'un pan/zoom par rapport à OFF.
-     */
-    const heavyTileWindowReady = await waitForNpfHeavyOverlayTileWindow('Routes', {
-        maxWaitMs: 30000,
-        /* v17.38 — restitution : tuiles déjà vérifiées par le séquenceur. */
-        sequencerTilesSettled: source === 'overlay-priority-routes',
-        isCancelled: () => (
-            token !== roadOverlayRefreshToken
-            || !showRoadOverlayLayer
-        )
-    });
-    if (!heavyTileWindowReady) {
-        if (token === roadOverlayRefreshToken && showRoadOverlayLayer) {
-            scheduleRoadOverlayRefresh('tile-priority-retry');
-        }
-        return;
-    }
-
-    const suspendTrafficForRoadWork = () => {
-        if (trafficSuspendedForRoad) return;
-        trafficSuspendedForRoad = true;
-        suspendTrafficVisualUpdates('road-overlay-render');
-    };
-
-    isRoadOverlayLoading = true;
-    refreshRoadOverlayButtonState();
-
+let npfIndexRoutesEnCours = false;
+async function preparerNpfIndexRoutes() {
+    if (npfIndexRoutesEnCours) return;
+    npfIndexRoutesEnCours = true;
+    let faits = 0;
     try {
-        if (currentTier === 0) {
-            /*
-             * v16.80 — Routes reste ON : conserver les cellules et manifestes
-             * déjà chauds en RAM. Le calque reste totalement inerte au tier 0,
-             * mais un retour à 2/1 NM ne doit pas repartir avec ram=0.
-             *
-             * La construction d'index encore en cours est toujours annulée pour
-             * protéger la fluidité carte seule au tier 0.
-             */
-            cancelRoadOverlaySpatialBuilds('routes-tier0');
-
-            if (
-                roadOverlayLoadedZoomTier !== 0
-                || loadedRoadOverlayParts.size
-            ) {
-                suspendTrafficForRoadWork();
-                if (source === 'zoom-out-serial-routes') {
-                    const cleared = await clearRoadOverlayRenderedPartsProgressively(
-                        { resetTier: false, clearSources: true },
-                        npfHeavyOverlayZoomSerialToken
-                    );
-                    if (!cleared) return;
-                } else {
-                    clearRoadOverlayRenderedParts({ resetTier: false, clearSources: true });
-                }
-            } else if (roadOverlaySourceParts.size) {
-                clearRoadOverlaySourceParts();
-            }
-            roadOverlayLoadedZoomTier = 0;
-            roadOverlayLastStyleBand = currentStyleBand;
-            return;
+        for (const part of getRoadOverlayManifest().parts) {
+            const cases = await caches.open(ROAD_OVERLAY_SPATIAL_CACHE_NAME);
+            if (await loadRoadOverlaySpatialManifest(cases, part)) continue;
+            const reponse = await (await caches.open(ROAD_OVERLAY_CACHE_NAME)).match(buildRoadOverlayCacheRequest(part.key));
+            if (!reponse || !reponse.ok) continue;
+            const geojson = await reponse.json();
+            if (await scheduleRoadOverlaySpatialIndexBuild(part, geojson, (geojson.features || []).length).promise) faits += 1;
         }
-
-        const tierChanged = roadOverlayLoadedZoomTier !== currentTier;
-        if (tierChanged) {
-            suspendTrafficForRoadWork();
-            if (source === 'zoom-out-serial-routes') {
-                const cleared = await clearRoadOverlayRenderedPartsProgressively(
-                    { resetTier: false },
-                    npfHeavyOverlayZoomSerialToken
-                );
-                if (!cleared) return;
-            } else {
-                clearRoadOverlayRenderedParts({ resetTier: false });
-            }
-            roadOverlayLoadedZoomTier = currentTier;
-        }
-
-        const currentBounds = map.getBounds();
-        const partBounds = currentBounds.pad(
-            currentTier === 1
-                ? ROAD_OVERLAY_VIEWPORT_PAD_TIER_1
-                : ROAD_OVERLAY_VIEWPORT_PAD_TIER_2
-        );
-        const renderBounds = currentBounds.pad(
-            currentTier === 1
-                ? ROAD_OVERLAY_FEATURE_PAD_TIER_1
-                : ROAD_OVERLAY_FEATURE_PAD_TIER_2
-        );
-
-        const visibleParts = manifest.parts.filter(part => (
-            roadOverlayBboxIntersectsBounds(part.bbox, partBounds)
-        ));
-        const visibleKeys = new Set(visibleParts.map(part => part.key));
-        const visibleSignature = getRoadOverlayPartSignature(
-            visibleParts,
-            currentTier
-        );
-
-        const sourceCoverageStillValid = visibleParts.every(part => {
-            const cachedSource = roadOverlaySourceParts.get(part.key);
-            return roadOverlaySourceRecordCoversBounds(
-                cachedSource,
-                currentTier,
-                renderBounds
-            );
-        });
-
-        const coverageStillValid = (
-            !tierChanged
-            && roadOverlayRenderedPartSignature === visibleSignature
-            && roadOverlayBoundsContainBounds(roadOverlayRenderedBounds, currentBounds)
-            && sourceCoverageStillValid
-        );
-        const featureSelectionChanged = forceRefresh || !coverageStillValid;
-        const styleChanged = currentStyleBand !== roadOverlayLastStyleBand;
-        const labelsNeedRefresh = shouldRefreshRoadOverlayLabelsForView({
-            force: forceRefresh || featureSelectionChanged || styleChanged
-        });
-
-        if (
-            !featureSelectionChanged
-            && !styleChanged
-            && !labelsNeedRefresh
-        ) {
-            return;
-        }
-
-        if (featureSelectionChanged) {
-            /*
-             * v17.08 — recontrôle juste avant la reconstruction effective.
-             * Si de nouvelles lectures tuiles ont commencé depuis la fenêtre
-             * calme initiale, Routes cèdent immédiatement la priorité.
-             */
-            const tilesReady = await waitForRoadOverlayOfflineTiles(token);
-            if (!tilesReady) {
-                if (token === roadOverlayRefreshToken && showRoadOverlayLayer) {
-                    scheduleRoadOverlayRefresh('tile-priority-retry');
-                }
-                return;
-            }
-            if (
-                token !== roadOverlayRefreshToken
-                || !showRoadOverlayLayer
-                || currentTier !== roadOverlayLoadedZoomTier
-            ) {
-                return;
-            }
-
-            suspendTrafficForRoadWork();
-            clearRoadOverlayRenderedParts({ resetTier: false });
-            roadOverlayLoadedZoomTier = currentTier;
-            pruneRoadOverlaySourceParts(visibleKeys);
-
-            /*
-             * v16.77 — une partie peut rester géographiquement "visible" dans
-             * le manifeste alors que son working-set compact ne couvre plus la
-             * nouvelle vue. La supprimer ici force une recharge compacte.
-             */
-            visibleParts.forEach(part => {
-                const cachedSource = roadOverlaySourceParts.get(part.key);
-                if (
-                    cachedSource
-                    && !roadOverlaySourceRecordCoversBounds(
-                        cachedSource,
-                        currentTier,
-                        renderBounds
-                    )
-                ) {
-                    roadOverlaySourceParts.delete(part.key);
-                }
-            });
-
-            for (const part of visibleParts) {
-                if (
-                    token !== roadOverlayRefreshToken
-                    || !showRoadOverlayLayer
-                    || currentTier !== roadOverlayLoadedZoomTier
-                ) {
-                    return;
-                }
-
-                try {
-                    await loadRoadOverlayPart(
-                        part,
-                        token,
-                        currentTier,
-                        renderBounds
-                    );
-                } catch (error) {
-                    console.warn(
-                        'Partie du calque routier ignorée:',
-                        part.name,
-                        error
-                    );
-                }
-
-                await yieldRoadOverlayRenderTurn();
-            }
-
-            roadOverlayLastVisiblePartSignature = visibleSignature;
-            roadOverlayRenderedPartSignature = visibleSignature;
-            roadOverlayRenderedBounds = cloneRoadOverlayBounds(renderBounds);
-
-            /* v16.62 — avec HT actif le cache brut Routes n'est qu'un cache de
-             * confort. Au-delà de 12 000 tronçons, le libérer après le rendu
-             * filtré évite un pic mémoire WebKit ; les parties restent
-             * rechargeables depuis Cache Storage au prochain viewport. */
-            if (showHighVoltageLinesLayer) {
-                releaseRoadOverlaySourceCacheIfHeavy('apres-rendu-routes-ht');
-            }
-        }
-
-        if (
-            token !== roadOverlayRefreshToken
-            || !showRoadOverlayLayer
-            || currentTier !== roadOverlayLoadedZoomTier
-        ) {
-            return;
-        }
-
-        if (!featureSelectionChanged && styleChanged) {
-            loadedRoadOverlayParts.forEach(record => {
-                if (record?.tier !== currentTier) return;
-
-                try {
-                    record.casing?.setStyle(
-                        feature => getRoadOverlayLineStyle(feature, true)
-                    );
-                    record.lines?.setStyle(
-                        feature => getRoadOverlayLineStyle(feature, false)
-                    );
-                } catch (_) {}
-            });
-
-            try { roadOverlayCasingRenderer?._redraw?.(); } catch (_) {}
-            try { roadOverlayLineRenderer?._redraw?.(); } catch (_) {}
-        }
-
-        roadOverlayLastStyleBand = currentStyleBand;
-
-        if (labelsNeedRefresh || featureSelectionChanged) {
-            rebuildRoadOverlayLabels();
-            rememberRoadOverlayLabelView();
-        }
-
-        if (featureSelectionChanged) {
-            recordNpfStartupDiagnosticOverlaySnapshot(
-                `routes viewport · ${source}`
-            );
-        }
+    } catch (error) {
+        console.warn('Index des routes :', error);
     } finally {
-        if (token === roadOverlayRefreshToken) {
-            isRoadOverlayLoading = false;
-            refreshRoadOverlayButtonState();
-        }
-
-        if (trafficSuspendedForRoad) {
-            resumeTrafficVisualUpdates('road-overlay-render', {
-                redraw: true,
-                reason: source
-            });
-        }
+        npfIndexRoutesEnCours = false;
     }
-}
-
-function scheduleRoadOverlayRefresh(source = 'scheduled') {
-    clearTimeout(roadOverlayRefreshTimer);
-    roadOverlayRefreshTimer = setTimeout(() => {
-        roadOverlayRefreshTimer = null;
-        refreshRoadOverlayVisibleParts(source).catch(error => {
-            console.warn(
-                'Actualisation du calque routier impossible:',
-                source,
-                error
-            );
-        });
-    }, source === 'map-change' ? ROAD_OVERLAY_MAP_CHANGE_DELAY_MS : 220);
+    if (faits) npfCarteGpu.module?.routesChangees();
 }
 
 async function toggleRoadOverlayLayer(forceState = null, options = {}) {
@@ -23688,113 +17270,9 @@ async function toggleRoadOverlayLayer(forceState = null, options = {}) {
     localStorage.setItem(ROAD_OVERLAY_LAYER_KEY, String(showRoadOverlayLayer));
     refreshRoadOverlayButtonState();
 
-    if (showRoadOverlayLayer) {
-        const roadTier = getRoadOverlayZoomTier();
-
-        if (roadTier === 0) {
-            /*
-             * v16.76 — activer le bouton Routes à 5 NM ou plus loin ne lance
-             * aucune attente de tuiles et aucun rendu. L'état reste mémorisé :
-             * les routes apparaîtront automatiquement en entrant dans tier 1/2.
-             */
-            roadOverlayRefreshToken += 1;
-            clearTimeout(roadOverlayRefreshTimer);
-            roadOverlayRefreshTimer = null;
-            isRoadOverlayLoading = false;
-            roadOverlayLoadedZoomTier = 0;
-
-            try {
-                if (roadOverlayLayer && map.hasLayer(roadOverlayLayer)) {
-                    map.removeLayer(roadOverlayLayer);
-                }
-            } catch (_) {}
-
-            if (loadedRoadOverlayParts.size || roadOverlaySourceParts.size) {
-                const cleanupToken = npfHeavyOverlayZoomSerialToken;
-                await clearRoadOverlayRenderedPartsProgressively(
-                    { resetTier: false, clearSources: true },
-                    cleanupToken
-                );
-            }
-
-            npfDiagSiaInteraction(
-                'FILTRE CARTE',
-                'couche=Routes · tier0-inerte',
-                {
-                    zoom: Number(map?.getZoom?.() ?? 0),
-                    routesSource: getNpfRoadSourceFeatureCount(),
-                    routesRendered: getNpfRenderedRoadFeatureCount(),
-                    ...npfDiagTilesVisibleFields()
-                }
-            );
-        } else {
-            if (
-                roadOverlayLayer
-                && !npfMapOverlayPriorityActive
-                && !map.hasLayer(roadOverlayLayer)
-            ) {
-                roadOverlayLayer.addTo(map);
-            }
-
-            const ready = await waitForNpfLayerActivationTileWindow('Routes', {
-                maxWaitMs: 12000,
-                isCancelled: () => !showRoadOverlayLayer || getRoadOverlayZoomTier() === 0
-            });
-            if (!ready || !showRoadOverlayLayer || getRoadOverlayZoomTier() === 0) {
-                if (showRoadOverlayLayer && getRoadOverlayZoomTier() > 0) {
-                    scheduleRoadOverlayRefresh('tile-priority-retry');
-                }
-                recordNpfStartupDiagnosticOverlaySnapshot(`routes ON · ${options.source || 'toggle'} · attente tuiles`);
-                return;
-            }
-
-            const renderStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-            await refreshRoadOverlayVisibleParts(options.source || 'toggle');
-            npfDiagSiaInteraction('FILTRE CARTE', 'couche=Routes · rendu-prêt', {
-                layerMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - renderStartedAt),
-                routesSource: getNpfRoadSourceFeatureCount(),
-                routesRendered: getNpfRenderedRoadFeatureCount(),
-                ...npfDiagTilesVisibleFields(),
-                npfReadsQueued: Number(directOfflineNpfReadQueue?.length || 0),
-                npfReadsActive: Number(directOfflineNpfActiveReads || 0)
-            });
-        }
-    } else {
-        /*
-         * v16.76 — retour immédiat au comportement "carte seule".
-         * On invalide toute attente TUILES ZOOM FINAL encore en cours,
-         * retire le parent Routes, rend les panes, puis libère les géométries
-         * progressivement afin de ne pas concentrer le nettoyage sur un frame.
-         */
-        roadOverlayRefreshToken += 1;
-        clearTimeout(roadOverlayRefreshTimer);
-        roadOverlayRefreshTimer = null;
-        isRoadOverlayLoading = false;
-
-        cancelNpfHeavyOverlayWaitsForRoadStateChange('routes-off');
-        cancelRoadOverlaySpatialBuilds('routes-off');
-        clearRoadOverlaySpatialRamCaches();
-
-        if (roadOverlayLayer && map.hasLayer(roadOverlayLayer)) {
-            map.removeLayer(roadOverlayLayer);
-        }
-
-        try { beginBaseMapZoomStabilityGuard('routes-off'); } catch (_) {}
-        try { pruneDirectOfflineNpfQueueForCurrentView('routes-off'); } catch (_) {}
-        try { trimDirectOfflineTileBlobCache(); } catch (_) {}
-
-        const cleanupToken = npfHeavyOverlayZoomSerialToken;
-        await clearRoadOverlayRenderedPartsProgressively(
-            { clearSources: true },
-            cleanupToken
-        );
-    }
-
-    refreshRoadOverlayButtonState();
+    relireNpfCarteGpuReglages();
     recordNpfStartupDiagnosticOverlaySnapshot(`routes ${showRoadOverlayLayer ? 'ON' : 'OFF'} · ${options.source || 'toggle'}`);
 }
-
-
 
 // =========================================================================
 // v13.01 — réglages calque trafic ADS-B
@@ -25349,7 +18827,6 @@ function ensureTrafficSettingsModal() {
         ) {
             renderGlobalLinkPositions(npfGlobalLinkLastPositions);
         }
-        scheduleBaseMapStabilityRefresh(reason);
     };
 
     modal.querySelectorAll('input[name="traffic-altitude-mode"]').forEach(input => {
@@ -25415,7 +18892,6 @@ function ensureTrafficSettingsModal() {
             if (showTrafficLayer) {
                 refreshTrafficLayer({ force: true, reason: 'settings-cancel' });
             }
-            scheduleBaseMapStabilityRefresh('settings-cancel');
         }
         closeModal();
     });
@@ -28322,8 +21798,6 @@ function getTrafficSpeedVectorLengthPx(aircraft) {
     );
 }
 
-
-
 const TRAFFIC_VECTOR_TURN_HORIZON_SECONDS = 8;
 
 function buildTrafficCurvedVectorPath(
@@ -28371,50 +21845,6 @@ function buildTrafficCurvedVectorPath(
     ].join(' ');
 }
 
-function buildTrafficVectorHtml(
-    aircraft,
-    track,
-    vectorLengthPx
-) {
-    const segmentCount = getTrafficSpeedVectorSegmentCount(aircraft);
-    if (vectorLengthPx <= 0 || segmentCount <= 0) return '';
-
-    const path = buildTrafficCurvedVectorPath(
-        vectorLengthPx,
-        aircraft?.turnRateDegPerSec
-    );
-
-    if (!path) return '';
-
-    /*
-     * v18.33 — image limitée au tracé (épaisseur, bouts ronds et contour blanc compris). Elle faisait 560 × 560 points pour chaque avion :
-     * près de 5 Mo sur l'écran Retina, 1,8 Go pour 380 avions. Même tracé, au même endroit, à la même échelle.
-     */
-    const nombres = path.match(/-?[\d.]+/g).map(Number);
-    const xs = nombres.filter((_, i) => i % 2 === 0), ys = nombres.filter((_, i) => i % 2 === 1);
-    const x0 = Math.floor(Math.min(...xs)) - TRAFFIC_VECTOR_MARGIN_PX, y0 = Math.floor(Math.min(...ys)) - TRAFFIC_VECTOR_MARGIN_PX;
-    const largeur = Math.ceil(Math.max(...xs)) + TRAFFIC_VECTOR_MARGIN_PX - x0, hauteur = Math.ceil(Math.max(...ys)) + TRAFFIC_VECTOR_MARGIN_PX - y0;
-
-    /*
-     * `pathLength` calibre exactement le motif 8 px / 5 px : la longueur
-     * calculée se termine après le dernier trait, sans demi-segment final.
-     */
-    return `
-        <span class="traffic-aircraft-vector-wrap"
-              data-speed-segments="${segmentCount}"
-              style="transform: rotate(${track}deg);">
-            <svg class="traffic-speed-vector-svg"
-                 viewBox="${x0} ${y0} ${largeur} ${hauteur}"
-                 style="left:${x0 - TRAFFIC_VECTOR_CANVAS_CENTER_PX}px;top:${y0 - TRAFFIC_VECTOR_CANVAS_CENTER_PX}px;width:${largeur}px;height:${hauteur}px;"
-                 aria-hidden="true"
-                 focusable="false">
-                <path class="traffic-speed-vector-path"
-                      pathLength="${vectorLengthPx}"
-                      d="${path}"></path>
-            </svg>
-        </span>
-    `;
-}
 
 function destinationFromBearingDistance(
     latitude,
@@ -28852,31 +22282,11 @@ function prepareTrafficMarkerReconciliation(entry, aircraft, nowMs) {
     };
 }
 
-/* v18.31 — icône vide des marqueurs pendant la carte GPU, et ouverture de la fenêtre d'un avion sur les deux cartes. */
+/* v18.31 — icône vide des marqueurs pendant la carte NG, et ouverture de la fenêtre d'un avion sur les deux cartes. */
 const NPF_TRAFIC_SANS_DESSIN = L.divIcon({ className: 'npf-trafic-sans-dessin', html: '', iconSize: [42, 42], iconAnchor: [21, 21], popupAnchor: [0, -13] });
 function ouvrirTrafficPopup(marker) {
     if (!marker) return;
-    if (npfCarteGpuActive) ouvrirNpfCarteGpuFenetreAvion(marker, trafficLayer, () => updateTrafficMarkerPopup(marker, marker._npfTraficFenetre()));
-    else marker.openPopup();
-}
-/* v18.31 — passage d'une carte à l'autre, sans attendre SafeSky : les marqueurs perdent ou retrouvent leur dessin. */
-function basculerTrafficMarkers(versGpu) {
-    trafficMarkerRegistry.forEach(entry => {
-        const marker = entry?.marker;
-        if (!marker) return;
-        if (marker.isPopupOpen?.()) marker.closePopup();
-        if (trafficLayer?.hasLayer(marker)) trafficLayer.removeLayer(marker);
-        const icon = versGpu ? NPF_TRAFIC_SANS_DESSIN : buildTrafficMarkerIcon(entry.aircraft);
-        marker.setIcon(icon);
-        entry.iconSignature = String(icon.options.html || '');
-        if (versGpu || !trafficLayer) return;
-        updateTrafficMarkerPopup(marker, marker._npfTraficFenetre());
-        marker.addTo(trafficLayer);
-        installTrafficMarkerLabelPopupInteraction(marker);
-        scheduleTrafficMarkerLabelConnector(marker);
-        applyTrafficMarkerTrack(marker, entry.renderedTrack);
-    });
-    startTrafficSmoothAnimation();
+    ouvrirNpfCarteGpuFenetreAvion(marker, trafficLayer, () => updateTrafficMarkerPopup(marker, marker._npfTraficFenetre()));
 }
 
 function removeTrafficMarkerEntry(key, entry) {
@@ -28925,7 +22335,7 @@ function clearTrafficDisplay() {
     try {
         trafficAdvisoryLayer?.clearLayers?.();
     } catch (_) {}
-    if (npfCarteGpuActive) majNpfCarteGpuTrafic();       // v18.31
+    majNpfCarteGpuTrafic();       // v18.31
 }
 
 function isTrafficVisualUpdatesSuspended() {
@@ -28958,18 +22368,7 @@ function getTrafficSmoothFrameIntervalMs() {
      * restent suffisamment fluides pour l'extrapolation SafeSky tout en
      * réduisant de moitié les mises à jour DOM permanentes.
      */
-    if (npfCarteGpuActive) return NPF_CARTE_GPU_TRAFIC_MS;       // v18.31
-    try {
-        if (
-            showRoadOverlayLayer
-            && typeof isTouchTabletForCommunesLayer === 'function'
-            && isTouchTabletForCommunesLayer()
-        ) {
-            return TRAFFIC_SMOOTH_FRAME_INTERVAL_ROAD_TABLET_MS;
-        }
-    } catch (_) {}
-
-    return TRAFFIC_SMOOTH_FRAME_INTERVAL_MS;
+    return NPF_CARTE_GPU_TRAFIC_MS;
 }
 
 function stopTrafficSmoothAnimation() {
@@ -29002,7 +22401,7 @@ function updateTrafficSmoothPositions(timestamp) {
     ) {
         trafficSmoothAnimationLastAt = timestamp;
         const now = Date.now();
-        const mesureGpu = npfCarteGpuActive ? performance.now() : 0;      // v18.30 : mesure pour le DIAG
+        const mesureGpu = performance.now();      // v18.30 : mesure pour le DIAG
 
         trafficMarkerRegistry.forEach(entry => {
             const marker = entry?.marker;
@@ -29033,10 +22432,7 @@ function updateTrafficSmoothPositions(timestamp) {
                     rendered.lon
                 ]);
                 entry.renderedTrack = rendered.track;
-                if (!npfCarteGpuActive) applyTrafficMarkerTrack(
-                    marker,
-                    rendered.track
-                );
+                
                 /*
                  * v16.02 — ne pas recalculer le connecteur d'étiquette à chaque
                  * frame. Le déplacement du marker translate l'ensemble icône +
@@ -29045,10 +22441,8 @@ function updateTrafficSmoothPositions(timestamp) {
                  */
             } catch (_) {}
         });
-        if (npfCarteGpuActive) {        // v18.31 : une seule remise de toutes les positions à la carte GPU
-            deplacerNpfCarteGpuTrafic();
+        deplacerNpfCarteGpuTrafic();
             noterNpfCarteGpuTrafic(performance.now() - mesureGpu, trafficMarkerRegistry.size);
-        }
     }
 
     trafficSmoothAnimationFrame =
@@ -29073,8 +22467,6 @@ function startTrafficSmoothAnimation() {
             updateTrafficSmoothPositions
         );
 }
-
-
 
 function updateTrafficMarkerLabelConnector(marker) {
     const icon = marker?._icon;
@@ -29193,18 +22585,6 @@ function updateTrafficMarkerLabelConnector(marker) {
     );
 }
 
-function scheduleTrafficMarkerLabelConnector(marker) {
-    if (!marker || marker._npfTrafficRemoved) return;
-
-    const updateIfStillActive = () => {
-        if (marker._npfTrafficRemoved) return;
-        const icon = marker._icon;
-        if (!marker._map || !icon || !icon.isConnected) return;
-        updateTrafficMarkerLabelConnector(marker);
-    };
-
-    requestAnimationFrame(updateIfStillActive);
-}
 
 function refreshAllTrafficLabelConnectors() {
     if (!showTrafficLayer) return;
@@ -29258,8 +22638,8 @@ function formatNpfAltitudeFeetLabel(value) {
     return `${sign}${grouped} ft`;
 }
 
-/* v18.31 — tout ce qui fait l'apparence d'un avion (règles inchangées), sans HTML : lu par buildTrafficMarkerIcon (carte actuelle) et par la
- * carte GPU (src/451), qui dessine sans aucun élément de page. */
+/* v18.31 — tout ce qui fait l'apparence d'un avion (règles inchangées), sans HTML : lu par buildTrafficMarkerIcon (carte de l'app) et par la
+ * carte NG (src/451), qui dessine sans aucun élément de page. */
 function decrireTrafficMarker(aircraft) {
     const hasTrack = Number.isFinite(aircraft.track);
     const track = hasTrack ? aircraft.track : 0;
@@ -29354,50 +22734,6 @@ function decrireTrafficMarker(aircraft) {
     };
 }
 
-function buildTrafficMarkerIcon(aircraft) {
-    const {
-        track, altitudeState, proximityAlert, visual, isTrackedAircraft, shouldBlinkSource, symbolRotation, vectorLengthPx,
-        altitudeLabelLeft, altitudeLabelTop, labelAnchorClass, labelAltOnly, firstLineParts, secondLineParts, permanentAltitude, verticalTrend,
-        avecEtiquette
-    } = decrireTrafficMarker(aircraft);
-
-    const altitudeHtml = avecEtiquette ? `
-        <span class="traffic-aircraft-altitude-label ${labelAnchorClass}${labelAltOnly ? ' traffic-label-alt-seule' : ''}"
-              style="--traffic-alt-left:${altitudeLabelLeft.toFixed(1)}px;--traffic-alt-top:${altitudeLabelTop.toFixed(1)}px;">
-            ${firstLineParts.length ? `
-                <span class="traffic-label-line traffic-label-line-primary">
-                    ${firstLineParts.map(escapeHtml).join('<span class="traffic-label-space"> </span>')}
-                </span>
-            ` : ''}
-            ${secondLineParts.length ? `
-                <span class="traffic-label-line traffic-label-line-secondary">
-                    ${permanentAltitude ? `<span class="traffic-label-altitude-value">${escapeHtml(permanentAltitude)}</span>` : ''}
-                    ${verticalTrend.symbol ? `<span class="traffic-vertical-trend ${verticalTrend.className}" aria-label="${escapeHtml(verticalTrend.label)}">${escapeHtml(verticalTrend.symbol)}</span>` : ''}
-                </span>
-            ` : ''}
-        </span>
-    ` : '';
-
-    /*
-     * v14.26 — chaque catégorie fournit son propre pictogramme SVG, composé de
-     * formes simples proches du langage graphique montré dans SafeSky.
-     */
-    const symbolSvg = `<svg viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet" focusable="false" aria-hidden="true">${visual.svg}</svg>`;
-
-    const vectorHtml = buildTrafficVectorHtml(
-        aircraft,
-        track,
-        vectorLengthPx
-    );
-
-    return L.divIcon({
-        className: 'traffic-aircraft-icon',
-        html: `<span class="traffic-aircraft-symbol-wrap ${altitudeState.className} ${aircraft.isGrounded ? 'traffic-status-grounded' : 'traffic-status-airborne'} traffic-type-${visual.className}${isTrackedAircraft ? ' traffic-aircraft-tracked' : ''}${proximityAlert ? ' traffic-proximity-alert' : ''}">${proximityAlert ? '<span class="traffic-proximity-ring" aria-hidden="true"></span>' : ''}${vectorHtml}<span class="traffic-aircraft-arrow${shouldBlinkSource ? ' traffic-aircraft-source-blink' : ''}" aria-label="${escapeHtml(visual.label)}" style="transform: translate(-50%, -50%) rotate(${symbolRotation}deg);">${symbolSvg}</span>${altitudeHtml}</span>`,
-        iconSize: [42, 42],
-        iconAnchor: [21, 21],
-        popupAnchor: [0, -13]
-    });
-}
 
 function buildTrafficAircraftPopupHtml(
     ac,
@@ -29544,40 +22880,6 @@ function installTrafficMarkerPopupInteraction(marker) {
         wireTrafficMarkerPopupButtons(marker);
     });
 }
-
-/*
- * v15.09 — l’étiquette permanente fait partie visuellement du trafic mais
- * dépasse largement la boîte 42 × 42 du divIcon. On lui rend les événements
- * et on ouvre explicitement la popup depuis cette zone.
- */
-function installTrafficMarkerLabelPopupInteraction(marker) {
-    if (!marker) return;
-
-    const markerElement = marker.getElement?.();
-    const labelElement = markerElement?.querySelector?.(
-        '.traffic-aircraft-altitude-label'
-    );
-    if (
-        !labelElement
-        || labelElement._npfTrafficLabelPopupInteractionInstalled
-    ) {
-        return;
-    }
-
-    labelElement._npfTrafficLabelPopupInteractionInstalled = true;
-
-    labelElement.addEventListener('click', event => {
-        event.preventDefault();
-        event.stopPropagation();
-
-        try {
-            marker.openPopup();
-        } catch (_) {}
-    }, {
-        passive: false
-    });
-}
-
 
 /*
  * v14.57 — fermeture de la fiche trafic par clic réel sur le fond de carte.
@@ -30053,8 +23355,8 @@ function renderTrafficAircraft(aircraftList, meta = {}) {
             useGroundToAboveAltitude,
             groundToAboveMaxAltitudeFt
         });
-        /* v18.31 — carte GPU : l'avion garde son marqueur (position, fenêtre), sans icône ni élément de page. */
-        const nextIcon = npfCarteGpuActive ? NPF_TRAFIC_SANS_DESSIN : buildTrafficMarkerIcon(ac);
+        /* v18.31 — carte NG : l'avion garde son marqueur (position, fenêtre), sans icône ni élément de page. */
+        const nextIcon = NPF_TRAFIC_SANS_DESSIN;
         const nextIconSignature = String(
             nextIcon?.options?.html || ''
         );
@@ -30080,19 +23382,8 @@ function renderTrafficAircraft(aircraftList, meta = {}) {
             }
 
             entry.marker._npfTraficFenetre = popupHtml;
-            if (npfCarteGpuActive) {
-                if (entry.marker.isPopupOpen?.()) updateTrafficMarkerPopup(entry.marker, popupHtml());
+            if (entry.marker.isPopupOpen?.()) updateTrafficMarkerPopup(entry.marker, popupHtml());
                 return;
-            }
-            updateTrafficMarkerPopup(
-                entry.marker,
-                popupHtml()
-            );
-            installTrafficMarkerLabelPopupInteraction(
-                entry.marker
-            );
-            scheduleTrafficMarkerLabelConnector(entry.marker);
-            return;
         }
 
         const predicted = extrapolateTrafficAircraft(
@@ -30113,12 +23404,7 @@ function renderTrafficAircraft(aircraftList, meta = {}) {
         marker._trafficAircraftKey = aircraftKey;
         marker._npfTrafficAircraft = ac;
         marker._npfTraficFenetre = popupHtml;
-        if (!npfCarteGpuActive) {
-            updateTrafficMarkerPopup(marker, popupHtml());
-            marker.addTo(trafficLayer);
-            installTrafficMarkerLabelPopupInteraction(marker);
-            scheduleTrafficMarkerLabelConnector(marker);
-        }
+        
 
         entry = {
             marker,
@@ -30175,7 +23461,7 @@ function renderTrafficAircraft(aircraftList, meta = {}) {
         now: meta.now || renderNow
     });
 
-    if (npfCarteGpuActive) majNpfCarteGpuTrafic();       // v18.31
+    majNpfCarteGpuTrafic();       // v18.31
     startTrafficSmoothAnimation();
 
     /*
@@ -30686,7 +23972,6 @@ function toggleTrafficLayer(forceState = null) {
         if (trafficLayer && map && map.hasLayer(trafficLayer)) map.removeLayer(trafficLayer);
         updateTrafficStatus({ visible: false });
         refreshTrafficButtonState(0);
-        scheduleBaseMapStabilityRefresh('traffic-disabled');
         return;
     }
     const shouldShow = forceState === null ? !showTrafficLayer : Boolean(forceState);
@@ -30714,7 +23999,6 @@ function toggleTrafficLayer(forceState = null) {
         }
     }
 
-    scheduleBaseMapStabilityRefresh(showTrafficLayer ? 'traffic-on' : 'traffic-off');
     refreshTrackedTrafficListUi();
 }
 
@@ -30754,13 +24038,13 @@ setTimeout(() => {
    ========================================================================== */
 const NPF_TRAFIC_MEMOIRE_CLE = 'npfQ400TestTraficMemoireV1';
 const npfTraficMemoire = { debut: Date.now(), recus: 0, minute: null, lignes: [], action: 'aucune', actionA: 0, avant: null, pire: 0 };
-/* Images gardées par l'app et par la carte GPU. Le JavaScript lui-même n'est pas mesurable sur iPad. */
+/* Images gardées par l'app et par la carte NG. Le JavaScript lui-même n'est pas mesurable sur iPad. */
 function estimerNpfMemoire() {
     let app = 0, gpu = 0;
     const conteneur = document.getElementById('npf-carte-gpu');
     for (const c of document.getElementsByTagName('canvas')) if (!conteneur || !conteneur.contains(c)) app += c.width * c.height * 4 / 1048576;
-    try { if (npfCarteGpuActive && npfCarteGpu.module) gpu = npfCarteGpu.module.memoire().mo; } catch (_) {}
-    /* Carte actuelle : un avion = un élément de page dont l'image couvre le symbole (128 points) et le vecteur (v18.33 : à sa vraie longueur), écran Retina. */
+    try { if (npfCarteGpu.module) gpu = npfCarteGpu.module.memoire().mo; } catch (_) {}
+    /* Carte de l’app : un avion = un élément de page dont l'image couvre le symbole (128 points) et le vecteur (v18.33 : à sa vraie longueur), écran Retina. */
     const liste = document.querySelectorAll('.leaflet-traffic-pane > .traffic-aircraft-icon');
     let points = 0;
     liste.forEach(e => {
@@ -30773,7 +24057,7 @@ function etatNpfTraficMemoire() {
     const T = npfTraficMemoire, m = T.minute, e = estimerNpfMemoire();
     T.pire = Math.max(T.pire, e.mo);
     return {
-        at: Date.now(), debut: T.debut, carte: npfCarteGpuActive ? 'GPU' : 'actuelle', allume: !!showTrafficLayer, recus: T.recus, dessines: showTrafficLayer ? lastTrafficDisplayedCount : 0,
+        at: Date.now(), debut: T.debut, carte: 'GPU', allume: !!showTrafficLayer, recus: T.recus, dessines: showTrafficLayer ? lastTrafficDisplayedCount : 0,
         n: m ? m.n : 0, moy: m && m.n ? Math.round(m.ms / m.n) : 0, max: m ? Math.round(m.max) : 0, ...e, pire: T.pire,
         action: T.action, actionAge: T.actionA ? Math.round((Date.now() - T.actionA) / 1000) : null
     };
@@ -30793,8 +24077,8 @@ function noterNpfTraficMemoire(recus, ms) {
 }
 function texteNpfTraficMemoire(e) {
     return new Date(e.at).toLocaleTimeString('fr-FR') + ' | carte ' + e.carte + ' | SafeSky ' + (e.allume ? 'reçus ' + e.recus + ', dessinés ' + e.dessines : 'éteint')
-        + ' | mise à jour ' + (e.n ? 'moyenne ' + e.moy + ' ms, max ' + e.max + ' ms (' + e.n + ')' : 'aucune') + ' | mémoire estimée ' + e.mo + ' Mo (app ' + e.app + ', carte GPU ' + e.gpu + ')'
-        + (e.elements ? ' + jusqu’à ' + e.elementsMo + ' Mo pour ' + e.elements + ' avions de la carte actuelle' : '') + ' | dernière action : ' + e.action + (e.actionAge === null ? '' : ' (' + e.actionAge + ' s avant)');
+        + ' | mise à jour ' + (e.n ? 'moyenne ' + e.moy + ' ms, max ' + e.max + ' ms (' + e.n + ')' : 'aucune') + ' | mémoire estimée ' + e.mo + ' Mo (app ' + e.app + ', carte NG ' + e.gpu + ')'
+        + ' | dernière action : ' + e.action + (e.actionAge === null ? '' : ' (' + e.actionAge + ' s avant)');
 }
 function appendNpfTraficMemoireLines(lines) {
     const T = npfTraficMemoire;
@@ -31783,7 +25067,6 @@ function updateBaseLabels() {
 }
 function refreshUI() {
     drawPermanentAirportMarkers();
-    drawNpfRunwayMapLayer();
     if (currentCommune) displayCommuneDetails(currentCommune, false);
 }
 
@@ -35418,12 +28701,6 @@ function noteGlobalLinkAltitudeTrends(positions) {
     });
 }
 
-function getGlobalLinkTrendHtml(item) {
-    const trend = npfGlobalLinkAltitudeTrends.get(getGlobalLinkTrendKey(item))?.trend;
-    if (trend === 'climb') return '<span class="traffic-vertical-trend traffic-trend-climb" aria-label="Montée">↗︎</span>';
-    if (trend === 'descent') return '<span class="traffic-vertical-trend traffic-trend-descent" aria-label="Descente">↘︎</span>';
-    return '';
-}
 
 function getGlobalLinkLabelStyle() {
     /* v18.06 (décision de Bastien) — les Moyens Nationaux gardent TOUJOURS leur étiquette complète actuelle (nom +
@@ -35565,7 +28842,7 @@ function renderGlobalLinkPositions(positions) {
         npfGlobalLinkOffTotalCount = 0;
         npfGlobalLinkSafeSkyMatches = [];
         updateGlobalLinkButton();
-        if (npfCarteGpuActive) majNpfCarteGpuMoyens([]);
+        majNpfCarteGpuMoyens([]);
         return;
     }
     const now = Date.now();
@@ -35662,7 +28939,7 @@ function renderGlobalLinkPositions(positions) {
          * Le trait est ajouté avant le symbole et l'étiquette afin qu'ils
          * restent graphiquement au premier plan, tout en reliant leurs centres.
          */
-        if (labelLatLng && placement && !npfCarteGpuActive) {
+        if (false) {
             /*
              * v15.30 — connecteur DOM. Les deux extrémités sont calculées à
              * partir des centres en pixels du trafic et de l'étiquette.
@@ -35734,55 +29011,15 @@ function renderGlobalLinkPositions(positions) {
         const glrProximityAlert = !item.off && isTrafficProximityAlert(item, getTrafficRelativeAltitudeState({
             altitudeFeet: Number.isFinite(glrAltitudeFeet) ? glrAltitudeFeet : undefined
         }));
-        /* v18.31 — carte GPU : mêmes appareils, mêmes places d'étiquettes, dessinés par elle ; aucun élément de page. */
-        if (npfCarteGpuActive) {
+        /* v18.31 — carte NG : mêmes appareils, mêmes places d'étiquettes, dessinés par elle ; aucun élément de page. */
+        {
             const p = placement ? map.latLngToContainerPoint([item.lat, item.lon]) : null;
             pourGpu.push({ item, visuel: glrVisual, alerte: glrProximityAlert, safeName, altitude: formatGlobalLinkAltitudeFeet(item.altitude), altSeule: isGlobalLinkLabelAltOnly(),
                 etiquette: placement ? { dx: placement.point.x - p.x, dy: placement.point.y - p.y, w: placement.width, h: placement.height } : null });
             return;
         }
-        const symbolIcon = L.divIcon({
-            className: 'global-link-aircraft-marker',
-            html: `<div class="global-link-aircraft-symbol${item.stale ? ' stale' : ''} glr-type-${escapeGlobalLinkHtml(glrVisual.className)}${glrProximityAlert ? ' traffic-proximity-alert' : ''}">${glrProximityAlert ? '<span class="traffic-proximity-ring" aria-hidden="true"></span>' : ''}<span class="global-link-aircraft-silhouette" aria-label="${escapeGlobalLinkHtml(glrVisual.label)}">${glrSymbolSvg}</span></div>`,
-            iconSize: [38,38],
-            iconAnchor: [19,19]
-        });
-        const marker = creerGlobalLinkMarqueur(item, safeName, symbolIcon);
-        marker.addTo(layer);
-
-        if (placement && labelLatLng) {
-            const altitudeLabel = formatGlobalLinkAltitudeFeet(item.altitude);
-            const safeAltitudeLabel = altitudeLabel
-                ? escapeGlobalLinkHtml(altitudeLabel)
-                : '';
-            const labelHtml = isGlobalLinkLabelAltOnly()
-                ? `<div class="global-link-aircraft-label glr-label-alt-seule${item.stale ? ' stale' : ''}"><span class="glr-label-altitude">${safeAltitudeLabel}</span>${getGlobalLinkTrendHtml(item)}</div>`
-                : `<div class="global-link-aircraft-label${item.stale ? ' stale' : ''}${safeAltitudeLabel ? ' glr-with-altitude' : ''}"><span class="glr-label-name">${safeName}</span>${safeAltitudeLabel ? `<span class="glr-label-altitude">${safeAltitudeLabel}</span>` : ''}</div>`;
-            const labelIcon = L.divIcon({
-                className: 'global-link-aircraft-label-marker',
-                html: labelHtml,
-                iconSize: [placement.width, placement.height],
-                iconAnchor: [placement.width / 2, placement.height / 2]
-            });
-            const labelMarker = L.marker(labelLatLng, {
-                pane: NPF_GLOBAL_LINK_PANE_NAME,
-                npfAncre: [item.lat, item.lon],
-                icon: labelIcon,
-                interactive: true,
-                bubblingMouseEvents: false,
-                keyboard: false,
-                title: item.name
-            });
-            labelMarker.on('click', event => {
-                try {
-                    if (event?.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
-                } catch (_) {}
-                try { marker.openPopup(); } catch (_) {}
-            });
-            labelMarker.addTo(layer);
-        }
     });
-    if (npfCarteGpuActive) majNpfCarteGpuMoyens(pourGpu);
+    majNpfCarteGpuMoyens(pourGpu);
     updateGlobalLinkButton();
 }
 
@@ -35991,7 +29228,7 @@ function setGlobalLinkEnabled(enabled, options = {}) {
     if (!npfGlobalLinkEnabled) {
         stopGlobalLinkRefreshTimer();
         if (npfGlobalLinkLayer) npfGlobalLinkLayer.clearLayers();
-        if (npfCarteGpuActive) majNpfCarteGpuMoyens([]);
+        majNpfCarteGpuMoyens([]);
         purgeGlobalLinkDomArtifacts();
         hideGlobalLinkSessionHint();   // v18.00 — OFF : bandeau retiré, session gardée
         updateGlobalLinkButton();
@@ -36158,7 +29395,7 @@ function initializeGlobalLinkUi() {
         npfGlobalLinkEnabled = false;
         stopGlobalLinkRefreshTimer();
         if (npfGlobalLinkLayer) npfGlobalLinkLayer.clearLayers();
-        if (npfCarteGpuActive) majNpfCarteGpuMoyens([]);
+        majNpfCarteGpuMoyens([]);
         purgeGlobalLinkDomArtifacts();
         try {
             localStorage.setItem(NPF_GLOBAL_LINK_LAYER_ENABLED_KEY, '0');
@@ -38950,106 +32187,6 @@ restoreNpfTraitsFeu();
 window.npfTraitFeuMove = startNpfTraitFeuMove;
 window.npfTraitFeuDelete = deleteNpfTraitFeuWaypoint;
 window.npfTraitFeuLigneDroite = resetNpfTraitFeuLigneDroite;
-let npfRunwayLastRenderSignature = '';
-let npfRunwayRefreshTimer = null;
-
-function getNpfRunwayViewportBounds() {
-    try {
-        return map?.getBounds?.()?.pad?.(0.28) || null;
-    } catch (_) {
-        return null;
-    }
-}
-
-function npfRunwayIntersectsBounds(runway, bounds) {
-    if (!runway || !bounds) return true;
-    const minLat = Math.min(Number(runway.leLat), Number(runway.heLat));
-    const maxLat = Math.max(Number(runway.leLat), Number(runway.heLat));
-    const minLon = Math.min(Number(runway.leLon), Number(runway.heLon));
-    const maxLon = Math.max(Number(runway.leLon), Number(runway.heLon));
-    if (![minLat, maxLat, minLon, maxLon].every(Number.isFinite)) return false;
-    return !(
-        maxLon < bounds.getWest()
-        || minLon > bounds.getEast()
-        || maxLat < bounds.getSouth()
-        || minLat > bounds.getNorth()
-    );
-}
-
-function drawNpfRunwayMapLayer(force = false) {
-    if (!npfRunwayMapLayer || !map) return;
-    /* v18.26 — carte GPU affichée : pistes en pause ; repris au retour (src/450). */
-    if (npfCarteGpuActive) return;
-
-    const zoom = Number(map.getZoom());
-    if (!Number.isFinite(zoom) || zoom < NPF_RUNWAY_MIN_ZOOM) {
-        if (npfRunwayMapLayer.getLayers?.().length) npfRunwayMapLayer.clearLayers();
-        npfRunwayLastRenderSignature = `off|${zoom}`;
-        return;
-    }
-
-    const bounds = getNpfRunwayViewportBounds();
-    const visibleRunways = [];
-
-    const collectRunways = (runwaysByOaci) => {
-        runwaysByOaci.forEach(runways => {
-            runways.forEach(runway => {
-                if (npfRunwayIntersectsBounds(runway, bounds)) visibleRunways.push(runway);
-            });
-        });
-    };
-
-    collectRunways(additionalAerodromeRunwaysByOaci);
-    collectRunways(declaredPelicanRunwaysByOaci);
-    collectRunways(otherAirportRunwaysByOaci);
-
-    const signature = visibleRunways
-        .map(runway => `${runway.oaci}:${runway.ident}:${Number(runway.leLat).toFixed(4)}:${Number(runway.leLon).toFixed(4)}`)
-        .sort()
-        .join('|');
-
-    if (!force && signature === npfRunwayLastRenderSignature) return;
-    npfRunwayLastRenderSignature = signature;
-    npfRunwayMapLayer.clearLayers();
-
-    visibleRunways.forEach(runway => {
-        const endpoints = [
-            [runway.leLat, runway.leLon],
-            [runway.heLat, runway.heLon]
-        ];
-
-        L.polyline(endpoints, {
-            color: '#ffffff',
-            weight: 5,
-            opacity: 0.96,
-            lineCap: 'butt',
-            lineJoin: 'miter',
-            interactive: false,
-            pane: 'npfRunwaysPane',
-            renderer: npfRunwayRenderer || undefined
-        }).addTo(npfRunwayMapLayer);
-
-        L.polyline(endpoints, {
-            color: '#111111',
-            weight: 2.4,
-            opacity: 1,
-            lineCap: 'butt',
-            lineJoin: 'miter',
-            interactive: false,
-            pane: 'npfRunwaysPane',
-            renderer: npfRunwayRenderer || undefined
-        }).addTo(npfRunwayMapLayer);
-    });
-}
-
-function scheduleNpfRunwayMapRefresh(source = 'map-change') {
-    clearTimeout(npfRunwayRefreshTimer);
-    npfRunwayRefreshTimer = setTimeout(() => {
-        npfRunwayRefreshTimer = null;
-        drawNpfRunwayMapLayer(false);
-    }, source === 'zoomend' ? 90 : 180);
-}
-
 
 
 /*
@@ -40817,8 +33954,6 @@ async function refreshNpfNotamsFromNasManually(options = {}) {
     }
 }
 
-
-
 /* ========================================================================== 
    v16.65 — TRACE : RACCOURCI NPF TRACE + ÉTAT SUPPOSÉ MÉMORISÉ
    ========================================================================== */
@@ -41810,20 +34945,6 @@ window.fermerNpfVisionneusePdf = fermerNpfVisionneusePdf;
 /* ========================================================================== 
    v16.66 — noms + fréquence opérationnelle des terrains à partir de 2 NM
    ========================================================================== */
-function getNpfDisplayedAirportRecordsForLabels() {
-    const byOaci = new Map();
-    const add = airport => {
-        const oaci = String(airport?.oaci || '').trim().toUpperCase();
-        const lat = Number(airport?.lat);
-        const lon = Number(airport?.lon);
-        if (!/^[A-Z]{4}$/.test(oaci) || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
-        if (!byOaci.has(oaci)) byOaci.set(oaci, { ...airport, oaci, lat, lon });
-    };
-    (pelicanAirports || []).forEach(add);
-    (otherAirports || []).forEach(add);
-    (additionalAerodromes || []).forEach(add);
-    return [...byOaci.values()];
-}
 
 /* v16.58 — fréquences aérodrome.
  * Priorité : valeurs explicitement vérifiées > services SIA déjà en mémoire
@@ -42122,7 +35243,6 @@ function refreshAirportFrequencyFallbackInBackground() {
     fetchAirportFrequencyFallbackIndex().then(index => {
         airportFrequencyFallbackIndex = index;
         persistAirportFrequencyFallbackIndex(index);
-        scheduleAirportOperationalLabelsRefresh(0);
     }).catch(() => {});
 }
 
@@ -42144,7 +35264,6 @@ function ensureAirportFrequencyFallbackLoaded() {
         .then(index => {
             airportFrequencyFallbackIndex = index;
             persistAirportFrequencyFallbackIndex(index);
-            scheduleAirportOperationalLabelsRefresh(0);
             return index;
         })
         .catch(error => {
@@ -42461,7 +35580,6 @@ function refreshAirportServiceSupplementInBackground() {
         airportServiceSupplementIndex = index;
         buildAirportServiceSupplementByOaciIndex(index);
         persistAirportServiceSupplementIndex(index);
-        scheduleAirportOperationalLabelsRefresh(0);
     }).catch(() => {});
 }
 
@@ -42485,7 +35603,6 @@ function ensureAirportServiceSupplementLoaded() {
             airportServiceSupplementIndex = index;
             buildAirportServiceSupplementByOaciIndex(index);
             persistAirportServiceSupplementIndex(index);
-            scheduleAirportOperationalLabelsRefresh(0);
             return index;
         })
         .catch(error => {
@@ -42607,76 +35724,6 @@ function getAirportOperationalFrequency(oaci) {
     };
 }
 
-function clearAirportOperationalLabelsForMapMotion() {
-    clearTimeout(airportOperationalLabelRefreshTimer);
-    airportOperationalLabelRefreshTimer = null;
-    if (!airportOperationalLabelLayer) return;
-    try {
-        airportOperationalLabelLayer.clearLayers();
-    } catch (_) {}
-}
-
-function refreshAirportOperationalLabels() {
-    if (!map) return;
-    /* v18.26 — carte GPU affichée : noms des terrains en pause ; repris au retour (src/450). */
-    if (npfCarteGpuActive) return;
-    if (!airportOperationalLabelLayer) airportOperationalLabelLayer = L.layerGroup().addTo(map);
-    const scaleNm = getCurrentNpfScaleNm();
-    if (!Number.isFinite(scaleNm) || scaleNm > 2.000001) {
-        /* v16.90 — nettoyage strict hors seuil, timer compris. */
-        clearAirportOperationalLabelsForMapMotion();
-        return;
-    }
-
-    const bounds = map.getBounds().pad(0.05);
-    airportOperationalLabelLayer.clearLayers();
-    getNpfDisplayedAirportRecordsForLabels().forEach(airport => {
-        const latlng = L.latLng(airport.lat, airport.lon);
-        if (!bounds.contains(latlng)) return;
-        const freq = getAirportOperationalFrequency(airport.oaci);
-        const airportName = String(airport.name || '').trim();
-        const airportOaci = String(airport.oaci || '').trim().toUpperCase();
-        const airportDisplayName = airportName
-            ? `${airportName} (${airportOaci})`
-            : airportOaci;
-        const frequencyHtml = freq
-            ? (
-                Array.isArray(freq.groups) && freq.groups.length
-                    ? freq.groups.map(group =>
-                        `<span class="airport-operational-frequency">${group.type ? `${escapeHtml(group.type)} ` : ''}${escapeHtml(group.value)}</span>`
-                    ).join('')
-                    : `<span class="airport-operational-frequency">${freq.type ? `${escapeHtml(freq.type)} ` : ''}${escapeHtml(freq.value)}</span>`
-            )
-            : '';
-        L.marker(latlng, {
-            interactive: false,
-            keyboard: false,
-            zIndexOffset: 1650,
-            icon: L.divIcon({
-                className: 'airport-operational-label-icon',
-                html: `<span class="airport-operational-label"><span class="airport-operational-name">${escapeHtml(airportDisplayName)}</span>${frequencyHtml}</span>`,
-                iconSize: [1, 1],
-                iconAnchor: [0, 0]
-            })
-        }).addTo(airportOperationalLabelLayer);
-    });
-
-    /* v16.58 — les libellés terrain ne chargent jamais le gros jeu SIA.
-     * Si le référentiel léger n'est pas encore en cache, il est récupéré en
-     * arrière-plan puis les libellés sont redessinés. */
-    if (!(airportFrequencyFallbackIndex instanceof Map) || !airportFrequencyFallbackIndex.size) {
-        ensureAirportFrequencyFallbackLoaded().catch(() => {});
-    }
-}
-
-function scheduleAirportOperationalLabelsRefresh(delay = 120) {
-    clearTimeout(airportOperationalLabelRefreshTimer);
-    airportOperationalLabelRefreshTimer = setTimeout(() => {
-        airportOperationalLabelRefreshTimer = null;
-        refreshAirportOperationalLabels();
-    }, Math.max(0, Number(delay) || 0));
-}
-
 /*
  * v17.49 — PÉLIC et terrains proches de la vue seulement.
  * Mesure Chrome (iPad simulé, CPU ×4/×6) : les ~434 marqueurs (éléments de
@@ -42747,16 +35794,6 @@ function registerNpfViewWindowMarker(manager, marker, lat, lng, key) {
     return marker;
 }
 
-function scheduleNpfViewWindow(manager) {
-    manager.generation += 1;
-    manager.job = { generation: manager.generation, changes: null, index: 0 };
-    if (manager.rafPending) return;
-    manager.rafPending = true;
-    npfNextFrame(() => {
-        manager.rafPending = false;
-        manager.step();
-    });
-}
 
 function runNpfViewWindowStep(manager) {
     const job = manager.job;
@@ -42901,9 +35938,8 @@ function getNpfOpenAirportPopupOaci() {
 
 function applyNpfAirportMarkerViewWindow() {
     if (!map || !permanentAirportLayer) return;
-    /* v18.26 — carte GPU affichée : marqueurs des terrains en pause ; repris au retour (src/450). */
-    if (npfCarteGpuActive) return;
-    scheduleNpfViewWindow(npfAirportViewWindow);
+    /* v18.26 — carte NG affichée : marqueurs des terrains en pause ; repris au retour (src/450). */
+    return;
 }
 
 function drawPermanentAirportMarkers() {
@@ -42998,14 +36034,12 @@ function drawPermanentAirportMarkers() {
     });
 
     applyNpfAirportMarkerViewWindow();
-    if (npfCarteGpuActive) prevoirNpfCarteGpuFeu();     // v18.26 : PÉLIC redonnés à la carte GPU (src/450)
+    prevoirNpfCarteGpuFeu();     // v18.26 : PÉLIC redonnés à la carte NG (src/450)
 
     /* v16.58 — précharge non bloquante du petit référentiel fréquence pour
      * qu'il soit déjà mémorisé lorsque l'utilisateur atteint l'échelle 2 NM. */
     ensureAirportFrequencyFallbackLoaded().catch(() => {});
 }
-
-
 
 function getDepartmentBoundaryStyle() {
     const zoom = map && Number.isFinite(map.getZoom()) ? map.getZoom() : 6;
@@ -43268,7 +36302,7 @@ async function toggleDepartmentsLayer(shouldShow) {
 
     if (areDepartmentsVisible) {
         departmentsLayerGroup.addTo(map);
-        if (!npfCarteGpuActive) departmentsLabelsLayer.addTo(map);      // v18.30 : codes écrits par la carte GPU (src/451)
+              // v18.30 : codes écrits par la carte NG (src/451)
         updateDepartmentsLayerAppearance();
     } else {
         map.removeLayer(departmentsLayerGroup);
@@ -43413,13 +36447,11 @@ function updateCommunesLayerAppearance() {
         communesLayerGroup.addTo(map);
     }
 
-    if (!map.hasLayer(communesLabelsLayer) && !npfCarteGpuActive) {      // v18.30 : noms écrits par la carte GPU (src/451)
-        communesLabelsLayer.addTo(map);
-    }
-
     renderVisibleCommuneLayers();
     renderVisibleCommuneLabels();
 }
+
+/* v18.34 — contours détaillés installés (src/252) : la carte NG les dessine, l'app ne fabrique plus les siens. */
 
 
 /* v17.57 — B : tracé d'une commune à partir de l'index des contours
@@ -43450,6 +36482,8 @@ function renderVisibleCommuneLayers() {
 
     const zoom = map.getZoom();
     if (zoom < COMMUNES_DISPLAY_MIN_ZOOM) return;
+
+    if (sontNpfContoursPrets()) { releaseCommuneBoundaryLayers(); updateOfflineStatus(); return; }
 
     const viewportBounds = map.getBounds().pad(0.08);
     const style = getCommunesBoundaryStyle();
@@ -43588,6 +36622,7 @@ function renderVisibleCommuneLabels() {
 
     const zoom = map.getZoom();
     if (zoom < COMMUNES_DISPLAY_MIN_ZOOM) return;
+    if (!doitNpfEcrireNomsCommunes()) { prevoirNpfCarteGpuCalque('communesNoms'); return; }      // v18.34 : un seul nom par commune (src/252)
 
     const bounds = map.getBounds().pad(0.05);
     const center = map.getCenter();
@@ -43621,7 +36656,7 @@ function renderVisibleCommuneLabels() {
             keyboard: false
         }));
     }
-    if (npfCarteGpuActive) prevoirNpfCarteGpuCalque('communesNoms');      // v18.30
+    prevoirNpfCarteGpuCalque('communesNoms');      // v18.30
 }
 
 
@@ -44022,6 +37057,7 @@ async function loadCommunesLayerData() {
     });
 
     hasLoadedCommunes = true;
+    majNpfContoursCarte();
     updateCommunesLayerAppearance();
 
     updateOfflineStatus();
@@ -44045,6 +37081,9 @@ async function toggleCommunesLayer(shouldShow) {
     }
 
     areCommunesVisible = shouldShow;
+    /* Contours détaillés : attendus 1,5 s au plus ; prêts plus tard, ils remplacent les contours simplifiés. */
+    if (shouldShow) await Promise.race([preparerNpfContours(), new Promise(r => setTimeout(r, 1500))]);
+    majNpfContoursCarte();
 
     if (areCommunesVisible) {
         updateCommunesLayerAppearance();
@@ -44057,6 +37096,215 @@ async function toggleCommunesLayer(shouldShow) {
     if (communesLayerButton) communesLayerButton.classList.toggle('active', areCommunesVisible);
 }
 
+/* ==========================================================================
+ * v18.34 — CONTOURS DES COMMUNES DÉTAILLÉS (ADMIN EXPRESS de l'IGN)
+ * Fichier fabriqué sur le PC : tuiles vectorielles (zooms 8 à 12, plusieurs niveaux de détail), découpées en morceaux.
+ * - Téléchargé depuis le VPS comme les cartes (« Cartes Offline »), avec reprise. Chaque morceau est gardé entier sous son
+ *   empreinte SHA-256 : une mise à jour ne télécharge que les morceaux changés, et les contours installés restent en service jusqu'au bout.
+ * - La carte NG ne lit que les tuiles de l'écran : un bout de morceau (1 à 57 Ko), jamais le fichier entier.
+ * - Tant que le fichier n'est pas installé : contours simplifiés de l'app (src/250), sans erreur.
+ * Le fichier simplifié (communes-500m) reste : il donne la commune « Survolée » et le nom des feux.
+ * Morceau = « NPFTUIL1 », nombre de tuiles (u32), puis par tuile z, x, y, début, longueur (5 × u32), puis les tuiles (gzip).
+ * ========================================================================== */
+const NPF_CONTOURS_DB = 'ContoursCommunes';
+const NPF_CONTOURS_FICHE = 'fiche';
+const npfContours = { etat: 'non lu', fiche: null, tuiles: new Map(), revision: 0, lectures: 0, pire: 0, erreurs: 0, erreur: '', pret: null, noms: '' };
+
+function ouvrirNpfContoursDb() {
+    return new Promise((resolve, reject) => {
+        let perdu = false;
+        const d = indexedDB.open(NPF_CONTOURS_DB, 1), delai = setTimeout(() => { perdu = true; reject(new Error('base des contours : pas de réponse en 10 s')); }, 10000);
+        d.onupgradeneeded = () => d.result.createObjectStore('morceaux');
+        d.onsuccess = () => { clearTimeout(delai); if (perdu) d.result.close(); else resolve(d.result); };
+        d.onerror = () => reject(d.error);
+        d.onblocked = () => reject(new Error('base des contours occupée'));
+    });
+}
+/* Une opération, base refermée ensuite. action(store) rend une requête ou rien. */
+async function avecNpfContoursDb(mode, action) {
+    const db = await ouvrirNpfContoursDb();
+    try {
+        return await new Promise((resolve, reject) => {
+            const tx = db.transaction('morceaux', mode), r = action(tx.objectStore('morceaux'));
+            tx.oncomplete = () => resolve(r ? r.result : undefined);
+            tx.onerror = tx.onabort = () => reject(tx.error || new Error('écriture interrompue'));
+        });
+    } finally { db.close(); }
+}
+
+/* Table des tuiles d'un morceau : seul le début du fichier est lu. */
+async function lireNpfContoursTable(blob, sha) {
+    const tete = await blob.slice(0, 12).arrayBuffer();
+    if (new TextDecoder().decode(tete.slice(0, 8)) !== 'NPFTUIL1') throw new Error('morceau inconnu');
+    const n = new DataView(tete).getUint32(8, true), t = new DataView(await blob.slice(12, 12 + n * 20).arrayBuffer());
+    const lues = [];
+    for (let i = 0; i < n; i += 1) {
+        const v = k => t.getUint32(i * 20 + k * 4, true);
+        if (v(3) + v(4) > blob.size) throw new Error('morceau incomplet');
+        lues.push([`${v(0)}/${v(1)}/${v(2)}`, { sha, debut: v(3), octets: v(4) }]);
+    }
+    return lues;
+}
+
+/* Fichier installé : table en mémoire (moins de 2 Mo), morceaux laissés dans la base. */
+async function ouvrirNpfContours() {
+    try {
+        const fiche = await avecNpfContoursDb('readonly', s => s.get(NPF_CONTOURS_FICHE));
+        if (!fiche) { npfContours.etat = 'absent'; npfContours.fiche = null; return false; }
+        const tuiles = new Map(), blobs = new Map();
+        await avecNpfContoursDb('readonly', s => { fiche.morceaux.forEach(m => { const r = s.get(m.sha256); r.onsuccess = () => { if (r.result) blobs.set(m.sha256, r.result); }; }); });
+        const absent = fiche.morceaux.find(m => !blobs.has(m.sha256));
+        if (absent) throw new Error(`morceau ${absent.fichier} absent`);
+        for (const lues of await Promise.all(fiche.morceaux.map(m => lireNpfContoursTable(blobs.get(m.sha256), m.sha256)))) lues.forEach(([k, v]) => tuiles.set(k, v));
+        Object.assign(npfContours, { etat: 'prêt', fiche, tuiles, blobs, erreur: '' });
+        npfContours.revision += 1;
+        return true;
+    } catch (e) {
+        Object.assign(npfContours, { etat: 'illisible', fiche: null, erreur: String(e && e.message || e) });
+        npfContours.tuiles.clear();
+        return false;
+    }
+}
+/* Une lecture ratée est retentée à l'allumage suivant du calque. */
+function preparerNpfContours() {
+    return npfContours.pret || (npfContours.pret = ouvrirNpfContours().then(ok => {
+        if (npfContours.etat === 'illisible') npfContours.pret = null;
+        majNpfContoursCarte();
+        if (ok && areCommunesVisible && hasLoadedCommunes) scheduleCommunesLayerAppearanceRefresh(0);
+        return ok;
+    }));
+}
+function sontNpfContoursPrets() { return npfContours.etat === 'prêt'; }
+
+/* Tuile demandée par la carte NG : rend les octets décompressés, ou null (hors de France). */
+async function lireNpfContoursTuile(z, x, y, signal) {
+    const t = npfContours.tuiles.get(`${z}/${x}/${y}`);
+    if (!t) return null;
+    const t0 = performance.now();
+    const lire = async blob => new Response(new Response(await blob.slice(t.debut, t.debut + t.octets).arrayBuffer()).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    let donnees;
+    try {
+        donnees = await lire(npfContours.blobs.get(t.sha));
+    } catch (e) {
+        if (signal && signal.aborted) throw e;
+        /* Retour de veille : iPadOS peut avoir refermé le fichier ; on le redemande à la base. */
+        try {
+            const blob = await avecNpfContoursDb('readonly', s => s.get(t.sha));
+            npfContours.blobs.set(t.sha, blob);
+            donnees = await lire(blob);
+        } catch (e2) {
+            npfContours.erreurs += 1;
+            npfContours.erreur = String(e2 && e2.message || e2);
+            throw e2;
+        }
+    }
+    npfContours.lectures += 1;
+    npfContours.pire = Math.max(npfContours.pire, performance.now() - t0);
+    return donnees;
+}
+
+/* Carte NG : contours détaillés visibles ou non (sous le seuil d'affichage, la couche ne demande aucune tuile), et noms de la carte masqués
+ * à partir de ce seuil quand l'app écrit les siens. */
+function majNpfContoursCarte() {
+    const module = npfCarteGpu.module;
+    if (!module) return;
+    module.contoursCommunes(areCommunesVisible && sontNpfContoursPrets(), npfContours.revision);
+    module.masquerNomsCarte(areCommunesVisible && hasLoadedCommunes);
+}
+
+/* Un seul nom par commune, calque Communes allumé :
+ * - carte NPF-Q400 V11 : ses noms sont un calque à part, et il n'écrit à 2-3 NM que les localités de plus de 300 habitants. Il est masqué, l'app
+ *   écrit TOUTES les communes ;
+ * - cartes OACI : l'app écrit les noms (la carte n'en a presque pas) ;
+ * - carte NPF-Q400 V10 ou ZIP, IGN, OSM : noms imprimés dans le fond, impossibles à masquer ; l'app n'ajoute pas les siens. */
+function doitNpfEcrireNomsCommunes() {
+    const appNoms = isCurrentOfflineOaciMap() || (fondNpfCarteGpu().npf && !!npfCarteGpu.module?.nomsSepares());
+    npfContours.noms = appNoms ? 'écrits par l’app, une fois' : 'ceux du fond de carte';
+    return appNoms;
+}
+
+function getNpfContoursDiagLine() {
+    const c = npfContours, mo = o => (o / 1048576).toFixed(1).replace('.', ',') + ' Mo';
+    const etat = c.etat === 'prêt'
+        ? `DÉTAILLÉS, IGN ADMIN EXPRESS du ${c.fiche.version}, ${c.fiche.morceaux.length} morceaux, ${mo(c.fiche.octets)}, ${c.tuiles.size} tuiles | ${c.lectures} lues, ${Math.round(c.pire)} ms au plus, ${c.erreurs} erreur(s)`
+        : `simplifiés (fichier détaillé ${c.etat === 'illisible' ? 'illisible : ' + c.erreur : c.etat === 'absent' ? 'pas téléchargé : « Cartes Offline »' : 'pas encore lu'})`;
+    return `Contours des communes : ${etat}${c.noms ? ' | noms : ' + c.noms : ''}`;
+}
+
+/* ---------- Téléchargement (src/280 : même manifeste, même reprise, mêmes messages) ---------- */
+async function lireNpfContoursPresents() {
+    const cles = await avecNpfContoursDb('readonly', s => s.getAllKeys());
+    return new Set((cles || []).map(String));
+}
+function rangerNpfContoursMorceau(chunk, buffer) {
+    return avecNpfContoursDb('readwrite', s => { s.put(new Blob([buffer]), String(chunk.sha256)); });
+}
+async function telechargerNpfContours(cfg) {
+    const dire = (texte, pct, o = {}) => showNpfServerMapProgress(texte, pct, { advice: false, ...o }, cfg);
+    if (npfServerMapPrefetching) return;
+    npfServerMapPrefetching = true;
+    let manifest, manque, octets;
+    try {
+        dire('Lecture du manifeste…', null);
+        manifest = await fetchNpfServerMapManifest(cfg);
+        const presents = await lireNpfContoursPresents();
+        manque = manifest.morceaux.filter(m => !presents.has(String(m.sha256)));
+        octets = manque.reduce((t, m) => t + Number(m.octets), 0);
+    } catch (error) {
+        const m = error && error.message ? error.message : String(error);
+        dire(/code 404/.test(m) ? 'Contours détaillés pas encore disponibles sur le serveur. Les contours actuels restent affichés.' : `Serveur injoignable (${m}). Rien n'a changé.`, null, { error: true });
+        return;
+    } finally { npfServerMapPrefetching = false; }
+    const installee = npfContours.fiche;
+    if (!manque.length && installee && installee.creeLe === manifest.creeLe) { dire(`Contours des communes déjà à jour (IGN, ${manifest.versionContenu}).`, 100); return; }
+    const taille = formatNpfStorageSizeForUser(octets);
+    if (!await npfConfirmInApp(installee || manque.length < manifest.morceaux.length
+        ? `Contours des communes (IGN, ${manifest.versionContenu}) : reste ${taille} à télécharger (${manque.length} morceau(x) sur ${manifest.morceaux.length}). Utilise le Wi-Fi.`
+        : `Contours détaillés des communes (IGN, ${manifest.versionContenu}), ${taille} : utilise le Wi-Fi. Les contours actuels restent affichés jusqu'à la fin.`)) return;
+    const libre = await estimateNpfServerMapFreeBytes();
+    if (libre !== null && libre < octets * 2 + 50 * 1048576) { dire(`Place insuffisante : ${formatNpfStorageSizeForUser(libre)} disponibles. Rien n'a été téléchargé.`, 0, { error: true }); return; }
+
+    npfServerMapDownloadRunning = true;
+    npfServerSectionRunningId = cfg.id;
+    isZipImportRunning = true;
+    refreshNpfServerMapDownloadButton();
+    writeNpfJsonStorage(cfg.logKey, { mapId: cfg.id, version: APP_VERSION, startedAt: Date.now(), versionCarte: manifest.versionContenu, creeLe: manifest.creeLe, total: manque.length, events: [], chunks: [] });
+    let message = '', erreur = false;
+    try {
+        addNpfServerMapLogEvent(`début : ${manque.length} morceau(x) sur ${manifest.morceaux.length}, ${taille}`, {}, cfg);
+        await requestNpfServerMapWakeLock();
+        const state = { totalOctets: octets, doneOctets: 0 }, context = { state, mapConfig: cfg, manifest: { ...manifest, morceaux: manque } };
+        for (let i = 0; i < manque.length; i += 1) {
+            await downloadAndStoreNpfServerMapChunk(context, i);
+            state.doneOctets += Number(manque[i].octets);
+        }
+        dire('99 % — vérification…', 99);
+        let tuiles = 0;
+        for (const m of manifest.morceaux) tuiles += (await lireNpfContoursTable(await avecNpfContoursDb('readonly', s => s.get(String(m.sha256))), '')).length;
+        if (tuiles !== Number(manifest.totalTuiles)) throw new Error(`${tuiles} tuiles au lieu de ${manifest.totalTuiles}`);
+        const gardes = new Set([NPF_CONTOURS_FICHE, ...manifest.morceaux.map(m => String(m.sha256))]);
+        const fiche = { version: manifest.versionContenu, creeLe: manifest.creeLe, octets: Number(manifest.totalOctets), morceaux: manifest.morceaux.map(m => ({ fichier: m.fichier, sha256: String(m.sha256) })) };
+        const anciens = [...await lireNpfContoursPresents()].filter(k => !gardes.has(k));
+        /* Bascule et retrait des anciens morceaux en une seule opération. */
+        await avecNpfContoursDb('readwrite', s => { s.put(fiche, NPF_CONTOURS_FICHE); anciens.forEach(k => s.delete(k)); });
+        if (!await ouvrirNpfContours()) throw new Error(npfContours.erreur || 'contours illisibles');
+        addNpfServerMapLogEvent(`terminé et vérifié : ${tuiles} tuiles, ${anciens.length} ancien(s) morceau(x) retiré(s)`, {}, cfg);
+        message = `100 % — contours des communes installés et vérifiés (IGN, ${manifest.versionContenu}).`;
+        majNpfContoursCarte();
+        scheduleCommunesLayerAppearanceRefresh(0);
+    } catch (error) {
+        erreur = true;
+        message = `Téléchargement arrêté : ${error && error.message || error}. Les contours actuels restent affichés ; appuie de nouveau pour reprendre là où il s'est arrêté.`;
+        addNpfServerMapLogEvent('arrêt : ' + (error && error.message || error), {}, cfg);
+    } finally {
+        npfServerMapDownloadRunning = false;
+        npfServerSectionRunningId = '';
+        isZipImportRunning = false;
+        releaseNpfServerMapWakeLock();
+        refreshNpfServerMapDownloadButton();
+        dire(message, erreur ? null : 100, { error: erreur });
+    }
+}
 /*
  * v14.80 — nettoyage des états aéroportuaires devenus obsolètes.
  *
@@ -45529,59 +38777,7 @@ function noteNpfDiagVrpCount() {
     return stats;
 }
 
-/*
- * v17.52 — DIAG : tuiles hors ligne créées / retirées / encore en mémoire.
- * Compteurs PASSIFS (événements Leaflet tileloadstart / tileunload des
- * GridLayer, et FinalizationRegistry du navigateur pour les tuiles réellement
- * libérées). Aucune ligne du moteur de tuiles (src/100) n'est touchée.
- */
-function installNpfDiagOfflineTileCounters() {
-    if (!map || window.__npfDiagTileCounters) return;
-    const stats = window.__npfDiagTileCounters = {
-        created: 0,
-        unloaded: 0,
-        collected: 0,
-        maxAlive: 0,
-        seen: typeof WeakSet === 'function' ? new WeakSet() : null,
-        registry: typeof FinalizationRegistry === 'function'
-            ? new FinalizationRegistry(() => { stats.collected += 1; })
-            : null
-    };
-    const attach = layer => {
-        if (!layer || layer.__npfDiagTileCountersAttached || !(layer instanceof L.GridLayer)) return;
-        layer.__npfDiagTileCountersAttached = true;
-        layer.on('tileloadstart', event => {
-            if (typeof mapSourceMode !== 'undefined' && mapSourceMode !== 'offline') return;
-            stats.created += 1;
-            try { if (stats.seen && event?.tile) stats.seen.add(event.tile); } catch (_) {}
-            try { if (stats.registry && event?.tile) stats.registry.register(event.tile, 1); } catch (_) {}
-            stats.maxAlive = Math.max(stats.maxAlive, stats.created - stats.collected);
-        });
-        layer.on('tileunload', event => {
-            /* Seules les tuiles vues à leur création sont comptées. */
-            if (stats.seen && !(event?.tile && stats.seen.has(event.tile))) return;
-            stats.unloaded += 1;
-        });
-    };
-    map.on('layeradd', event => attach(event?.layer));
-    try { map.eachLayer(attach); } catch (_) {}
-}
 
-function appendNpfDiagV1752TileLine(lines) {
-    const stats = window.__npfDiagTileCounters;
-    if (!stats) {
-        lines.push('Tuiles hors ligne : compteurs indisponibles');
-        return;
-    }
-    let shown = 0;
-    try { shown = document.querySelectorAll('.leaflet-tile-pane img.leaflet-tile').length; } catch (_) {}
-    const alive = stats.created - stats.collected;
-    lines.push(
-        'Tuiles hors ligne : créées ' + stats.created + ' · retirées ' + stats.unloaded
-        + ' · encore en mémoire ' + (stats.registry ? alive + ' (maximum ' + Math.max(stats.maxAlive, alive) + ')' : '— (mesure indisponible sur ce Safari)')
-        + ' · affichées ' + shown
-    );
-}
 
 /*
  * v17.56 — DIAG : mémoire ESTIMÉE par l'appli (Safari iPad ne donne pas la
@@ -45598,14 +38794,6 @@ function appendNpfDiagV1756MemoryLine(lines) {
     const mo = bytes => (Math.round(bytes / 1048576 * 10) / 10).toString().replace('.', ',');
     let canvasBytes = 0;
     try { document.querySelectorAll('canvas').forEach(c => { canvasBytes += c.width * c.height * 4; }); } catch (_) {}
-    let tileImages = 0;
-    let tileBytes = 0;
-    try {
-        document.querySelectorAll('img.leaflet-tile').forEach(img => {
-            tileImages += 1;
-            tileBytes += (img.naturalWidth || 256) * (img.naturalHeight || 256) * 4;
-        });
-    } catch (_) {}
     let blobBytes = 0;
     let blobCount = 0;
     try {
@@ -45624,11 +38812,10 @@ function appendNpfDiagV1756MemoryLine(lines) {
     try { if (highVoltageLinesData) { dataMo += 13; data.push('lignes HT ≈ 13 Mo'); } } catch (_) {}
     let heap = '';
     try { if (performance.memory) heap = ' · tas JavaScript mesuré ' + mo(performance.memory.usedJSHeapSize); } catch (_) {}
-    const total = canvasBytes + tileBytes + blobBytes + dataMo * 1048576;
+    const total = canvasBytes + blobBytes + dataMo * 1048576;
     lines.push(
         'Mémoire estimée (calcul de l\'appli, pas une mesure iOS) : total ≈ ' + mo(total) + ' Mo'
         + ' | dessins carte ' + mo(canvasBytes) + ' Mo'
-        + ' | images de tuiles ' + tileImages + ' (' + mo(tileBytes) + ' Mo)'
         + ' | caches de tuiles ' + blobCount + ' (' + mo(blobBytes) + ' Mo)'
         + ' | données ' + (data.length ? data.join(', ') : 'aucune') + heap
     );
@@ -46434,9 +39621,6 @@ function applyOwnGpsPlaneHeading(courseDegrees) {
     plane.style.transform = `rotate(${courseDegrees}deg)`;
 }
 
-
-
-
 function calculateDestinationLatLng(lat, lon, bearingDeg, distanceMeters) {
     const earthRadiusMeters = 6371000;
     const angularDistance = distanceMeters / earthRadiusMeters;
@@ -46507,7 +39691,7 @@ function ensureOwnGpsVectorLayer() {
 }
 
 function clearOwnGpsVector() {
-    if (npfCarteGpuActive) majNpfCarteGpuVecteur();   // v18.24
+    majNpfCarteGpuVecteur();   // v18.24
     if (ownGpsVectorLayer) {
         ownGpsVectorLayer.clearLayers();
     }
@@ -46533,7 +39717,7 @@ function updateOwnGpsVector(latitude, longitude, headingDeg, speedMps) {
 
     layer.clearLayers();
     ownGpsVectorMarkers = [];
-    if (npfCarteGpuActive) majNpfCarteGpuVecteur();   // v18.24 : même tracé relu par la carte GPU
+    majNpfCarteGpuVecteur();   // v18.24 : même tracé relu par la carte NG
 
     if (!Number.isFinite(headingDeg) || !Number.isFinite(speedMps) || speedMps < 1) {
         return;
@@ -46741,7 +39925,7 @@ function updateUserPosition(pos) {
     try { if (userMarker && typeof userMarker.setZIndexOffset === 'function') userMarker.setZIndexOffset(500); } catch (_) {}
 
     applyOwnGpsPlaneHeading(motionHeading);
-    if (npfCarteGpuActive) majNpfCarteGpuAvion();   // v18.24 : même icône, même position sur la carte GPU
+    majNpfCarteGpuAvion();   // v18.24 : même icône, même position sur la carte NG
 
     /* v16.09 — acquisition automatique du WP actif à 1 NM, jamais sur une position GPS stockée. */
     if (window.__npfWaypointRouteReady === true && pos?.npfIsStoredPosition !== true && typeof handleNpfWaypointAutoAdvance === 'function') {
@@ -50376,7 +43560,7 @@ function displayQuickOfflineMapSelector() {
         });
         list.appendChild(button);
     });
-    /* v18.24 — ligne « Carte GPU (essai) » (src/450). */
+    /* v18.24 — ligne « Carte NG » (src/450). */
     ajouterNpfCarteGpuLigne(list);
 
     setQuickOfflineMapStatus(
@@ -50627,7 +43811,6 @@ async function applyOfflineMapGroupSelectionInPlace(groupName, checked, packName
         }
     }).catch(() => {});
 
-    scheduleSiaLayerRefresh('basemap-switch-v15.51');
     return true;
 }
 
@@ -51475,6 +44658,19 @@ const NPF_SERVER_MAPS = {
         /* Place une fois installé (routes + index par zone), mesurée sur desktop le 09/10/2026. */
         besoinOctets: 450 * 1024 * 1024
     },
+    /* v18.34 — contours détaillés des communes (src/252) : morceaux gardés un par un, mise à jour partielle. */
+    'contours-communes': {
+        type: 'morceaux',
+        nom: 'Contours des communes',
+        manifestUrl: `${NPF_SERVER_BASE_URL}contours-communes/manifest.json`,
+        format: 'npf-q400-contours-v1',
+        stateKey: 'npfServerSectionDownloadV1:contours-communes',
+        logKey: 'npfServerSectionLogV1:contours-communes',
+        ui: 'contours-download',
+        libelle: 'Télécharger les contours détaillés des communes (33 Mo)',
+        libelleReprise: 'Reprendre le téléchargement des contours des communes',
+        ranger: rangerNpfContoursMorceau
+    },
     'doc-fdf': {
         type: 'fichier',
         protege: true,
@@ -52141,8 +45337,9 @@ async function downloadAndStoreNpfServerMapChunk(context, index) {
                     dlMs: downloadMs, wMs: Date.now() - writeStartedAt, essais: attempt, at: Date.now()
                 }, cfg);
             } else {
-                const cache = await caches.open(NPF_SERVER_SECTION_CHUNK_CACHE);
-                await cache.put(buildNpfServerSectionChunkRequest(cfg, chunk.fichier), new Response(buffer, { headers: { 'Content-Type': 'application/octet-stream' } }));
+                const cache = cfg.ranger ? null : await caches.open(NPF_SERVER_SECTION_CHUNK_CACHE);
+                if (cfg.ranger) await cfg.ranger(chunk, buffer);
+                else await cache.put(buildNpfServerSectionChunkRequest(cfg, chunk.fichier), new Response(buffer, { headers: { 'Content-Type': 'application/octet-stream' } }));
                 setNpfServerMapLogChunk({
                     i: index + 1, octets, tuiles: 0,
                     dlMs: downloadMs, wMs: Date.now() - writeStartedAt, essais: attempt, at: Date.now()
@@ -52284,6 +45481,7 @@ async function runNpfServerMapDownload(mapId) {
         alert(`Un import est déjà en cours. Attends la fin avant de télécharger ${cfg.nom}.`);
         return;
     }
+    if (cfg.type === 'morceaux') return telechargerNpfContours(cfg);
     const targetDbName = cfg.type === 'tuiles' ? getOfflineMapDatabaseNameForGroup(cfg.groupName) : '';
     let state = readNpfServerMapState(cfg);
     const resuming = !!(state && state.mapId === mapId && state.status !== 'terminé');
@@ -52985,14 +46183,7 @@ if (document.readyState === 'loading') {
  *   une carte importée par ZIP (noms déjà imprimés dans la carte), rien n'est créé (pas de noms en double).
  * - Tuile de noms absente (tuile sans aucun nom, non fournie par le serveur) = transparente : lecture locale sans
  *   résultat, aucune image, AUCUNE requête réseau.
- * - Pane « calqueNomsCommunesPane » (z 420) : au-dessus des routes (405-415), sous les zones SIA (440) ; tuiles
- *   transparentes (style.css). Zooms 8 et plus (images jusqu'au zoom 13, agrandies au-delà).
- * - Lecteur PROPRE, distinct du moteur du fond (aucun réglage du fond modifié) : 2 lectures au plus, chaque
- *   lecture attend que la file du fond soit vide (1,5 s au plus).
- * - v17.80 : la base est ouverte AVANT la première lecture et son ouverture est mesurée à part (DIAG du 15/10
- *   17:59 : une lecture de 2 007 ms, la seule au-delà de 154 ms, pendant un blocage du fil principal de 1,35 s
- *   peu après l'installation ; la durée d'une lecture compte aussi l'attente du fil principal). Les lectures
- *   de plus de 500 ms sont listées au DIAG avec leur heure.
+ * - Lu et dessiné par la carte NG (carte-gpu.js, depuis la v18.34) : zooms 8 à 13, agrandi au-delà.
  * - v17.87 : plus de case « Afficher les noms des communes » : le calque est toujours affiché sur une carte V11.
  */
 const NPF_CALQUE_NOMS_DB_NAME = 'CalqueNomsCommunes';
@@ -53008,24 +46199,6 @@ const NPF_CALQUE_NOMS_OLD_KEYS = [
     'npfServerSectionLogV1:noms-essai'
 ];
 const NPF_SERVER_MAP_LATEST_KEY = 'npfServerMapLatestV1';
-const NPF_CALQUE_NOMS_PANE = 'calqueNomsCommunesPane';
-const NPF_CALQUE_NOMS_MIN_ZOOM = 8;
-const NPF_CALQUE_NOMS_NATIVE_MAX_ZOOM = 13;
-const NPF_CALQUE_NOMS_MAX_READS = 2;
-const NPF_CALQUE_NOMS_WAIT_FOND_MAX_MS = 1500;
-const NPF_CALQUE_NOMS_SLOW_READ_MS = 500;
-
-let npfCalqueNomsLayer = null;
-let npfCalqueNomsDbPromise = null;
-let npfCalqueNomsActiveReads = 0;
-let npfCalqueNomsSyncTimer = null;
-let npfCalqueNomsMapListener = false;
-const npfCalqueNomsQueue = [];
-const npfCalqueNomsStats = {
-    lectures: 0, trouvees: 0, vides: 0, erreurs: 0, annulees: 0,
-    totalMs: 0, maxMs: 0, durees: [], attenteFondMs: 0, maxAttenteFondMs: 0,
-    tuilesMax: 0, periodes: [], memoire: [], ouvertures: [], lentes: []
-};
 
 function readNpfCalqueNomsInfo() {
     try {
@@ -53067,267 +46240,13 @@ function isNpfCarteAvecNomsActive() {
     }
 }
 
-function openNpfCalqueNomsDb() {
-    if (!npfCalqueNomsDbPromise) {
-        const startedAt = performance.now();
-        npfCalqueNomsDbPromise = openOfflineTileDatabaseByName(NPF_CALQUE_NOMS_DB_NAME, 3).then(db => {
-            npfCalqueNomsStats.ouvertures.push({ t: Date.now(), ms: Math.round(performance.now() - startedAt) });
-            while (npfCalqueNomsStats.ouvertures.length > 20) npfCalqueNomsStats.ouvertures.shift();
-            db.onversionchange = () => {
-                try { db.close(); } catch (_) {}
-                npfCalqueNomsDbPromise = null;
-            };
-            return db;
-        }).catch(error => {
-            npfCalqueNomsDbPromise = null;
-            throw error;
-        });
-    }
-    return npfCalqueNomsDbPromise;
-}
-
-function closeNpfCalqueNomsDb() {
-    const pending = npfCalqueNomsDbPromise;
-    npfCalqueNomsDbPromise = null;
-    if (pending) pending.then(db => { try { db.close(); } catch (_) {} }).catch(() => {});
-}
-
-/* Le fond passe d'abord : on attend que sa file de lectures soit vide (1,5 s au plus). */
-async function waitNpfCalqueNomsFondIdle() {
-    const startedAt = performance.now();
-    for (;;) {
-        let busy = false;
-        try {
-            busy = Number(directOfflineNpfActiveReads || 0) > 0 || (Array.isArray(directOfflineNpfReadQueue) && directOfflineNpfReadQueue.length > 0);
-        } catch (_) {
-            busy = false;
-        }
-        const waited = performance.now() - startedAt;
-        if (!busy || waited >= NPF_CALQUE_NOMS_WAIT_FOND_MAX_MS) return waited;
-        await new Promise(resolve => setTimeout(resolve, 40));
-    }
-}
-
-/* Lecture d'une tuile de noms (base déjà ouverte) : données, ou null si la tuile n'existe pas (= transparente). */
-function readNpfCalqueNomsTileFromDb(db, coords) {
-    const tileUrl = buildOfflineTileUrlForPack(`${coords.z}/${coords.x}/${coords.y}.png`, NPF_CALQUE_NOMS_PACK);
-    const key = buildStoredTileKey(tileUrl, NPF_CALQUE_NOMS_PACK);
-    return new Promise((resolve, reject) => {
-        let request;
-        try {
-            request = db.transaction('tiles', 'readonly').objectStore('tiles').get(key);
-        } catch (error) {
-            reject(error);
-            return;
-        }
-        request.onsuccess = () => resolve(request.result ? request.result.tile : null);
-        request.onerror = () => reject(request.error || new Error('lecture impossible'));
-    });
-}
-
-function pumpNpfCalqueNomsQueue() {
-    while (npfCalqueNomsActiveReads < NPF_CALQUE_NOMS_MAX_READS && npfCalqueNomsQueue.length) {
-        const job = npfCalqueNomsQueue.shift();
-        if (job.cancelled) {
-            npfCalqueNomsStats.annulees += 1;
-            continue;
-        }
-        npfCalqueNomsActiveReads += 1;
-        runNpfCalqueNomsJob(job).finally(() => {
-            npfCalqueNomsActiveReads -= 1;
-            pumpNpfCalqueNomsQueue();
-        });
-    }
-}
-
-/*
- * v17.85 — tuile de noms ABSENTE (aucun nom : la V11 ne contient pas les tuiles vides), annulée ou illisible :
- * l'élément <img> restait affiché SANS image. Les navigateurs dessinent alors un fin cadre gris autour d'une image
- * vide (vu sur iPad et reproduit sous Chrome) : tuiles côte à côte = quadrillage gris sur la carte. La tuile vide
- * est rendue invisible (visibility, plus forte que la classe leaflet-tile-loaded de Leaflet).
- */
-function finishNpfCalqueNomsEmptyTile(job) {
-    try { job.tile.style.visibility = 'hidden'; } catch (_) {}
-    job.done(null, job.tile);
-}
-
-async function runNpfCalqueNomsJob(job) {
-    const waited = await waitNpfCalqueNomsFondIdle();
-    npfCalqueNomsStats.attenteFondMs += waited;
-    if (waited > npfCalqueNomsStats.maxAttenteFondMs) npfCalqueNomsStats.maxAttenteFondMs = Math.round(waited);
-    if (job.cancelled) {
-        npfCalqueNomsStats.annulees += 1;
-        finishNpfCalqueNomsEmptyTile(job);
-        return;
-    }
-    let data = null;
-    let ms = 0;
-    try {
-        /* v17.80 — ouverture de la base hors de la mesure de la lecture. */
-        const db = await openNpfCalqueNomsDb();
-        if (job.cancelled) {
-            npfCalqueNomsStats.annulees += 1;
-            finishNpfCalqueNomsEmptyTile(job);
-            return;
-        }
-        const startedAt = performance.now();
-        data = await readNpfCalqueNomsTileFromDb(db, job.coords);
-        ms = performance.now() - startedAt;
-    } catch (error) {
-        npfCalqueNomsStats.erreurs += 1;
-        finishNpfCalqueNomsEmptyTile(job);
-        return;
-    }
-    npfCalqueNomsStats.lectures += 1;
-    npfCalqueNomsStats.totalMs += ms;
-    if (ms > npfCalqueNomsStats.maxMs) npfCalqueNomsStats.maxMs = Math.round(ms);
-    npfCalqueNomsStats.durees.push({ t: Date.now(), ms: Math.round(ms * 10) / 10 });
-    if (npfCalqueNomsStats.durees.length > 400) npfCalqueNomsStats.durees.shift();
-    if (ms > NPF_CALQUE_NOMS_SLOW_READ_MS) {
-        npfCalqueNomsStats.lentes.push({ t: Date.now(), ms: Math.round(ms), z: job.coords.z, enAttente: npfCalqueNomsQueue.length, actives: npfCalqueNomsActiveReads });
-        while (npfCalqueNomsStats.lentes.length > 20) npfCalqueNomsStats.lentes.shift();
-    }
-    if (!data || job.cancelled) {
-        if (!data) npfCalqueNomsStats.vides += 1;
-        finishNpfCalqueNomsEmptyTile(job);
-        return;
-    }
-    npfCalqueNomsStats.trouvees += 1;
-    const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: 'image/png' }));
-    job.tile.onload = () => { URL.revokeObjectURL(url); job.done(null, job.tile); };
-    job.tile.onerror = () => { URL.revokeObjectURL(url); finishNpfCalqueNomsEmptyTile(job); };
-    job.tile.src = url;
-}
-
-function buildNpfCalqueNomsLayer(info) {
-    const NpfCalqueNomsGridLayer = L.GridLayer.extend({
-        createTile(coords, done) {
-            const tile = document.createElement('img');
-            tile.alt = '';
-            tile.setAttribute('role', 'presentation');
-            const job = { coords: { z: coords.z, x: coords.x, y: coords.y }, tile, done, cancelled: false };
-            tile.__npfCalqueNomsJob = job;
-            npfCalqueNomsQueue.push(job);
-            pumpNpfCalqueNomsQueue();
-            return tile;
-        }
-    });
-    const options = {
-        pane: NPF_CALQUE_NOMS_PANE,
-        className: 'calque-noms-communes-tuiles',
-        tileSize: 256,
-        minZoom: NPF_CALQUE_NOMS_MIN_ZOOM,
-        maxNativeZoom: NPF_CALQUE_NOMS_NATIVE_MAX_ZOOM,
-        maxZoom: GLOBAL_MAX_ZOOM,
-        keepBuffer: 1,
-        updateWhenZooming: false,
-        updateWhenIdle: true,
-        noWrap: true
-    };
-    if (info && Array.isArray(info.bounds) && info.bounds.length === 4) {
-        options.bounds = L.latLngBounds([info.bounds[1], info.bounds[0]], [info.bounds[3], info.bounds[2]]);
-    }
-    const layer = new NpfCalqueNomsGridLayer(options);
-    layer.__npfCalqueNoms = true;
-    layer.on('tileunload', event => {
-        const job = event && event.tile && event.tile.__npfCalqueNomsJob;
-        if (job) job.cancelled = true;
-    });
-    layer.on('load', () => {
-        const count = Object.keys(layer._tiles || {}).length;
-        if (count > npfCalqueNomsStats.tuilesMax) npfCalqueNomsStats.tuilesMax = count;
-    });
-    return layer;
-}
-
-function ensureNpfCalqueNomsPane() {
-    if (!map || !map.createPane) return null;
-    let pane = map.getPane(NPF_CALQUE_NOMS_PANE);
-    if (!pane) {
-        pane = map.createPane(NPF_CALQUE_NOMS_PANE);
-        pane.style.zIndex = '420';
-        pane.style.pointerEvents = 'none';
-        pane.classList.add('calque-noms-communes-pane');
-    }
-    return pane;
-}
-
-function noteNpfCalqueNomsPeriod(shown) {
-    const periods = npfCalqueNomsStats.periodes;
-    const last = periods[periods.length - 1];
-    if (last && last.shown === shown && !last.end) return;
-    if (last && !last.end) last.end = Date.now();
-    periods.push({ shown, start: Date.now(), end: 0 });
-    while (periods.length > 40) periods.shift();
-}
-
-function sampleNpfCalqueNomsMemory(reason) {
-    const tiles = npfCalqueNomsLayer ? Object.keys(npfCalqueNomsLayer._tiles || {}).length : 0;
-    let heapMb = null;
-    try {
-        if (performance.memory && performance.memory.usedJSHeapSize) heapMb = Math.round(performance.memory.usedJSHeapSize / 104857.6) / 10;
-    } catch (_) {}
-    npfCalqueNomsStats.memoire.push({ t: Date.now(), reason, tiles, imagesMb: Math.round(tiles * 0.25 * 10) / 10, heapMb });
-    while (npfCalqueNomsStats.memoire.length > 60) npfCalqueNomsStats.memoire.shift();
-}
-
-/* Affiche ou retire le calque selon : installé et carte NPF-Q400 avec calque des noms affichée (v17.87 : plus de case). */
-function syncNpfCalqueNomsLayer(reason = 'sync') {
-    if (!map || typeof L === 'undefined') return;
-    const info = readNpfCalqueNomsInfo();
-    const wanted = !!info && isNpfCarteAvecNomsActive();
-    if (!info) {
-        if (npfCalqueNomsLayer) {
-            try { map.removeLayer(npfCalqueNomsLayer); } catch (_) {}
-            npfCalqueNomsLayer = null;
-        }
-        refreshNpfCalqueNomsUi();
-        return;
-    }
-    if (!npfCalqueNomsMapListener) {
-        npfCalqueNomsMapListener = true;
-        map.on('layeradd layerremove', event => {
-            if (event && event.layer instanceof L.GridLayer && !event.layer.__npfCalqueNoms) scheduleNpfCalqueNomsSync('changement-de-fond');
-        });
-    }
-    if (wanted && !npfCalqueNomsLayer) {
-        ensureNpfCalqueNomsPane();
-        /* v17.80 — base ouverte d'avance : la première lecture ne paie pas l'ouverture. */
-        openNpfCalqueNomsDb().catch(() => {});
-        npfCalqueNomsLayer = buildNpfCalqueNomsLayer(info);
-        npfCalqueNomsLayer.addTo(map);
-        noteNpfCalqueNomsPeriod(true);
-        sampleNpfCalqueNomsMemory(`affiché (${reason})`);
-    } else if (!wanted && npfCalqueNomsLayer) {
-        sampleNpfCalqueNomsMemory(`avant masquage (${reason})`);
-        try { map.removeLayer(npfCalqueNomsLayer); } catch (_) {}
-        npfCalqueNomsLayer = null;
-        npfCalqueNomsQueue.forEach(job => { job.cancelled = true; });
-        noteNpfCalqueNomsPeriod(false);
-        setTimeout(() => sampleNpfCalqueNomsMemory(`masqué (${reason})`), 1500);
-    } else if (!wanted && !npfCalqueNomsLayer) {
-        noteNpfCalqueNomsPeriod(false);
-    }
-    refreshNpfCalqueNomsUi();
-}
-
-function scheduleNpfCalqueNomsSync(reason) {
-    clearTimeout(npfCalqueNomsSyncTimer);
-    npfCalqueNomsSyncTimer = setTimeout(() => syncNpfCalqueNomsLayer(reason), 300);
-}
-
 /* Téléchargement de la carte (src/280) : avant d'effacer l'ancien calque des noms. */
 function prepareNpfCalqueNomsDownload() {
     try { localStorage.removeItem(NPF_CALQUE_NOMS_INFO_KEY); } catch (_) {}
     /* v17.88 — carte effacée (téléchargement complet, suppression, réinitialisation) : liste des morceaux oubliée. */
     try { localStorage.removeItem('npfCarteV11MorceauxV1'); localStorage.removeItem('npfCarteV11MajV1'); } catch (_) {}
     try { if (typeof npfCarteMajPlan !== 'undefined') npfCarteMajPlan = null; } catch (_) {}
-    if (npfCalqueNomsLayer) {
-        try { map.removeLayer(npfCalqueNomsLayer); } catch (_) {}
-        npfCalqueNomsLayer = null;
-    }
-    npfCalqueNomsQueue.forEach(job => { job.cancelled = true; });
-    closeNpfCalqueNomsDb();
+    npfCarteGpu.module?.libererBases();       // base fermée avant d'être effacée
     refreshNpfCalqueNomsUi();
 }
 
@@ -53348,7 +46267,6 @@ async function deleteNpfCalqueNomsWithMap() {
     if (await doesNpfIndexedDatabaseExist(NPF_CALQUE_NOMS_DB_NAME) !== false) {
         await deleteIndexedDatabaseWithTimeoutForNpf(NPF_CALQUE_NOMS_DB_NAME, 15000);
     }
-    syncNpfCalqueNomsLayer('carte supprimée');
 }
 
 function refreshNpfCalqueNomsUi() {
@@ -53417,18 +46335,6 @@ async function refreshNpfMapInstalledStatus({ checkServer = false } = {}) {
 function initNpfCalqueNomsCommunes() {
     removeNpfCalqueNomsOldKeys();
     refreshNpfCalqueNomsUi();
-    if (!readNpfCalqueNomsInfo()) return;
-    /* Calque installé : ajouté une fois la carte prête (fond déjà en place). */
-    let tries = 0;
-    const attempt = () => {
-        tries += 1;
-        if (typeof map !== 'undefined' && map && map.getPane && map.getPane('roadOverlayLabelPane')) {
-            syncNpfCalqueNomsLayer('démarrage');
-            return;
-        }
-        if (tries < 240) setTimeout(attempt, 500);
-    };
-    setTimeout(attempt, 1500);
 }
 
 if (document.readyState === 'loading') {
@@ -53450,47 +46356,10 @@ function appendNpfCalqueNomsDiagLines(lines) {
     /* v17.88 — morceaux V11 installés / à jour / à mettre à jour. */
     try { if (typeof describeNpfCarteMorceauxForDiag === 'function') lines.push(describeNpfCarteMorceauxForDiag()); } catch (_) {}
     if (!info) {
-        lines.push('Calque non installé : aucune couche, aucune lecture.');
+        lines.push('Calque non installé.');
         return;
     }
-    const s = npfCalqueNomsStats;
-    const sorted = s.durees.map(item => item.ms).sort((a, b) => a - b);
-    const pct = p => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : null);
-    lines.push('Installé : ' + info.tuiles + ' tuiles, version ' + info.version + ', base ' + NPF_CALQUE_NOMS_DB_NAME
-        + ' | toujours affiché sur V11 | couche ' + (npfCalqueNomsLayer ? 'présente' : 'absente'));
-    lines.push('Lectures : ' + s.lectures + ' (' + s.trouvees + ' images, ' + s.vides + ' sans nom) | erreurs ' + s.erreurs + ' | annulées ' + s.annulees
-        + ' | moyenne ' + (s.lectures ? (s.totalMs / s.lectures).toFixed(1) : '—') + ' ms | médiane ' + pct(0.5) + ' ms | 95 % ' + pct(0.95) + ' ms | max ' + s.maxMs + ' ms');
-    lines.push('Ouverture de la base (hors lectures) : ' + (s.ouvertures.length ? s.ouvertures.map(item => new Date(item.t).toLocaleTimeString('fr-FR') + ' ' + item.ms + ' ms').join(' ; ') : 'pas encore ouverte'));
-    lines.push('Lectures de plus de ' + NPF_CALQUE_NOMS_SLOW_READ_MS + ' ms (à comparer aux BLOCAGES JS de la même heure) : '
-        + (s.lentes.length ? s.lentes.map(item => new Date(item.t).toLocaleTimeString('fr-FR') + ' ' + item.ms + ' ms (zoom ' + item.z + ', ' + item.enAttente + ' en attente)').join(' ; ') : 'aucune'));
-    lines.push('Attente de la file du fond avant lecture : total ' + Math.round(s.attenteFondMs) + ' ms | max ' + s.maxAttenteFondMs + ' ms');
-    lines.push('Tuiles du calque en mémoire : max ' + s.tuilesMax + ' (≈ ' + (s.tuilesMax * 0.25).toFixed(1) + ' Mo d\'images décodées)');
-    lines.push('Mémoire (tuiles du calque · images décodées estimées · tas JS si le navigateur le donne) :');
-    if (!s.memoire.length) lines.push('   Aucun relevé.');
-    s.memoire.forEach(item => lines.push('   ' + new Date(item.t).toLocaleTimeString('fr-FR') + ' | ' + item.reason + ' | ' + item.tiles + ' tuiles · ' + item.imagesMb + ' Mo'
-        + (item.heapMb === null ? '' : ' · tas JS ' + item.heapMb + ' Mo')));
-    lines.push('Lectures du FOND pendant les périodes calque affiché / masqué (minutes entières) :');
-    let minutes = [];
-    try { minutes = Array.from(NPF_DIAG_DETAIL.state.readMinutes.values()); } catch (_) {}
-    const summary = shown => {
-        const values = [];
-        s.periodes.filter(p => p.shown === shown).forEach(p => {
-            const a = Math.floor(p.start / 60000);
-            const b = Math.floor((p.end || Date.now()) / 60000);
-            minutes.forEach(m => {
-                const index = Math.floor((m.at || 0) / 60000);
-                if (index >= a && index <= b) values.push(...(m.durations || []));
-            });
-        });
-        if (!values.length) return 'aucune lecture';
-        values.sort((x, y) => x - y);
-        return values.length + ' lectures · médiane ' + values[Math.floor(values.length / 2)] + ' ms · 95 % ' + values[Math.floor(values.length * 0.95)] + ' ms · max ' + values[values.length - 1] + ' ms';
-    };
-    lines.push('   calque affiché : ' + summary(true));
-    lines.push('   calque masqué : ' + summary(false));
-    lines.push('Périodes : ' + (s.periodes.length
-        ? s.periodes.map(p => (p.shown ? 'affiché ' : 'masqué ') + new Date(p.start).toLocaleTimeString('fr-FR') + '→' + (p.end ? new Date(p.end).toLocaleTimeString('fr-FR') : 'maintenant')).join(' ; ')
-        : 'aucune'));
+    lines.push('Installé : ' + info.tuiles + ' tuiles, version ' + info.version + ', base ' + NPF_CALQUE_NOMS_DB_NAME + ' | toujours affiché sur la V11, dessiné par la carte NG');
 }
 // =========================================================================
 // LOGIQUE DU CALCULATEUR DE MISSION
@@ -55549,7 +48418,7 @@ function initializeTeamChat() {
             interactive: true
         }).bindPopup(popupHtml);
 
-        if (npfCarteGpuActive) npfCarteGpuCalques.equipe.add(marker); else marker.addTo(map);       // v18.31 : dessinée par la carte GPU
+        npfCarteGpuCalques.equipe.add(marker);       // v18.31 : dessinée par la carte NG
         remoteLocationMarkers.set(payload.senderClientId, {
             marker,
             user,
@@ -60755,7 +53624,7 @@ async function executeMapLongPressAction(latlng) {
     });
 }
 
-/* v18.26 — règle inchangée, sortie de installMapFireLongPressDelay : la carte GPU (src/450) s'en sert aussi. */
+/* v18.26 — règle inchangée, sortie de installMapFireLongPressDelay : la carte NG (src/450) s'en sert aussi. */
 function isNpfAppuiLongCibleInteractive(target) {
     try {
         if (target?.closest?.('.sia-airspace-touch-surface')) return false;
@@ -61715,127 +54584,29 @@ function setSiaMapVrpVisible(visible) {
 
     siaMapVrpVisible = next;
     updateQuickSiaVrpToggleButton();
-    scheduleSiaLayerRefresh(
-        next ? 'quick-vrp-show' : 'quick-vrp-hide'
-    );
 }
 
-// v15.75 — tampon de rendu et cache de géométries pour limiter les reconstructions iPad.
-const SIA_RENDER_BOUNDS_PAD_RATIO = 0.25;
-const SIA_COMBINED_HEAVY_RENDER_PAD_RATIO = 0.04;
-const SIA_POINT_ONLY_RENDER_BOUNDS_PAD_RATIO = 0.80;
-/* v17.99 — points VFR (et terrains SIA) dessinés plus loin que l'écran, de cette fraction de l'écran au-delà de chaque
- * bord, même quand les zones n'ont qu'une petite marge (HT + Routes + zones : 0,04) : la partie qui entre en
- * glissant a déjà ses points. Choisie par mesure (CPU x6, Arles-Nîmes-Avignon-Istres, 5 NM, 3 passages contre la
- * v17.98) : 25 % = seule marge sans images lentes de plus pendant le glisser (35 % et 50 % : environ un tiers de plus) ;
- * les images des autres points et des zones de toucher dépassent l'écran de 35 % (renderers, padding 0.35). */
-const SIA_POINT_MARGIN_RATIO = 0.25;
 let siaRenderedCoverageBounds = null;
 let siaRenderedZoom = null;
 let siaRenderedSignature = '';
 let siaRenderedAirspaceFeatures = [];
 let siaZoomDependentLayers = [];
-let siaRenderedShowDesignatedPoints = null;
-let siaRenderedPointLabelsEnabled = null;
 
-/*
- * v16.87 — détail réel du contenu SIA visible.
- * Le simple compteur `siaLayers` ne permettait pas de savoir si la charge
- * provenait des zones, terrains, VRP, autres points ou décorations.
- */
-let siaRenderedDiagnosticCounts = {
-    zones: 0,
-    terrains: 0,
-    vrp: 0,
-    otherPoints: 0,
-    decorations: 0,
-    touchEntries: 0
-};
 
 let siaRefreshInProgress = false;
 let siaRefreshPendingReason = null;
-let siaRefreshCurrentReason = null;
-let siaRefreshScheduledReason = null;
 /*
  * Fluidité iPad : pendant un pan, Leaflet déplace le rendu existant sans
  * reconstruire le SIA. Les décorations dépendantes de l'écran sont recalculées
  * seulement après la fin du geste et après une courte période d'inactivité.
  */
 let siaMoveDecorationRefreshTimer = null;
-/*
- * v16.87 — 560 ms était trop court sur iPad : lors de petits déplacements
- * successifs, les bandes/libellés pouvaient être reconstruits entre deux gestes.
- * On exige désormais une vraie période de stabilité, puis on vérifie à nouveau
- * juste avant de commencer le travail.
- */
-const SIA_MOVE_DECORATION_IDLE_MS = 950;
-const SIA_DECORATION_STABLE_RECHECK_MS = 180;
-let siaLastMapMotionAt = 0;
-let siaLastDecorationViewKey = '';
 
-function markSiaDecorationMapMotion() {
-    siaLastMapMotionAt = NPF_STARTUP_DIAGNOSTIC.now();
-}
-
-function getSiaDecorationViewKey() {
-    if (!map) return '';
-    try {
-        const bounds = map.getBounds();
-        const round = value => Number(value).toFixed(4);
-        return [
-            map.getZoom(),
-            round(bounds.getSouth()),
-            round(bounds.getWest()),
-            round(bounds.getNorth()),
-            round(bounds.getEast()),
-            String(siaRenderedSignature || ''),
-            Number(siaRenderedAirspaceFeatures?.length || 0)
-        ].join('|');
-    } catch (_) {
-        return '';
-    }
-}
-
-/* v16.32 — décorations SIA construites par petits lots pour ne plus figer WebKit. */
-/* v16.70 — budget temporel plutôt qu'un nombre fixe de zones : une géométrie
- * complexe peut coûter beaucoup plus cher que deux géométries simples. */
-const SIA_DECORATION_TIME_BUDGET_MS = 9;
 const SIA_DECORATION_VIEW_PAD_RATIO = 0.015;
 const SIA_DECORATION_LIGHTWEIGHT_SCALE_NM = 10;
 const SIA_TOUCH_SURFACE_BATCH_SIZE = 24;
 const SIA_TOUCH_SURFACE_LIGHTWEIGHT_BATCH_SIZE = 512;
 let siaDecorationProgressiveRun = 0;
-/*
- * v16.34 — garde one-shot : certains ajustements Leaflet de fin de démarrage
- * émettent un moveend sans movestart utilisateur juste après startup-prefs.
- * Ne pas relancer une deuxième fois les mêmes décorations dans ce cas.
- */
-let siaStartupPassiveMoveendGuardUntil = 0;
-const SIA_STARTUP_PASSIVE_MOVEEND_GUARD_MS = 2500;
-/* v16.57 — tant que startup-prefs est programmé, un moveend passif de démarrage
- * ne doit pas lancer une seconde reconstruction SIA sur la même vue. */
-let siaStartupInitialRefreshPending = false;
-/* v16.58 — empêche moveend de lancer un rendu intermédiaire pendant un zoom. */
-let siaZoomGestureActive = false;
-/* v17.99 (2e commit, choix de Bastien du 17/11) — points VFR masqués SEULEMENT pendant un zoom (pincement, boutons, double
- * toucher), comme en v17.98 : panes en display:none (aucun dessin pendant le zoom) ; les calques restent en mémoire, à
- * leurs coordonnées, et réapparaissent dès la fin du zoom (zoomend), jusqu'au remplacement d'un seul coup (src/350). */
-let siaPointPanesHiddenForZoom = false;
-function setSiaPointPanesHiddenForZoom(hidden) {
-    siaPointPanesHiddenForZoom = !!hidden;
-    ['siaPointPane', 'siaPointTouchPane'].forEach(name => {
-        try {
-            const pane = map && map.getPane ? map.getPane(name) : null;
-            if (!pane) return;
-            pane.style.display = hidden ? 'none' : '';
-            pane.style.visibility = hidden ? 'hidden' : 'visible';
-        } catch (_) {}
-    });
-}
-/* v16.62 — lorsqu'un zoom out HT+Routes est en cours, le moveend associé ne
- * doit pas déclencher un rendu SIA avant la vue finale stabilisée. */
-let siaHeavyZoomFinalRefreshPending = false;
-let siaHeavyZoomObservedPromise = null;
 /* Ancien préchargement conservé pour compatibilité mais non déclenché pendant le pan. */
 let siaMovePreloadLastTriggerAt = 0;
 const SIA_MOVE_PRELOAD_MIN_INTERVAL_MS = 400;
@@ -62201,97 +54972,6 @@ function siaBoundsFullyContains(outer, inner) {
     }
 }
 
-function armSiaStartupPassiveMoveendGuard() {
-    siaStartupPassiveMoveendGuardUntil = NPF_STARTUP_DIAGNOSTIC.now()
-        + SIA_STARTUP_PASSIVE_MOVEEND_GUARD_MS;
-}
-
-function consumeSiaStartupPassiveMoveendGuard() {
-    if (!siaStartupPassiveMoveendGuardUntil) return false;
-    const now = NPF_STARTUP_DIAGNOSTIC.now();
-    const active = now <= siaStartupPassiveMoveendGuardUntil;
-    siaStartupPassiveMoveendGuardUntil = 0;
-    return active;
-}
-
-function cancelObsoleteSiaMapMotionWork(reason = 'gps-contained') {
-    const mapMotionReasons = new Set([
-        'gps-follow',
-        'moveend',
-        'move-preload',
-        'moveend-refresh-contained',
-        'moveend-contained'
-    ]);
-
-    clearTimeout(siaMoveDecorationRefreshTimer);
-    siaMoveDecorationRefreshTimer = null;
-    siaDecorationProgressiveRun += 1;
-
-    if (mapMotionReasons.has(String(siaRefreshScheduledReason || '')) && siaRefreshTimer) {
-        clearTimeout(siaRefreshTimer);
-        siaRefreshTimer = null;
-        siaRefreshScheduledReason = null;
-    }
-    if (mapMotionReasons.has(String(siaRefreshPendingReason || ''))) {
-        siaRefreshPendingReason = null;
-    }
-    if (mapMotionReasons.has(String(siaRefreshCurrentReason || ''))) {
-        window.__npfSiaRefreshGeneration = (Number(window.__npfSiaRefreshGeneration) || 0) + 1;
-    }
-
-    npfDiagSiaInteraction(
-        'SIA GPS',
-        `raison=${reason} · aucun traitement SIA`,
-        { totalMs: 0 }
-    );
-}
-
-/* v16.57 — un changement de zoom rend obsolète TOUT travail SIA calculé
- * pour l'ancienne projection, quel qu'en soit le motif d'origine. */
-function cancelAllSiaWorkForZoomStart() {
-    clearTimeout(siaRefreshTimer);
-    siaRefreshTimer = null;
-    siaRefreshScheduledReason = null;
-    siaRefreshPendingReason = null;
-    clearTimeout(siaMoveDecorationRefreshTimer);
-    siaMoveDecorationRefreshTimer = null;
-    siaDecorationProgressiveRun += 1;
-    window.__npfSiaRefreshGeneration = (Number(window.__npfSiaRefreshGeneration) || 0) + 1;
-
-    /*
-     * v16.70 — bandes intérieures et libellés dépendent directement de la
-     * projection écran. Ils ne doivent jamais survivre au début d'un zoom :
-     * lors d'un zoom-out ils se tassent sinon au centre avant la reconstruction
-     * finale. Les contours principaux peuvent, eux, rester en double-buffer.
-     */
-    clearSiaZoomDependentLayers();
-    /* v17.52 — les bordures dépendent aussi de la projection : retirées au début du zoom. */
-    try { clearSiaInnerBands(); } catch (_) {}
-
-    /* v16.58 — ne plus transporter un ancien jeu de centaines de calques SIA
-     * pendant un zoom out. Sous charge combinée, ou dès que le rendu SIA est
-     * déjà volumineux, on libère l'ancien groupe au début du geste. Le rendu
-     * final sera reconstruit une seule fois au zoomend. */
-    const renderedZoneCount = Array.isArray(siaRenderedAirspaceFeatures)
-        ? siaRenderedAirspaceFeatures.length
-        : 0;
-    const releaseOldSiaNow = !!(
-        siaMapAirspacesVisible
-        && renderedZoneCount > 0
-        && (showRoadOverlayLayer || showHighVoltageLinesLayer || renderedZoneCount >= 120)
-    );
-    if (releaseOldSiaNow) {
-        /* v17.99 — zones et libellés libérés comme avant ; les points VFR restent affichés pendant le pincement. */
-        clearSiaRenderedLayers({ keepPoints: true });
-    }
-
-    npfDiagSiaInteraction(
-        'SIA ZOOM',
-        `raison=zoomstart · génération précédente invalidée · ancien-rendu=${releaseOldSiaNow ? 'libéré' : 'conservé'} · courant=${String(siaRefreshCurrentReason || 'aucun')}`,
-        { totalMs: 0, zonesAvant: renderedZoneCount }
-    );
-}
-
 function scheduleSiaMovePreloadRefresh() {
     if (!map || !hasAnyEnabledSiaFilter() || !siaRenderedCoverageBounds) return;
 
@@ -62323,48 +55003,8 @@ function scheduleSiaMovePreloadRefresh() {
     const now = Date.now();
     if ((now - siaMovePreloadLastTriggerAt) < SIA_MOVE_PRELOAD_MIN_INTERVAL_MS) return;
     siaMovePreloadLastTriggerAt = now;
-    scheduleSiaLayerRefresh('move-preload');
 }
 
-function scheduleSiaCoverageRefresh(reason = 'moveend') {
-    if (!map || !hasAnyEnabledSiaFilter()) return;
-    const currentBounds = map.getBounds();
-    const currentZoom = map.getZoom();
-    const signature = getSiaRenderSignature();
-    const contained = !!(
-        siaRenderedCoverageBounds
-        && siaRenderedZoom === currentZoom
-        && siaRenderedSignature === signature
-        && siaBoundsFullyContains(siaRenderedCoverageBounds, currentBounds)
-    );
-
-    /*
-     * v16.55 — suivi GPS dans une couverture déjà valide = ZÉRO travail SIA.
-     * Pas de profil, pas de décorations, pas de scan points/zones. Les calques
-     * existants suivent nativement le déplacement Leaflet.
-     */
-    if (reason === 'gps-follow' && contained) {
-        cancelObsoleteSiaMapMotionWork('gps-follow-contained');
-        return;
-    }
-
-    if (contained) {
-        /*
-         * v16.70 — couverture, zoom et filtres inchangés : ZÉRO recalcul.
-         * Les contours, bandes et libellés sont déjà des calques Leaflet et
-         * suivent nativement le pan. Ne plus lancer la redécoration différée
-         * qui pouvait reprendre 0,5–1,3 s après chaque déplacement contenu.
-         */
-        cancelObsoleteSiaMapMotionWork('moveend-contained-v16.70-zero-work');
-        return;
-    }
-
-    /*
-     * GPS hors couverture : recalcul uniquement parce que la couverture est
-     * réellement devenue insuffisante. Aucun throttle artificiel de 12 s.
-     */
-    scheduleSiaLayerRefresh(reason);
-}
 
 function updateSiaProfileMapZonesToggleButton() {
     const hidden = !siaMapAirspacesVisible;
@@ -62421,7 +55061,6 @@ function setSiaMapAirspacesVisible(visible) {
             siaRefreshPendingReason = null;
         }
     }
-    scheduleSiaLayerRefresh(next ? 'profile-show-map-zones' : 'profile-hide-map-zones');
 }
 
 /*
@@ -62742,61 +55381,6 @@ function ensureSiaMapPanes() {
     }
 }
 
-/*
- * v17.70 — la zone sélectionnée (coloration + fenêtre) n'est plus oubliée quand les couches SIA sont
- * libérées ou redessinées (zoom, seuils, suivi) : sa coloration est dans une couche à part et ne
- * disparaît qu'à la fermeture de sa fenêtre. Seule la suppression des données efface la sélection.
- */
-/* v17.99 — ne garder dans un groupe SIA que les points VFR / terrains (siaPointPane) et leurs zones de toucher
- * (siaPointTouchPane) ; zones, surfaces tactiles des zones et libellés sont retirés. Les points gardés restent à
- * leur position géographique jusqu'au remplacement d'un seul coup par le nouveau dessin (src/350). */
-function keepOnlySiaPointLayers(group) {
-    if (!group) return;
-    const toRemove = [];
-    group.eachLayer(layer => {
-        const pane = layer?.options?.pane;
-        if (pane !== 'siaPointPane' && pane !== 'siaPointTouchPane') toRemove.push(layer);
-    });
-    toRemove.forEach(layer => { try { group.removeLayer(layer); } catch (_) {} });
-}
-
-function clearSiaRenderedLayers(options = {}) {
-    siaRenderedCoverageBounds = null;
-    siaRenderedZoom = null;
-    siaRenderedSignature = '';
-    siaRenderedAirspaceFeatures = [];
-    siaZoomDependentLayers = [];
-    siaRenderedShowDesignatedPoints = null;
-    siaRenderedPointLabelsEnabled = null;
-    siaRenderedDiagnosticCounts = {
-        zones: 0,
-        terrains: 0,
-        vrp: 0,
-        otherPoints: 0,
-        decorations: 0,
-        touchEntries: 0
-    };
-    siaLastDecorationViewKey = '';
-    siaSelectedCtrTouchLayer = null;
-    if (options.clearSelection === true) {
-        clearSiaSelectionHighlight();
-        siaSelectedCtrKey = null;
-        siaSelectedAirspaceItem = null;
-        siaSelectedAirspaceGeometry = null;
-    }
-    siaAirspaceTouchEntries = [];
-    if (siaLayerGroup) {
-        /* v17.99 — keepPoints : début de zoom sous charge, les points VFR restent affichés. */
-        if (options.keepPoints === true) {
-            try { keepOnlySiaPointLayers(siaLayerGroup); } catch (_) {}
-        } else {
-            try { siaLayerGroup.clearLayers(); } catch (_) {}
-        }
-    }
-    /* v17.52 — bordures dans leur calque à part. */
-    try { clearSiaInnerBands(); } catch (_) {}
-}
-
 function normalizeSiaFilterCounts(dataset) {
     const counts = new Map();
     const add = (key) => counts.set(key, (counts.get(key) || 0) + 1);
@@ -63002,7 +55586,6 @@ function ensureSiaFilterModal() {
             input.checked = true;
             setSiaFilterEnabled(input.dataset.siaFilterKey, true);
         });
-        scheduleSiaLayerRefresh('filters-all');
     });
 
     modal.querySelector('#sia-filter-hide-all')?.addEventListener('click', () => {
@@ -63010,7 +55593,6 @@ function ensureSiaFilterModal() {
             input.checked = false;
             setSiaFilterEnabled(input.dataset.siaFilterKey, false);
         });
-        scheduleSiaLayerRefresh('filters-none');
     });
 
     const altitudeFilterInput = modal.querySelector('#sia-filter-hide-above-fl115');
@@ -63018,7 +55600,6 @@ function ensureSiaFilterModal() {
         altitudeFilterInput.checked = isSiaHideAboveFl115Enabled();
         altitudeFilterInput.addEventListener('change', () => {
             setSiaHideAboveFl115Enabled(altitudeFilterInput.checked);
-            scheduleSiaLayerRefresh('altitude-filter-change');
             scheduleSiaProfileRefresh('altitude-filter-change');
         });
     }
@@ -63027,7 +55608,6 @@ function ensureSiaFilterModal() {
         const input = event.target?.closest?.('input[data-sia-filter-key]');
         if (!input) return;
         setSiaFilterEnabled(input.dataset.siaFilterKey, input.checked);
-        scheduleSiaLayerRefresh('filter-change');
     });
 
     return modal;
@@ -63078,7 +55658,6 @@ async function openSiaFilterDialog() {
         });
         renderSiaFilterModal(dataset);
         await refreshSiaManagementStatus();
-        scheduleSiaLayerRefresh('filter-open');
     } catch (error) {
         console.error('[SIA] Ouverture filtres impossible:', error);
         if (container) {
@@ -63630,328 +56209,6 @@ function buildSiaPointPopup(item) {
     `;
 }
 
-function getVisibleBaseTileLoadStateForSia() {
-    if (!map || !baseTileLayer) return { total: 0, loaded: 0, tileZoomReady: true };
-
-    try {
-        const layerContainer = baseTileLayer.getContainer?.();
-        const mapContainer = map.getContainer?.();
-        if (!layerContainer || !mapContainer) {
-            return { total: 0, loaded: countVisibleLoadedBaseTiles(), tileZoomReady: true };
-        }
-
-        const mapRect = mapContainer.getBoundingClientRect();
-        const tiles = layerContainer.querySelectorAll('img.leaflet-tile');
-        let total = 0;
-        let loaded = 0;
-
-        tiles.forEach(tile => {
-            if (!tile || tile.style.display === 'none') return;
-            const rect = tile.getBoundingClientRect();
-            if (
-                rect.width <= 1
-                || rect.height <= 1
-                || rect.right <= mapRect.left
-                || rect.left >= mapRect.right
-                || rect.bottom <= mapRect.top
-                || rect.top >= mapRect.bottom
-            ) {
-                return;
-            }
-
-            total += 1;
-            if (
-                tile.classList.contains('leaflet-tile-loaded')
-                || (tile.complete && Number(tile.naturalWidth) > 0)
-            ) {
-                loaded += 1;
-            }
-        });
-
-        const layerZoom = Number(baseTileLayer._tileZoom);
-        const mapZoom = Number(map.getZoom?.());
-        /*
-         * v17.41 — le zoom des tuiles est comparé au zoom que le fond peut
-         * réellement fournir : zoom de la carte plafonné au zoom natif du fond.
-         * Un fond qui agrandit ses tuiles (OACI 1/500 000 : tuiles jusqu'au
-         * zoom 10, affichage jusqu'au 11) garde ses tuiles au zoom 10 ; la
-         * comparaison au zoom de la carte ne devenait alors jamais vraie.
-         * Sans agrandissement (NPF-Q400 et autres fonds), rien ne change.
-         */
-        const nativeMaxZoom = Number(baseTileLayer.options?.maxNativeZoom);
-        const nativeMinZoom = Number(baseTileLayer.options?.minNativeZoom);
-        let expectedTileZoom = mapZoom;
-        if (Number.isFinite(nativeMaxZoom) && expectedTileZoom > nativeMaxZoom) {
-            expectedTileZoom = nativeMaxZoom;
-        }
-        if (Number.isFinite(nativeMinZoom) && expectedTileZoom < nativeMinZoom) {
-            expectedTileZoom = nativeMinZoom;
-        }
-        const tileZoomReady = !Number.isFinite(layerZoom)
-            || !Number.isFinite(mapZoom)
-            || Math.abs(layerZoom - expectedTileZoom) < 0.001;
-
-        return { total, loaded, tileZoomReady };
-    } catch (_) {
-        return { total: 0, loaded: countVisibleLoadedBaseTiles(), tileZoomReady: true };
-    }
-}
-
-function shouldSiaWaitForBaseMap(reason) {
-    return reason === 'moveend'
-        || reason === 'zoomend'
-        || reason === 'startup-prefs'
-        || reason === 'profile-show-map-zones'
-        || reason === 'filters-all'
-        || reason === 'filter-change'
-        || reason === 'altitude-filter-change'
-        || reason === 'filter-open'
-        || reason === 'management-check';
-}
-
-async function waitForBaseMapBeforeSiaRefresh(reason, refreshGeneration) {
-    if (!shouldSiaWaitForBaseMap(reason) || !map || !baseTileLayer) return;
-
-    const isFilterActivation = reason === 'profile-show-map-zones'
-        || reason === 'filters-all'
-        || reason === 'filter-change'
-        || reason === 'altitude-filter-change'
-        || reason === 'filter-open'
-        || reason === 'management-check';
-
-    if (isFilterActivation) {
-        const ready = await waitForNpfLayerActivationTileWindow(`SIA:${reason}`, {
-            maxWaitMs: 12000,
-            isCancelled: () => {
-                try {
-                    throwIfSiaRefreshObsolete(refreshGeneration);
-                    return false;
-                } catch (_) {
-                    return true;
-                }
-            }
-        });
-        throwIfSiaRefreshObsolete(refreshGeneration);
-        if (!ready) {
-            const error = new Error('Priorité tuiles SIA');
-            error.name = SIA_REFRESH_ABORT_ERROR_NAME;
-            throw error;
-        }
-        return;
-    }
-
-    const directNpfOffline = !!(
-        offlineTilesMode
-        && typeof isNpfOfflinePackSelection === 'function'
-        && isNpfOfflinePackSelection()
-    );
-    const maxWaitMs = directNpfOffline ? 6500 : 1000;
-    const pollMs = directNpfOffline ? 90 : 70;
-    const startedAt = NPF_STARTUP_DIAGNOSTIC.now();
-    let stablePasses = 0;
-
-    while (true) {
-        throwIfSiaRefreshObsolete(refreshGeneration);
-
-        const state = getVisibleBaseTileLoadStateForSia();
-        const readsIdle = !directNpfOffline || (
-            Number(directOfflineNpfActiveReads || 0) === 0
-            && Number(directOfflineNpfReadQueue?.length || 0) === 0
-        );
-        const allVisibleTilesReady = state.total > 0
-            && state.loaded >= state.total
-            && state.tileZoomReady
-            && readsIdle;
-
-        if (allVisibleTilesReady) {
-            stablePasses += 1;
-            if (stablePasses >= 2) {
-                await yieldSiaRefreshToMap(refreshGeneration);
-                return;
-            }
-        } else {
-            stablePasses = 0;
-        }
-
-        if (NPF_STARTUP_DIAGNOSTIC.now() - startedAt >= maxWaitMs) {
-            await yieldSiaRefreshToMap(refreshGeneration);
-            return;
-        }
-
-        await new Promise(resolve => setTimeout(resolve, pollMs));
-    }
-}
-
-function scheduleSiaLayerRefresh(reason = 'unspecified') {
-    /* v18.26 — carte GPU affichée : calque SIA en pause ; repris au retour (src/450). */
-    if (npfCarteGpuActive) return;
-    clearTimeout(siaRefreshTimer);
-    siaRefreshScheduledReason = String(reason || 'unspecified');
-
-    /*
-     * v15.83 — après un geste carte, le SIA ne repart plus sur un chronomètre
-     * arbitraire. Il attend l'état visuel réel des tuiles de fond.
-     */
-    const delay = shouldSiaWaitForBaseMap(reason) ? 40 : 120;
-    const scheduledGeneration = getSiaRefreshGeneration();
-
-    siaRefreshTimer = setTimeout(async () => {
-        siaRefreshTimer = null;
-        siaRefreshScheduledReason = null;
-        /* v17.49 — suivi GPS : pas de reconstruction SIA pendant un geste carte ;
-         * une seule vérification de couverture à la reprise. */
-        if (reason === 'gps-follow' && deferNpfWorkDuringMapGesture('sia', () => scheduleSiaCoverageRefresh('gps-follow'))) {
-            return;
-        }
-        try {
-            await waitForBaseMapBeforeSiaRefresh(reason, scheduledGeneration);
-            throwIfSiaRefreshObsolete(scheduledGeneration);
-            await refreshSiaLayers(reason);
-        } catch (error) {
-            if (error?.name === SIA_REFRESH_ABORT_ERROR_NAME) return;
-            console.warn('[SIA] Rafraîchissement impossible:', reason, error);
-        }
-    }, delay);
-}
-
-async function refreshSiaLayers(reason = 'manual') {
-    if (!map) return;
-    ensureSiaMapPanes();
-
-    if (!hasAnyEnabledSiaFilter()) {
-        clearSiaRenderedLayers();
-        return;
-    }
-
-    const dataset = await ensureSiaDatasetLoaded({
-        full: true,
-        reason: 'ancien-refresh-zones-sia'
-    });
-    if (!siaLayerGroup) {
-        siaLayerGroup = L.layerGroup().addTo(map);
-    }
-    siaLayerGroup.clearLayers();
-
-    const bounds = map.getBounds();
-    const zoom = map.getZoom();
-    let rendered = 0;
-
-    const visibleAirspaceFeatures = [];
-    for (const item of dataset.airspaces || []) {
-        if (!isSiaFilterEnabled(getSiaEffectiveFilterKey(item))) continue;
-        if (shouldHideSiaAirspaceAboveFl115(item)) continue;
-
-        // v15.57 — les parents techniques TMA issus d'un Adg/UNION ne sont ni
-        // dessinés ni proposés à la sélection. Les vrais secteurs restent.
-        if (isSiaTechnicalTmaUnionParent(item)) continue;
-        if (isSiaTechnicalSivParent(item, dataset)) continue;
-
-        if (!item.g) continue;
-        if (!siaBoundsIntersects(item.b, bounds)) continue;
-
-        const geometry = siaCompactGeometryToGeoJson(item.g);
-        if (!geometry) continue;
-
-        visibleAirspaceFeatures.push({
-            type: 'Feature',
-            properties: { siaItem: item },
-            geometry
-        });
-    }
-
-    if (visibleAirspaceFeatures.length) {
-        const airspaceLayer = L.geoJSON(
-            { type: 'FeatureCollection', features: visibleAirspaceFeatures },
-            {
-                pane: 'siaAirspacePane',
-                renderer: siaAirspaceRenderer,
-                style: feature => getSiaAirspaceStyle(feature.properties.siaItem),
-                pointToLayer: (feature, latlng) => {
-                    const style = getSiaAirspaceStyle(feature.properties.siaItem);
-                    return L.circleMarker(latlng, {
-                        pane: 'siaAirspacePane',
-                        renderer: siaAirspaceRenderer,
-                        radius: 5,
-                        color: style.color,
-                        weight: 2,
-                        fillColor: style.color,
-                        fillOpacity: 0.85
-                    });
-                },
-                onEachFeature: (feature, layer) => {
-                    layer.bindPopup(
-                        buildSiaAirspacePopup(feature.properties.siaItem),
-                        { maxWidth: 340 }
-                    );
-                }
-            }
-        );
-        airspaceLayer.addTo(siaLayerGroup);
-        rendered += visibleAirspaceFeatures.length;
-    }
-
-    const pointBounds = bounds.pad(0.04);
-
-    for (const item of dataset.terrain || []) {
-        if (!isSiaFilterEnabled(getSiaEffectiveFilterKey(item))) continue;
-        const latlng = L.latLng(Number(item.x), Number(item.y));
-        if (!pointBounds.contains(latlng)) continue;
-
-        const marker = L.circleMarker(latlng, {
-            ...getSiaTerrainMarkerStyle(item),
-            pane: 'siaPointPane',
-            renderer: siaPointRenderer
-        });
-        marker.bindPopup(buildSiaTerrainPopup(item), { maxWidth: 320 });
-        if (zoom >= 8 && item.c) {
-            marker.bindTooltip(escapeHtml(item.c), {
-                permanent: true,
-                direction: 'right',
-                offset: [5, 0],
-                className: 'sia-point-label sia-terrain-label'
-            });
-        }
-        marker.addTo(siaLayerGroup);
-        rendered += 1;
-    }
-
-    for (const item of dataset.points || []) {
-        if (!isSiaFilterEnabled(getSiaEffectiveFilterKey(item))) continue;
-        if (item.k === 'dpn:VRP' && !siaMapVrpVisible) continue;
-        const latlng = L.latLng(Number(item.x), Number(item.y));
-        if (!pointBounds.contains(latlng)) continue;
-
-        const marker = L.circleMarker(latlng, {
-            ...getSiaPointMarkerStyle(item),
-            pane: 'siaPointPane',
-            renderer: siaPointRenderer
-        });
-        marker.bindPopup(buildSiaPointPopup(item), { maxWidth: 320 });
-        if (item.k === 'dpn:VRP') {
-            marker.on('popupopen', () => marker.setPopupContent(buildSiaPointPopup(item)));
-        }
-
-        const label = item.k === 'dpn:VRP'
-            ? String(item.d || '').trim()
-            : String(item.d || item.c || '').trim();
-        if (zoom >= 8 && label && item.k !== 'dpn:ADHP') {
-            marker.bindTooltip(escapeHtml(label), {
-                permanent: true,
-                direction: 'right',
-                offset: [5, 0],
-                className: `sia-point-label ${item.k === 'dpn:VRP' ? 'sia-vrp-label' : ''}`
-            });
-        }
-        marker.addTo(siaLayerGroup);
-        rendered += 1;
-    }
-
-    const footer = document.getElementById('sia-filter-footer-status');
-    if (footer) {
-        footer.textContent = `${rendered} objet${rendered > 1 ? 's' : ''} SIA affiché${rendered > 1 ? 's' : ''} dans la zone visible.`;
-    }
-}
-
 /* v17.69 — cycle AIRAC des données SIA avec sa date d'effet (ex. « 10/26 du 01/10/2026 »). */
 function formatSiaAiracWithDate(meta) {
     const airac = String(meta?.airac || '').trim();
@@ -64016,7 +56273,6 @@ function bindSiaManagementButtons() {
                     });
                     alert(`Données SIA initialisées : AIRAC ${formatSiaAiracWithDate(SIA_EMBEDDED_META)} v${SIA_EMBEDDED_META.datasetVersion}.`);
                 }
-                scheduleSiaLayerRefresh('management-check');
             } catch (error) {
                 console.error('[SIA] Initialisation impossible:', error);
                 alert(`Initialisation SIA impossible : ${error.message || error}`);
@@ -64039,7 +56295,6 @@ function bindSiaManagementButtons() {
                 await siaDbDelete(SIA_META_KEY);
                 siaDataset = null;
                 siaDatasetLoadPromise = null;
-                clearSiaRenderedLayers({ clearSelection: true });
                 await refreshSiaManagementStatus();
             } catch (error) {
                 console.error('[SIA] Suppression impossible:', error);
@@ -64874,6 +57129,23 @@ function setSiaProfileOpen(open) {
     }
 }
 
+/*
+ * v18.34 — poignée du bas : GLISSÉE vers le haut (35 points ou plus) = profil, comme avant ; TOUCHÉE sans bouger = boutons masqués, touchée
+ * de nouveau = boutons revenus. Restent visibles : bandeaux BINGO et destination, poignée avec l'échelle, « Survolée ». Rien n'est
+ * enregistré : les boutons sont toujours là à l'ouverture.
+ */
+const NPF_POIGNEE_GLISSE_PX = 35;
+const NPF_POIGNEE_TOUCHE_PX = 12;
+function basculerNpfBoutons(masquer = !document.body.classList.contains('npf-boutons-masques')) {
+    document.body.classList.toggle('npf-boutons-masques', masquer);
+    document.getElementById('sia-profile-swipe-handle')?.setAttribute('aria-pressed', String(masquer));
+    try { npfMeteoBarrePlacer(); } catch (_) {}
+}
+function finirNpfGestePoignee(dx, dy) {
+    if (dy <= -NPF_POIGNEE_GLISSE_PX) setSiaProfileOpen(true);
+    else if (Math.abs(dx) <= NPF_POIGNEE_TOUCHE_PX && Math.abs(dy) <= NPF_POIGNEE_TOUCHE_PX) basculerNpfBoutons();
+}
+
 function initializeSiaAirspaceProfileUi() {
     const button = document.getElementById('sia-profile-button');
     const panel = document.getElementById('sia-profile-panel');
@@ -64940,41 +57212,34 @@ function initializeSiaAirspaceProfileUi() {
         swipeHandle.dataset.profileSwipeBound = '1';
         swipeHandle.hidden = siaProfileOpen;
 
-        let startY = null;
-        let lastY = null;
-
-        const resetSwipe = () => {
-            startY = null;
-            lastY = null;
+        let depart = null, dernier = null;
+        const point = p => [Number(p.clientX), Number(p.clientY)];
+        const finir = () => {
+            if (depart && dernier) finirNpfGestePoignee(dernier[0] - depart[0], dernier[1] - depart[1]);
+            depart = dernier = null;
         };
-
         swipeHandle.addEventListener('touchstart', event => {
-            if (event.touches?.length !== 1) return;
-            startY = Number(event.touches[0].clientY);
-            lastY = startY;
+            depart = dernier = event.touches.length === 1 ? point(event.touches[0]) : null;
             event.preventDefault();
         }, { passive: false });
-
         swipeHandle.addEventListener('touchmove', event => {
-            if (startY === null || event.touches?.length !== 1) return;
-            lastY = Number(event.touches[0].clientY);
+            if (depart && event.touches.length === 1) dernier = point(event.touches[0]);
             event.preventDefault();
         }, { passive: false });
+        swipeHandle.addEventListener('touchend', event => { finir(); event.preventDefault(); }, { passive: false });
+        swipeHandle.addEventListener('touchcancel', () => { depart = dernier = null; }, { passive: true });
 
-        swipeHandle.addEventListener('touchend', event => {
-            const endY = lastY;
-            if (startY !== null && Number.isFinite(endY) && endY - startY <= -35) {
-                setSiaProfileOpen(true);
-            }
-            resetSwipe();
+        /* PC : mêmes règles à la souris ; clavier : bascule des boutons. */
+        swipeHandle.addEventListener('mousedown', event => {
+            if (event.button !== 0) return;
+            depart = dernier = point(event);
+            window.addEventListener('mouseup', fin => { dernier = point(fin); finir(); }, { once: true });
             event.preventDefault();
-        }, { passive: false });
-
-        swipeHandle.addEventListener('touchcancel', resetSwipe, { passive: true });
+        });
         swipeHandle.addEventListener('click', event => {
             event.preventDefault();
             event.stopPropagation();
-            setSiaProfileOpen(true);
+            if (event.detail === 0) basculerNpfBoutons();
         });
     }
 
@@ -65070,21 +57335,12 @@ function initializeSiaSystem() {
 
     if (map && !map.__npfSiaEventsBound) {
         map.__npfSiaEventsBound = true;
-        /*
-         * v15.91 — précharger avant de sortir du tampon pendant le déplacement,
-         * puis repositionner/recharger proprement à la fin du geste.
-         */
+        /* DIAG des déplacements et des zooms. */
         let npfDiagMoveSample = null;
         let npfDiagZoomStartedAt = 0;
 
         map.on('movestart', () => {
-            markSiaDecorationMapMotion();
             const gpsFollowPan = isNpfGpsFollowProgrammaticPan();
-            if (!gpsFollowPan) {
-                clearTimeout(siaMoveDecorationRefreshTimer);
-                siaMoveDecorationRefreshTimer = null;
-                siaDecorationProgressiveRun += 1;
-            }
             const now = NPF_STARTUP_DIAGNOSTIC.now();
             /*
              * v17.33 — DIAG D1 : aucun instantané pour un recentrage GPS
@@ -65143,9 +57399,6 @@ function initializeSiaSystem() {
             );
         });
         map.on('moveend', () => {
-            markSiaDecorationMapMotion();
-            /* v17.52 — B4 / B5 : zones entrées à l'écran (glisser ou suivi GPS). */
-            try { scheduleSiaInnerBandsSync('moveend'); } catch (_) {}
             const sample = npfDiagMoveSample;
             npfDiagMoveSample = null;
             if (sample) {
@@ -65164,8 +57417,8 @@ function initializeSiaSystem() {
                     gaps250: Number(sample.gaps250 || 0),
                     tileQueueMaxPendantPan: Number(sample.maxReadsQueued || 0),
                     tileActiveMaxPendantPan: Number(sample.maxReadsActive || 0),
-                    leafletLayersDebut: Number(sample.startSnapshot?.leafletLayers || 0),
-                    leafletLayersFin: Number(endSnapshot?.leafletLayers || 0),
+                    leafletLayersDebut: Number(sample.startSnapshot?.objetsPoses || 0),
+                    leafletLayersFin: Number(endSnapshot?.objetsPoses || 0),
                     zoom: map.getZoom(),
                     zonesVisibles: Array.isArray(siaRenderedAirspaceFeatures) ? siaRenderedAirspaceFeatures.length : 0,
                     ...npfDiagGetMapMotionExtraMetrics(sample)
@@ -65177,76 +57430,13 @@ function initializeSiaSystem() {
                 ) {
                     scheduleNpfPanJankCorrelation(sample, now, endSnapshot);
                 }
-            } else if (consumeSiaStartupPassiveMoveendGuard()) {
-                npfDiagSiaInteraction(
-                    'SIA RAFRAÎCHISSEMENT',
-                    `raison=moveend-passif-post-startup · ignoré · zoom=${map.getZoom()} · zones=${Array.isArray(siaRenderedAirspaceFeatures) ? siaRenderedAirspaceFeatures.length : 0}`,
-                    { totalMs: 0 }
-                );
-                return;
-            }
-            const gpsFollowMoveend = sample?.source === 'gps-follow' || isNpfGpsFollowProgrammaticPan();
-
-            if (isNpfMapOverlayPrioritySequenceActive()) {
-                npfDiagSiaInteraction(
-                    'SIA RAFRAÎCHISSEMENT',
-                    `raison=moveend · différé par priorité carte v17.02 · zoom=${map.getZoom()}`,
-                    { totalMs: 0 }
-                );
-                return;
-            }
-
-            /* v16.58 — Leaflet peut émettre moveend au milieu d'un pinch/zoom.
-             * Aucun rendu SIA intermédiaire : seul zoomend reconstruira la vue. */
-            if (siaZoomGestureActive) {
-                npfDiagSiaInteraction(
-                    'SIA RAFRAÎCHISSEMENT',
-                    `raison=moveend-pendant-zoom · ignoré · zoom=${map.getZoom()}`,
-                    { totalMs: 0 }
-                );
-                return;
-            }
-            if (siaHeavyZoomFinalRefreshPending) {
-                npfDiagSiaInteraction(
-                    'SIA RAFRAÎCHISSEMENT',
-                    `raison=moveend-attente-fin-routes-ht · ignoré · zoom=${map.getZoom()}`,
-                    { totalMs: 0 }
-                );
-                return;
-            }
-            if (siaStartupInitialRefreshPending && !siaRenderedCoverageBounds) {
-                npfDiagSiaInteraction(
-                    'SIA RAFRAÎCHISSEMENT',
-                    `raison=moveend-démarrage · différé vers startup-prefs · zoom=${map.getZoom()}`,
-                    { totalMs: 0 }
-                );
-            } else {
-                scheduleSiaCoverageRefresh(gpsFollowMoveend ? 'gps-follow' : 'moveend');
             }
         });
         map.on('zoomstart', () => {
-            markSiaDecorationMapMotion();
             npfDiagZoomStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-            siaZoomGestureActive = true;
-            /* v17.99 (2e commit) — points VFR masqués pendant le zoom seulement. */
-            setSiaPointPanesHiddenForZoom(true);
-            /* v16.62 — une transaction Routes/HT différée peut couvrir plusieurs
-             * zoomend intermédiaires. Garder le verrou SIA tant que son Promise
-             * commun n'est pas résolu. */
-            siaHeavyZoomFinalRefreshPending = Boolean(npfHeavyOverlayZoomOutPromise);
-            /* v16.58 — tout travail de l'ancien zoom est obsolète, quel que soit son motif. */
-            cancelAllSiaWorkForZoomStart();
         });
         map.on('zoomend', () => {
-            markSiaDecorationMapMotion();
-            /* v17.51 — voiles P / D selon l'échelle (simple remplissage). */
-            try { applySiaAirspaceVeils(); } catch (_) {}
-            /* v17.71 — contour des zones selon l'échelle (10 NM ou moins). */
-            try { applySiaAirspaceOutlines(); } catch (_) {}
             const now = NPF_STARTUP_DIAGNOSTIC.now();
-            siaZoomGestureActive = false;
-            /* v17.99 (2e commit) — fin du zoom : l'ancien dessin des points réapparaît à sa vraie position. */
-            setSiaPointPanesHiddenForZoom(false);
             if (npfDiagZoomStartedAt > 0) {
                 npfDiagZoom({
                     dureeMs: Math.round(now - npfDiagZoomStartedAt),
@@ -65255,47 +57445,9 @@ function initializeSiaSystem() {
                 });
                 npfDiagZoomStartedAt = 0;
             }
-            if (isNpfMapOverlayPrioritySequenceActive()) {
-                npfDiagSiaInteraction(
-                    'SIA RAFRAÎCHISSEMENT',
-                    `raison=zoomend · différé par priorité carte v17.02 · zoom=${map.getZoom()}`,
-                    { totalMs: 0 }
-                );
-                return;
-            }
-
-            const heavyZoomPromise = npfHeavyOverlayZoomOutPromise;
-            if (heavyZoomPromise) {
-                /* v16.62 — tous les zoomend intermédiaires observent le même
-                 * Promise débouncé. N'enregistrer qu'un seul finally afin de ne
-                 * lancer qu'un unique SIA sur la vue finale stabilisée. */
-                siaHeavyZoomFinalRefreshPending = true;
-                if (siaHeavyZoomObservedPromise !== heavyZoomPromise) {
-                    siaHeavyZoomObservedPromise = heavyZoomPromise;
-                    heavyZoomPromise.finally(() => {
-                        if (siaHeavyZoomObservedPromise !== heavyZoomPromise) return;
-                        siaHeavyZoomObservedPromise = null;
-                        if (!siaZoomGestureActive) {
-                            scheduleSiaLayerRefresh('zoomend-after-routes-ht');
-                        } else {
-                            siaHeavyZoomFinalRefreshPending = false;
-                        }
-                    });
-                }
-            } else {
-                scheduleSiaLayerRefresh('zoomend');
-            }
         });
     }
 
-    if (hasAnyEnabledSiaFilter()) {
-        siaStartupInitialRefreshPending = true;
-        setTimeout(() => {
-            // v16.57 — un seul rendu initial, sur la vue réellement courante.
-            siaStartupInitialRefreshPending = false;
-            scheduleSiaLayerRefresh('startup-prefs');
-        }, 900);
-    }
 }
 
 
@@ -66541,358 +58693,6 @@ function getSiaCtrOuterRings(geometry) {
     return [];
 }
 
-function buildSiaCtrInsetSegmentsLatLngs(ring, geometry, insetPixels = 7) {
-    if (!map || !geometry || !Array.isArray(ring) || ring.length < 3) return [];
-
-    const raw = ring.slice();
-    const first = raw[0];
-    const last = raw[raw.length - 1];
-    const isClosed = Array.isArray(first) && Array.isArray(last)
-        && Number(first[0]) === Number(last[0])
-        && Number(first[1]) === Number(last[1]);
-
-    if (!isClosed && raw.length >= 3) raw.push(raw[0]);
-
-    const segments = [];
-    const preferredInset = Math.max(7, Number(insetPixels) || 7);
-    const insetCandidates = [preferredInset, 6, 5, 4, 3, 2]
-        .filter((value, index, values) => value > 0 && values.indexOf(value) === index)
-        .sort((a, b) => b - a);
-    const MAX_SUBDIVISION_DEPTH = 7;
-    const MIN_SOURCE_PIECE_PX = 3;
-
-    const isLayerPointInsideGeometry = point => {
-        try {
-            return siaGeometryContainsLatLng(geometry, map.layerPointToLatLng(point));
-        } catch (_) {
-            return false;
-        }
-    };
-
-    const movePointToward = (from, to, distancePx) => {
-        const dx = to.x - from.x;
-        const dy = to.y - from.y;
-        const length = Math.hypot(dx, dy);
-        if (!Number.isFinite(length) || length <= 0 || distancePx <= 0) return from;
-        const ratio = Math.min(1, distancePx / length);
-        return L.point(
-            from.x + dx * ratio,
-            from.y + dy * ratio
-        );
-    };
-
-    const findFirstInsideTowardMid = (endpoint, midpoint) => {
-        if (isLayerPointInsideGeometry(endpoint)) return endpoint;
-        if (!isLayerPointInsideGeometry(midpoint)) return null;
-
-        let outside = endpoint;
-        let inside = midpoint;
-        for (let step = 0; step < 9; step += 1) {
-            const candidate = L.point(
-                (outside.x + inside.x) / 2,
-                (outside.y + inside.y) / 2
-            );
-            if (isLayerPointInsideGeometry(candidate)) inside = candidate;
-            else outside = candidate;
-        }
-
-        // 2 px suffisent : l'axe reste déjà décalé de 7 px pour un trait de 12 px.
-        return movePointToward(inside, midpoint, 2);
-    };
-
-    const tryInsetPiece = (pa, pb, trimStart, trimEnd) => {
-        const dx = pb.x - pa.x;
-        const dy = pb.y - pa.y;
-        const length = Math.hypot(dx, dy);
-        if (!Number.isFinite(length) || length < 2) return null;
-
-        const tx = dx / length;
-        const ty = dy / length;
-        const endpointTrim = Math.min(5, length * 0.16);
-        const startTrim = trimStart ? endpointTrim : 0;
-        const endTrim = trimEnd ? endpointTrim : 0;
-        if (startTrim + endTrim >= length - 1) return null;
-
-        const baseA = L.point(pa.x + tx * startTrim, pa.y + ty * startTrim);
-        const baseB = L.point(pb.x - tx * endTrim, pb.y - ty * endTrim);
-        const normals = [
-            { x: -ty, y: tx },
-            { x: ty, y: -tx }
-        ];
-
-        /*
-         * v15.80 — 7 px reste la cible. Si la géométrie locale devient trop
-         * étroite à un niveau de zoom donné, on rapproche progressivement l'axe
-         * de la limite au lieu de faire disparaître toute la bande.
-         */
-        for (const inset of insetCandidates) {
-            let best = null;
-            for (const normal of normals) {
-                const shiftedA = L.point(
-                    baseA.x + normal.x * inset,
-                    baseA.y + normal.y * inset
-                );
-                const shiftedB = L.point(
-                    baseB.x + normal.x * inset,
-                    baseB.y + normal.y * inset
-                );
-                const shiftedMid = L.point(
-                    (shiftedA.x + shiftedB.x) / 2,
-                    (shiftedA.y + shiftedB.y) / 2
-                );
-
-                if (!isLayerPointInsideGeometry(shiftedMid)) continue;
-
-                const safeA = findFirstInsideTowardMid(shiftedA, shiftedMid);
-                const safeB = findFirstInsideTowardMid(shiftedB, shiftedMid);
-                if (!safeA || !safeB) continue;
-
-                const safeLength = Math.hypot(safeB.x - safeA.x, safeB.y - safeA.y);
-                if (!Number.isFinite(safeLength) || safeLength < 2) continue;
-
-                const testRatios = safeLength < 12 ? [0.35, 0.50, 0.65] : [0.20, 0.35, 0.50, 0.65, 0.80];
-                const allInside = testRatios.every(ratio => isLayerPointInsideGeometry(L.point(
-                    safeA.x + (safeB.x - safeA.x) * ratio,
-                    safeA.y + (safeB.y - safeA.y) * ratio
-                )));
-                if (!allInside) continue;
-
-                if (!best || safeLength > best.safeLength) {
-                    best = { safeA, safeB, safeLength };
-                }
-            }
-            if (best) return [best.safeA, best.safeB];
-        }
-
-        return null;
-    };
-
-    const buildPieceRecursively = (pa, pb, depth, trimStart, trimEnd) => {
-        const direct = tryInsetPiece(pa, pb, trimStart, trimEnd);
-        if (direct) return [direct];
-
-        const length = Math.hypot(pb.x - pa.x, pb.y - pa.y);
-        if (
-            depth >= MAX_SUBDIVISION_DEPTH
-            || !Number.isFinite(length)
-            || length < MIN_SOURCE_PIECE_PX
-        ) {
-            return [];
-        }
-
-        /*
-         * v15.80 — subdivision de dernier recours. Les petites portions ne sont
-         * plus abandonnées au seuil fixe de 10 px de v15.79 ; le décalage local
-         * adaptatif est essayé avant chaque nouvelle subdivision.
-         */
-        const midpoint = L.point((pa.x + pb.x) / 2, (pa.y + pb.y) / 2);
-        return [
-            ...buildPieceRecursively(pa, midpoint, depth + 1, trimStart, false),
-            ...buildPieceRecursively(midpoint, pb, depth + 1, false, trimEnd)
-        ];
-    };
-
-    for (let i = 1; i < raw.length; i += 1) {
-        const a = raw[i - 1];
-        const b = raw[i];
-        if (!Array.isArray(a) || !Array.isArray(b) || a.length < 2 || b.length < 2) continue;
-
-        const pa = map.latLngToLayerPoint(L.latLng(Number(a[1]), Number(a[0])));
-        const pb = map.latLngToLayerPoint(L.latLng(Number(b[1]), Number(b[0])));
-        const pieces = buildPieceRecursively(pa, pb, 0, true, true);
-
-        pieces.forEach(piece => {
-            if (!Array.isArray(piece) || piece.length !== 2) return;
-            segments.push([
-                map.layerPointToLatLng(piece[0]),
-                map.layerPointToLatLng(piece[1])
-            ]);
-        });
-    }
-
-    return segments;
-}
-
-function addSiaCtrInnerBand(geometry, color = '#0066ff', options = {}) {
-    if ((!siaLayerGroup && !options.collect) || !geometry || isCurrentOfflineOaciMap()) return [];
-    const createdLayers = [];
-    const rings = getSiaCtrOuterRings(geometry);
-    rings.forEach(ring => {
-        const segments = buildSiaCtrInsetSegmentsLatLngs(ring, geometry, 7);
-        if (!segments.length) return;
-
-        const layer = L.polyline(segments, {
-            pane: 'siaAirspacePane',
-            renderer: siaAirspaceRenderer,
-            color,
-            weight: 12,
-            opacity: 0.22,
-            lineCap: 'round',
-            lineJoin: 'round',
-            interactive: false
-        });
-        if (!options.collect) layer.addTo(siaLayerGroup);
-        createdLayers.push(layer);
-    });
-    return createdLayers;
-}
-
-/*
- * v17.52 — B4 / B5 : bordures intérieures gardées et complétées.
- * - Les bordures vivent dans un calque à part (siaInnerBandLayerGroup), qui
- *   survit au remplacement du calque SIA après un glisser : plus d'effacement
- *   puis de redessin complet en 10 à 28 s.
- * - Cache par zone pour l'échelle en cours (le décalage de 7 px dépend du
- *   zoom ; le contour entier est calculé, donc valable après tout glisser).
- * - Seules les zones de la vue sans bordure sont calculées, par lots d'environ
- *   8 ms ; chaque lot est posé d'un coup (un seul redessin du canvas par lot).
- * - Jamais pendant qu'un doigt est posé ; un recentrage du suivi GPS n'annule
- *   plus rien : il ajoute seulement les zones entrées à l'écran.
- * - Mêmes règles d'affichage qu'avant : < 10 NM, pas sur OACI hors ligne,
- *   zones affichées, et « HT + Routes allumées -> à partir de 2 NM ».
- */
-const SIA_INNER_BAND_FRAME_BUDGET_MS = 8;
-/* Pose groupée : un redessin du canvas pour environ 3 images de calcul. */
-const SIA_INNER_BAND_FLUSH_MS = 24;
-let siaInnerBandLayerGroup = null;
-const siaInnerBandCache = new Map();
-let siaInnerBandCacheZoom = null;
-let siaInnerBandJob = null;
-let siaInnerBandGeneration = 0;
-let siaInnerBandRafPending = false;
-
-function getSiaInnerBandLayerGroup() {
-    if (!siaInnerBandLayerGroup) siaInnerBandLayerGroup = L.layerGroup();
-    if (map && !map.hasLayer(siaInnerBandLayerGroup)) siaInnerBandLayerGroup.addTo(map);
-    return siaInnerBandLayerGroup;
-}
-
-function clearSiaInnerBands() {
-    siaInnerBandGeneration += 1;
-    siaInnerBandJob = null;
-    if (siaInnerBandLayerGroup) {
-        try { siaInnerBandLayerGroup.clearLayers(); } catch (_) {}
-    }
-    siaInnerBandCache.clear();
-    siaInnerBandCacheZoom = null;
-}
-
-function isSiaInnerBandDisplayAllowed() {
-    if (!map || !siaMapAirspacesVisible || isCurrentOfflineOaciMap()) return false;
-    if (!Array.isArray(siaRenderedAirspaceFeatures) || !siaRenderedAirspaceFeatures.length) return false;
-    const scaleNm = getCurrentNpfScaleNm();
-    if (!Number.isFinite(scaleNm) || scaleNm >= SIA_DECORATION_LIGHTWEIGHT_SCALE_NM) return false;
-    /* v17.58 — C (essai) : bordures dès 5 NM, même avec HT + Routes (avant :
-     * à partir de 2 NM avec HT + Routes). Toujours rien à 10 NM et au-dessus. */
-    return true;
-}
-
-function scheduleSiaInnerBandsSync(reason = 'sync', options = {}) {
-    siaInnerBandGeneration += 1;
-    siaInnerBandJob = {
-        generation: siaInnerBandGeneration,
-        reason: String(reason || ''),
-        reorder: !!options.reorder || !!siaInnerBandJob?.reorder,
-        list: null,
-        index: 0
-    };
-    if (siaInnerBandRafPending) return;
-    siaInnerBandRafPending = true;
-    npfNextFrame(() => {
-        siaInnerBandRafPending = false;
-        runSiaInnerBandsStep();
-    });
-}
-
-/* Nom global : suivi par le DIAG (« en cours » des blocages). */
-function runSiaInnerBandsStep() {
-    const job = siaInnerBandJob;
-    if (!job || job.generation !== siaInnerBandGeneration || !map) return;
-    const again = () => {
-        if (siaInnerBandRafPending) return;
-        siaInnerBandRafPending = true;
-        npfNextFrame(() => {
-            siaInnerBandRafPending = false;
-            runSiaInnerBandsStep();
-        });
-    };
-    if (typeof isNpfMapFingerDown === 'function' && isNpfMapFingerDown()) {
-        again();
-        return;
-    }
-    if (!job.list) {
-        if (!isSiaInnerBandDisplayAllowed()) {
-            clearSiaInnerBands();
-            return;
-        }
-        const group = getSiaInnerBandLayerGroup();
-        const zoom = map.getZoom();
-        if (siaInnerBandCacheZoom !== zoom) {
-            try { group.clearLayers(); } catch (_) {}
-            siaInnerBandCache.clear();
-            siaInnerBandCacheZoom = zoom;
-        }
-        const renderedItems = new Set(siaRenderedAirspaceFeatures.map(feature => feature?.properties?.siaItem));
-        for (const [item, layers] of siaInnerBandCache) {
-            if (renderedItems.has(item)) continue;
-            layers.forEach(layer => { try { group.removeLayer(layer); } catch (_) {} });
-            siaInnerBandCache.delete(item);
-        }
-        /* Après un nouveau calque SIA : reposer les bordures gardées au-dessus
-         * des contours (même ordre de dessin qu'avant), sans aucun recalcul. */
-        if (job.reorder) {
-            for (const layers of siaInnerBandCache.values()) {
-                layers.forEach(layer => {
-                    try { group.removeLayer(layer); group.addLayer(layer); } catch (_) {}
-                });
-            }
-        }
-        job.list = getSiaDecorationFeaturesForCurrentView(siaRenderedAirspaceFeatures).filter(feature => {
-            const item = feature?.properties?.siaItem;
-            /* v17.75 — pas de liseré pour les parcs et réserves (PRN) : leurs grands contours bloquaient l'iPad
-             * 3 à 5 s (calcul d'une seule traite, coût au carré du nombre de sommets) ; leur aspect est le
-             * contour rouge + la rangée de points préparée par le convertisseur. */
-            if (item && item.t === 'D-OTHER' && String(item.l || '').toUpperCase() === 'PRN') return false;
-            return item && Number(item?.co || 0) !== 1 && !siaInnerBandCache.has(item);
-        });
-        job.index = 0;
-        job.pending = [];
-        job.pendingMs = 0;
-    }
-    const group = getSiaInnerBandLayerGroup();
-    const sliceStartedAt = performance.now();
-    const batch = job.pending;
-    while (
-        job.index < job.list.length
-        && (batch.length === 0 || performance.now() - sliceStartedAt < SIA_INNER_BAND_FRAME_BUDGET_MS)
-    ) {
-        const feature = job.list[job.index++];
-        const item = feature.properties.siaItem;
-        if (siaInnerBandCache.has(item)) continue;
-        let layers = [];
-        try {
-            layers = addSiaCtrInnerBand(feature.geometry, getSiaAirspaceStyle(item).color, { collect: true });
-        } catch (_) {
-            layers = [];
-        }
-        siaInnerBandCache.set(item, layers);
-        batch.push(...layers);
-    }
-    job.pendingMs += performance.now() - sliceStartedAt;
-    const finished = job.index >= job.list.length;
-    /* Pose groupée : un seul passage (un redessin du canvas) pour plusieurs
-     * images de calcul, ou à la fin du travail. */
-    if (finished || job.pendingMs >= SIA_INNER_BAND_FLUSH_MS) {
-        batch.forEach(layer => { try { group.addLayer(layer); } catch (_) {} });
-        job.pending = [];
-        job.pendingMs = 0;
-    }
-    if (!finished) {
-        again();
-        return;
-    }
-    siaInnerBandJob = null;
-}
 
 function normalizeSiaBoundaryLabelAngle(angleDeg) {
     let angle = Number(angleDeg) || 0;
@@ -67342,9 +59142,6 @@ function getCurrentNpfScaleNm() {
     return chooseNiceNauticalScale((metersPerPixel * 110) / 1852);
 }
 
-function shouldDisplaySiaDesignatedPoints() {
-    return getCurrentNpfScaleNm() <= 5.000001;
-}
 
 function getSiaCtrSelectionKey(item) {
     return [
@@ -67731,9 +59528,9 @@ function getSiaAlwaysSelectableSivCandidates(latlng, existingEntries = []) {
 }
 
 function getSiaHiddenFilteredAirspaceCandidates(latlng, existingEntries = []) {
-    /* v18.26 — carte GPU affichée : les zones ne sont plus dessinées ici, elles sont toutes cherchées dans les données,
-     * avec les mêmes filtres. Zones ponctuelles et lignes : même tolérance (30 et 18 px) que sur la carte actuelle. */
-    const sousGpu = siaMapAirspacesVisible && npfCarteGpuActive;
+    /* v18.26 — carte NG affichée : les zones ne sont plus dessinées ici, elles sont toutes cherchées dans les données,
+     * avec les mêmes filtres. Zones ponctuelles et lignes : même tolérance (30 et 18 px) que sur la carte de l'app. */
+    const sousGpu = siaMapAirspacesVisible;
     if (siaMapAirspacesVisible && !sousGpu) return [];
     const marge = sousGpu ? 30 * 360 / (256 * Math.pow(2, map.getZoom())) : 0;
     const dataset = siaDataset;
@@ -68071,8 +59868,6 @@ function addSiaCtrTouchSurface(feature) {
  */
 const SIA_AIRSPACE_VEIL_OPACITY = { P: 0.12, D: 0.06 };
 const SIA_AIRSPACE_VEIL_MIN_SCALE_NM = 5;
-let siaAirspaceVeilLayers = [];
-let siaAirspaceVeilAppliedKey = null;
 
 function getSiaAirspaceVeilOpacity(type) {
     const opacity = SIA_AIRSPACE_VEIL_OPACITY[type] || 0;
@@ -68092,38 +59887,6 @@ function getSiaAirspaceVeilOpacity(type) {
  * retouché qu'au franchissement du seuil.
  */
 const SIA_AIRSPACE_OUTLINE_MIN_ZOOM = 9;
-let siaAirspaceOutlineLayers = [];
-let siaAirspaceOutlineAppliedVisible = null;
-
-function isSiaAirspaceOutlineVisible() {
-    try { return !map || map.getZoom() >= SIA_AIRSPACE_OUTLINE_MIN_ZOOM; } catch (_) { return true; }
-}
-
-function applySiaAirspaceOutlines() {
-    const visible = isSiaAirspaceOutlineVisible();
-    if (visible === siaAirspaceOutlineAppliedVisible) return;
-    siaAirspaceOutlineAppliedVisible = visible;
-    for (const layer of siaAirspaceOutlineLayers) {
-        try {
-            const opacity = visible ? Number(layer.options.npfOutlineOpacity ?? 0.95) : 0;
-            if (layer._map && layer.options.opacity !== opacity) layer.setStyle({ opacity });
-        } catch (_) {}
-    }
-}
-
-function applySiaAirspaceVeils() {
-    if (!siaAirspaceVeilLayers.length) return;
-    const key = getSiaAirspaceVeilOpacity('P') + '|' + getSiaAirspaceVeilOpacity('D');
-    if (key === siaAirspaceVeilAppliedKey) return;
-    siaAirspaceVeilAppliedKey = key;
-    for (const layer of siaAirspaceVeilLayers) {
-        try {
-            const type = String(layer?.feature?.properties?.siaItem?.t || '');
-            const opacity = getSiaAirspaceVeilOpacity(type);
-            if (layer._map && layer.options.fillOpacity !== opacity) layer.setStyle({ fillOpacity: opacity });
-        } catch (_) {}
-    }
-}
 
 function clearSiaZoomDependentLayers() {
     if (!siaLayerGroup || !Array.isArray(siaZoomDependentLayers)) {
@@ -68185,8 +59948,6 @@ function renderSiaZoomDependentDecorations(features) {
      */
     const decorationFeatures = getSiaDecorationFeaturesForCurrentView(features);
     const labelState = { points: [], count: 0 };
-    /* v17.52 — bordures : gestionnaire dédié (gardées, complétées par lots). */
-    scheduleSiaInnerBandsSync('decorations');
 
     decorationFeatures
         .filter(feature => Number(feature?.properties?.siaItem?.co || 0) !== 1)
@@ -68207,212 +59968,6 @@ function renderSiaZoomDependentDecorations(features) {
         'SIA DÉCORATIONS',
         `zones=${decorationFeatures.length}/${features.length} · labels=${labelState.count} · zoom=${map?.getZoom?.() ?? '—'}`,
         { dureeMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - npfDiagStartedAt) }
-    );
-}
-
-async function renderSiaZoomDependentDecorationsProgressive(features, refreshGeneration) {
-    const npfDiagStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-    const runId = ++siaDecorationProgressiveRun;
-    let bandMs = 0;
-    let labelMs = 0;
-    clearSiaZoomDependentLayers();
-    if (!siaMapAirspacesVisible || !Array.isArray(features) || !features.length) return;
-
-    /*
-     * v16.33 — mode allégé à grande échelle. Le GeoJSON principal reste visible
-     * et sélectionnable ; seules les décorations dépendantes des pixels écran
-     * (bandes intérieures / libellés) sont omises. Cela évite les blocs de 1–2 s
-     * observés au zoom 8/9 sur iPad, sans retirer aucune zone SIA.
-     */
-    const scaleNm = getCurrentNpfScaleNm();
-    const combinedHeavyDecorationLoad = !!(siaMapAirspacesVisible && showRoadOverlayLayer && showHighVoltageLinesLayer);
-    /* v17.58 — C (essai) : noms et bordures dès 5 NM avec HT + Routes. */
-    const combinedHeavyLightweight = combinedHeavyDecorationLoad && Number.isFinite(scaleNm) && scaleNm > 5.000001;
-    if (scaleNm >= SIA_DECORATION_LIGHTWEIGHT_SCALE_NM || combinedHeavyLightweight) {
-        throwIfSiaRefreshObsolete(refreshGeneration);
-        npfDiagSiaInteraction(
-            'SIA DÉCORATIONS',
-            `zones=0/${features.length} · labels=0 · zoom=${map?.getZoom?.() ?? '—'} · progressif=oui · allégées=oui · charge-combinée=${combinedHeavyLightweight ? 'oui' : 'non'} · echelle=${Number.isFinite(scaleNm) ? scaleNm.toFixed(1) : '—'}NM`,
-            { dureeMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - npfDiagStartedAt) }
-        );
-        return;
-    }
-
-    const decorationFeatures = getSiaDecorationFeaturesForCurrentView(features);
-    const labelState = { points: [], count: 0 };
-
-    /* v16.65 — correction de régression : si les décorations SIA sont rendues,
-     * les bordures/bandes intérieures le sont elles aussi. La v16.64 les
-     * supprimait dès 5 NM (ou avec HT/Routes), alors que les libellés restaient
-     * visibles. Le mode global allégé >= 10 NM / charge combinée reste géré
-     * plus haut et continue, lui, à omettre toutes les décorations. */
-    const skipInnerBands = false;
-
-    let phaseBudgetStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-    const bandStartedAt = phaseBudgetStartedAt;
-    for (let index = 0; index < decorationFeatures.length; index += 1) {
-        throwIfSiaRefreshObsolete(refreshGeneration);
-        if (runId !== siaDecorationProgressiveRun) {
-            const error = new Error('Décorations SIA remplacées par une vue plus récente');
-            error.name = SIA_REFRESH_ABORT_ERROR_NAME;
-            throw error;
-        }
-        /* v17.52 — bordures : gestionnaire dédié (gardées, complétées par lots). */
-        if (!skipInnerBands && index === 0) scheduleSiaInnerBandsSync('decorations-progressives');
-        if (
-            NPF_STARTUP_DIAGNOSTIC.now() - phaseBudgetStartedAt
-            >= SIA_DECORATION_TIME_BUDGET_MS
-        ) {
-            await yieldSiaRefreshToMap(refreshGeneration);
-            phaseBudgetStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-        }
-    }
-    bandMs = NPF_STARTUP_DIAGNOSTIC.now() - bandStartedAt;
-
-    const labelFeatures = decorationFeatures
-        .filter(feature => Number(feature?.properties?.siaItem?.co || 0) !== 1)
-        .sort((a, b) =>
-            getSiaBoundaryLabelPriority(a.properties.siaItem)
-            - getSiaBoundaryLabelPriority(b.properties.siaItem)
-        );
-
-    phaseBudgetStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-    const labelStartedAt = phaseBudgetStartedAt;
-    for (let index = 0; index < labelFeatures.length; index += 1) {
-        throwIfSiaRefreshObsolete(refreshGeneration);
-        if (runId !== siaDecorationProgressiveRun) {
-            const error = new Error('Décorations SIA remplacées par une vue plus récente');
-            error.name = SIA_REFRESH_ABORT_ERROR_NAME;
-            throw error;
-        }
-        /* v17.58 — C : pas de calcul de nom pendant qu'un doigt est posé sur
-         * la carte (comme les bordures) ; reprise au relâchement. */
-        while (typeof isNpfMapFingerDown === 'function' && isNpfMapFingerDown()) {
-            await yieldSiaRefreshToMap(refreshGeneration);
-            phaseBudgetStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-        }
-        const feature = labelFeatures[index];
-        const marker = addSiaAirspaceBoundaryLabel(
-            feature.properties.siaItem,
-            feature.geometry,
-            labelState
-        );
-        if (marker) siaZoomDependentLayers.push(marker);
-        if (
-            NPF_STARTUP_DIAGNOSTIC.now() - phaseBudgetStartedAt
-            >= SIA_DECORATION_TIME_BUDGET_MS
-        ) {
-            await yieldSiaRefreshToMap(refreshGeneration);
-            phaseBudgetStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-        }
-    }
-    labelMs = NPF_STARTUP_DIAGNOSTIC.now() - labelStartedAt;
-    siaRenderedDiagnosticCounts.decorations = Number(
-        siaZoomDependentLayers?.length || 0
-    );
-    siaRenderedDiagnosticCounts.touchEntries = Number(
-        siaAirspaceTouchEntries?.length || 0
-    );
-
-    npfDiagSiaInteraction(
-        'SIA DÉCORATIONS',
-        `zones=${decorationFeatures.length}/${features.length} · labels=${labelState.count} · zoom=${map?.getZoom?.() ?? '—'} · progressif=oui · bandes=${skipInnerBands ? 'non' : 'oui'}`,
-        {
-            dureeMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - npfDiagStartedAt),
-            bandMs: Math.round(bandMs),
-            labelMs: Math.round(labelMs)
-        }
-    );
-}
-
-function scheduleSiaMoveDecorationRefresh(reason = 'moveend-idle') {
-    clearTimeout(siaMoveDecorationRefreshTimer);
-
-    const scheduledGeneration = getSiaRefreshGeneration();
-
-    const attempt = async () => {
-        siaMoveDecorationRefreshTimer = null;
-
-        if (
-            !map
-            || !siaMapAirspacesVisible
-            || !Array.isArray(siaRenderedAirspaceFeatures)
-            || !siaRenderedAirspaceFeatures.length
-        ) {
-            return;
-        }
-
-        if (scheduledGeneration !== getSiaRefreshGeneration()) {
-            return;
-        }
-
-        const now = NPF_STARTUP_DIAGNOSTIC.now();
-        const quietFor = Math.max(0, now - Number(siaLastMapMotionAt || 0));
-
-        /*
-         * v16.87 — si un geste/zoom vient encore d'avoir lieu, ne pas commencer
-         * une reconstruction de 200–600 ms entre deux mouvements. On attend la
-         * fin réelle de l'activité carte.
-         */
-        if (quietFor < SIA_MOVE_DECORATION_IDLE_MS) {
-            const remaining = Math.max(
-                SIA_DECORATION_STABLE_RECHECK_MS,
-                SIA_MOVE_DECORATION_IDLE_MS - quietFor
-            );
-            siaMoveDecorationRefreshTimer = setTimeout(attempt, remaining);
-            return;
-        }
-
-        const viewKey = getSiaDecorationViewKey();
-        if (viewKey && viewKey === siaLastDecorationViewKey) {
-            npfDiagSiaInteraction(
-                'SIA DÉCORATIONS',
-                `raison=${reason} · vue déjà décorée · aucun recalcul · zoom=${map.getZoom()}`,
-                { dureeMs: 0, skippedDuplicate: 1 }
-            );
-            return;
-        }
-
-        const startedAt = NPF_STARTUP_DIAGNOSTIC.now();
-        const refreshGeneration = getSiaRefreshGeneration();
-
-        try {
-            await renderSiaZoomDependentDecorationsProgressive(
-                siaRenderedAirspaceFeatures,
-                refreshGeneration
-            );
-
-            if (
-                refreshGeneration === getSiaRefreshGeneration()
-                && getSiaDecorationViewKey() === viewKey
-            ) {
-                siaLastDecorationViewKey = viewKey;
-            }
-
-            scheduleSiaProfileRefresh('sia-moveend-idle-decorations');
-            npfDiagSiaInteraction(
-                'SIA RAFRAÎCHISSEMENT',
-                `raison=${reason} · décorations après stabilisation · zones=${siaRenderedAirspaceFeatures.length} · zoom=${map.getZoom()}`,
-                {
-                    totalMs: Math.round(
-                        NPF_STARTUP_DIAGNOSTIC.now() - startedAt
-                    ),
-                    stableMs: Math.round(
-                        NPF_STARTUP_DIAGNOSTIC.now()
-                        - Number(siaLastMapMotionAt || 0)
-                    )
-                }
-            );
-        } catch (error) {
-            if (error?.name !== SIA_REFRESH_ABORT_ERROR_NAME) {
-                console.warn('[SIA] Décorations différées impossibles:', error);
-            }
-        }
-    };
-
-    siaMoveDecorationRefreshTimer = setTimeout(
-        attempt,
-        SIA_MOVE_DECORATION_IDLE_MS
     );
 }
 
@@ -68506,731 +60061,6 @@ async function addSiaDesignatedPointsToExistingCoverage(dataset, bounds, refresh
     return rendered;
 }
 
-/*
- * v17.53 — P3 : rafraîchissement SIA allégé.
- * Index par cases (0,25°) des zones, terrains et points SIA, construit une
- * seule fois par jeu de données chargé. Le rafraîchissement ne lit plus que
- * les objets des cases couvertes par la zone chargée ; les mêmes filtres et
- * les mêmes tests de limites qu'avant sont appliqués ensuite, dans l'ordre
- * d'origine des données : le résultat affiché est strictement le même.
- * Objets sans limites lisibles ou très étendus : toujours relus (liste à part).
- */
-const SIA_GRID_INDEX_CELL_DEG = 0.25;
-const SIA_GRID_INDEX_MAX_CELLS_PER_ITEM = 256;
-const SIA_REFRESH_MAP_MOTION_REASONS = new Set(['gps-follow', 'moveend', 'zoomend', 'move-preload']);
-/* Construction : pas de pause d'une image systématique ; une seule pause quand
- * un morceau de travail dépasse 50 ms (vues larges, 5 NM), jamais sinon. */
-const SIA_REFRESH_SLICE_MS = 50;
-let siaGridIndexCache = null;
-let siaRenderedTerrainItems = [];
-let siaRenderedPointItems = [];
-
-function getSiaGridCellRow(lat) {
-    return Math.floor((Number(lat) + 90) / SIA_GRID_INDEX_CELL_DEG);
-}
-
-function getSiaGridCellCol(lon) {
-    return Math.floor((Number(lon) + 180) / SIA_GRID_INDEX_CELL_DEG);
-}
-
-function buildSiaGridIndexPart(items, getBox) {
-    const cells = new Map();
-    const always = [];
-    const list = Array.isArray(items) ? items : [];
-    for (let index = 0; index < list.length; index += 1) {
-        const box = getBox(list[index]);
-        if (!box) {
-            always.push(index);
-            continue;
-        }
-        const row0 = getSiaGridCellRow(box[1]);
-        const row1 = getSiaGridCellRow(box[3]);
-        const col0 = getSiaGridCellCol(box[0]);
-        const col1 = getSiaGridCellCol(box[2]);
-        if ((row1 - row0 + 1) * (col1 - col0 + 1) > SIA_GRID_INDEX_MAX_CELLS_PER_ITEM) {
-            always.push(index);
-            continue;
-        }
-        for (let row = row0; row <= row1; row += 1) {
-            for (let col = col0; col <= col1; col += 1) {
-                const key = row * 4096 + col;
-                let bucket = cells.get(key);
-                if (!bucket) {
-                    bucket = [];
-                    cells.set(key, bucket);
-                }
-                bucket.push(index);
-            }
-        }
-    }
-    return { items: list, cells, always, marks: new Uint8Array(list.length) };
-}
-
-function getSiaAirspaceGridBox(item) {
-    const b = item?.b;
-    if (!Array.isArray(b) || b.length !== 4) return null;
-    const box = b.map(Number);
-    if (!box.every(Number.isFinite)) return null;
-    if (box[0] > box[2] || box[1] > box[3]) return null;
-    if (box[0] < -180 || box[2] > 180 || box[1] < -90 || box[3] > 90) return null;
-    return box;
-}
-
-function getSiaPointGridBox(item) {
-    const lat = Number(item?.x);
-    const lon = Number(item?.y);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
-    return [lon, lat, lon, lat];
-}
-
-function getSiaGridIndex(dataset) {
-    const cache = siaGridIndexCache;
-    if (
-        cache
-        && cache.dataset === dataset
-        && cache.airspaces.items === (Array.isArray(dataset?.airspaces) ? dataset.airspaces : cache.airspaces.items)
-        && cache.terrain.items === (Array.isArray(dataset?.terrain) ? dataset.terrain : cache.terrain.items)
-        && cache.points.items === (Array.isArray(dataset?.points) ? dataset.points : cache.points.items)
-    ) {
-        return cache;
-    }
-    const startedAt = NPF_STARTUP_DIAGNOSTIC.now();
-    siaGridIndexCache = {
-        dataset,
-        airspaces: buildSiaGridIndexPart(dataset?.airspaces, getSiaAirspaceGridBox),
-        terrain: buildSiaGridIndexPart(dataset?.terrain, getSiaPointGridBox),
-        points: buildSiaGridIndexPart(dataset?.points, getSiaPointGridBox),
-        buildMs: 0
-    };
-    siaGridIndexCache.buildMs = NPF_STARTUP_DIAGNOSTIC.now() - startedAt;
-    try {
-        window.__npfSiaGridIndexStats = {
-            buildMs: siaGridIndexCache.buildMs,
-            airspaces: siaGridIndexCache.airspaces.items.length,
-            airspacesAlways: siaGridIndexCache.airspaces.always.length,
-            terrain: siaGridIndexCache.terrain.items.length,
-            points: siaGridIndexCache.points.items.length
-        };
-    } catch (_) {}
-    return siaGridIndexCache;
-}
-
-/* Indices des objets à relire pour ces limites, dans l'ordre d'origine. */
-function querySiaGridIndex(part, bounds) {
-    const total = part.items.length;
-    const all = () => {
-        const list = new Array(total);
-        for (let index = 0; index < total; index += 1) list[index] = index;
-        return list;
-    };
-    if (!bounds) return all();
-    const south = bounds.getSouth();
-    const north = bounds.getNorth();
-    const west = bounds.getWest();
-    const east = bounds.getEast();
-    /* Vue hors du cas simple (antiméridien, carte enroulée) : relecture complète. */
-    if (!(west <= east) || west < -180 || east > 180 || !Number.isFinite(south) || !Number.isFinite(north)) {
-        return all();
-    }
-    const row0 = Math.max(0, getSiaGridCellRow(Math.max(-90, south)));
-    const row1 = getSiaGridCellRow(Math.min(90, north));
-    const col0 = Math.max(0, getSiaGridCellCol(west));
-    const col1 = getSiaGridCellCol(east);
-    const marks = part.marks;
-    const result = [];
-    const take = index => {
-        if (marks[index]) return;
-        marks[index] = 1;
-        result.push(index);
-    };
-    part.always.forEach(take);
-    for (let row = row0; row <= row1; row += 1) {
-        for (let col = col0; col <= col1; col += 1) {
-            const bucket = part.cells.get(row * 4096 + col);
-            if (bucket) bucket.forEach(take);
-        }
-    }
-    result.forEach(index => { marks[index] = 0; });
-    result.sort((a, b) => a - b);
-    return result;
-}
-
-function isSameSiaItemList(previous, next, getPrevious, getNext = getPrevious) {
-    if (!Array.isArray(previous) || !Array.isArray(next) || previous.length !== next.length) return false;
-    for (let index = 0; index < next.length; index += 1) {
-        if (getPrevious(previous[index]) !== getNext(next[index])) return false;
-    }
-    return true;
-}
-
-async function refreshSiaLayers(reason = 'manual') {
-    if (!map) return;
-    /* v18.24 — carte GPU affichée : zones et points dessinés par elle (src/450) ; repris au retour. */
-    if (npfCarteGpuActive) return;
-    ensureSiaMapPanes();
-
-    const npfDiagRefreshStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-    let npfDiagDatasetMs = 0;
-    let npfDiagScanMs = 0;
-    let npfDiagGeoJsonMs = 0;
-    let npfDiagTouchDecorMs = 0;
-    let npfDiagPointsMs = 0;
-    let npfDiagCommitMs = 0;
-    let npfDiagVisibleZones = 0;
-    let npfDiagRenderedObjects = 0;
-    let npfDiagTerrainCount = 0;
-    let npfDiagVrpCount = 0;
-    let npfDiagOtherPointCount = 0;
-
-    const refreshGeneration = getSiaRefreshGeneration();
-    let previousSiaLayerGroupForSwap = null;
-    let replacementSiaLayerGroupForSwap = null;
-    let replacementSiaLayerGroupCommitted = false;
-
-    if (siaRefreshInProgress) {
-        siaRefreshPendingReason = reason;
-        return;
-    }
-
-    siaRefreshInProgress = true;
-    siaRefreshCurrentReason = String(reason || 'manual');
-    try {
-        if (!hasAnyEnabledSiaFilter()) {
-            clearSiaRenderedLayers();
-            return;
-        }
-
-        const currentBounds = map.getBounds();
-        const zoom = map.getZoom();
-        const signature = getSiaRenderSignature();
-
-        if (
-            reason === 'gps-follow'
-            && siaRenderedCoverageBounds
-            && siaRenderedZoom === zoom
-            && siaRenderedSignature === signature
-            && siaBoundsFullyContains(siaRenderedCoverageBounds, currentBounds)
-        ) {
-            cancelObsoleteSiaMapMotionWork('gps-follow-contained-execution');
-            return;
-        }
-        const showSiaDesignatedPointsNow = shouldDisplaySiaDesignatedPoints();
-        const pointLabelsEnabledNow = zoom >= 8;
-
-        /*
-         * v16.37 — retour vers une vue rapprochée : ne plus réutiliser la
-         * couverture très large d'un zoom 7/8/9 lorsque les points SIA
-         * désignés doivent réapparaître. Le DIAG v16.34-v16.36 montre que
-         * l'ajout de plusieurs centaines de points sur l'ancien grand tampon
-         * (jusqu'à ~500 points) coûte davantage qu'une reconstruction normale
-         * centrée sur le nouveau viewport. Dans ce cas, on laisse donc le
-         * chemin de rendu complet ci-dessous reconstruire un tampon adapté au
-         * zoom courant. Les autres réutilisations de zoom restent conservées.
-         */
-
-        /*
-         * v15.80 — zoom dans une couverture déjà chargée : conserver volumes,
-         * points et hitboxes. Seules les bandes intérieures et étiquettes de
-         * zones, dépendantes des pixels écran, sont recalculées.
-         */
-        if (
-            reason === 'zoomend'
-            && siaRenderedCoverageBounds
-            && siaRenderedSignature === signature
-            && siaBoundsFullyContains(siaRenderedCoverageBounds, currentBounds)
-            && siaRenderedShowDesignatedPoints === showSiaDesignatedPointsNow
-            && siaRenderedPointLabelsEnabled === pointLabelsEnabledNow
-            && Array.isArray(siaRenderedAirspaceFeatures)
-        ) {
-            /* v16.66 — ne plus calculer bandes/libellés dans la transaction
-             * zoomend. Le zoom rend la main immédiatement ; la décoration est
-             * recalculée après stabilisation de la vue. */
-            siaRenderedZoom = zoom;
-            scheduleSiaInnerBandsSync('zoomend-contenu');
-            scheduleSiaMoveDecorationRefresh('zoomend-idle-v16.66');
-            npfDiagSiaInteraction(
-                'SIA RAFRAÎCHISSEMENT',
-                `raison=${reason} · décorations différées · zones=${siaRenderedAirspaceFeatures.length} · zoom=${zoom}`,
-                { totalMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - npfDiagRefreshStartedAt) }
-            );
-            return;
-        }
-
-        // v16.70 — pan contenu : zéro reconstruction, y compris décorations.
-        // Les calques Leaflet existants suivent déjà la carte.
-        if (
-            reason === 'moveend'
-            && siaRenderedCoverageBounds
-            && siaRenderedZoom === zoom
-            && siaRenderedSignature === signature
-            && siaBoundsFullyContains(siaRenderedCoverageBounds, currentBounds)
-        ) {
-            cancelObsoleteSiaMapMotionWork('moveend-refresh-contained-v16.70-zero-work');
-            npfDiagSiaInteraction(
-                'SIA RAFRAÎCHISSEMENT',
-                `raison=${reason} · couverture valide · zéro recalcul total · zones=${Array.isArray(siaRenderedAirspaceFeatures) ? siaRenderedAirspaceFeatures.length : 0} · zoom=${zoom}`,
-                { totalMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - npfDiagRefreshStartedAt) }
-            );
-            return;
-        }
-
-        /* v17.53 — P3 : aucune reconstruction pendant qu'un doigt est posé sur
-         * la carte ; une seule reprise à la fin du geste (reprise étalée v17.50). */
-        if (
-            SIA_REFRESH_MAP_MOTION_REASONS.has(String(reason || ''))
-            && typeof isNpfMapFingerDown === 'function'
-            && isNpfMapFingerDown()
-        ) {
-            const resumeSiaRefresh = reason === 'gps-follow'
-                ? () => scheduleSiaCoverageRefresh('gps-follow')
-                : () => scheduleSiaLayerRefresh(reason);
-            if (deferNpfWorkDuringMapGesture('sia', resumeSiaRefresh)) return;
-        }
-
-        clearTimeout(siaMoveDecorationRefreshTimer);
-        siaMoveDecorationRefreshTimer = null;
-
-        const npfDiagDatasetStart = NPF_STARTUP_DIAGNOSTIC.now();
-        const dataset = await ensureSiaDatasetForMapRefresh();
-        npfDiagDatasetMs = NPF_STARTUP_DIAGNOSTIC.now() - npfDiagDatasetStart;
-        throwIfSiaRefreshObsolete(refreshGeneration);
-        // v15.83 — inutile de scanner les familles TMA lorsque les volumes sont masqués.
-        const siaTmaOperationalFamilies = siaMapAirspacesVisible
-            ? buildSiaTmaOperationalFamilySet(dataset)
-            : null;
-
-        /*
-         * v15.82 — le double tampon n'est utile que lorsque les volumes SIA sont
-         * visibles. Zones masquées : libérer immédiatement l'ancien groupe évite
-         * de conserver deux jeux de marqueurs/points pendant la reconstruction.
-         */
-        const siaCombinedHeavyMapLoad = siaMapAirspacesVisible && showRoadOverlayLayer && showHighVoltageLinesLayer;
-        /* v16.57 — sous charge combinée, jamais deux jeux SIA simultanés,
-         * quel que soit le zoom : stabilité mémoire prioritaire sur iPad. */
-        const preservePreviousSiaDuringRebuild = siaMapAirspacesVisible
-            && !siaCombinedHeavyMapLoad;
-
-        // Charger légèrement au-delà du viewport évite les reconstructions à
-        // chaque mouvement du suivi GPS tout en bornant la mémoire Safari/iPad.
-        const renderPadRatio = siaMapAirspacesVisible
-            ? (siaCombinedHeavyMapLoad
-                ? SIA_COMBINED_HEAVY_RENDER_PAD_RATIO
-                : SIA_RENDER_BOUNDS_PAD_RATIO)
-            : SIA_POINT_ONLY_RENDER_BOUNDS_PAD_RATIO;
-        const renderBounds = currentBounds.pad(renderPadRatio);
-        /* v17.99 — points dessinés au moins à SIA_POINT_MARGIN_RATIO de l'écran au-delà de chaque bord (src/340). */
-        const pointBounds = (renderPadRatio >= SIA_POINT_MARGIN_RATIO
-            ? renderBounds
-            : currentBounds.pad(SIA_POINT_MARGIN_RATIO)).pad(0.03);
-        let rendered = 0;
-
-        /*
-         * v17.53 — P3 : sélection d'abord (index par cases, sans pause d'une
-         * image), construction ensuite. Mêmes filtres et même ordre qu'avant.
-         */
-        const siaGridIndex = getSiaGridIndex(dataset);
-        let npfDiagIndexRead = 0;
-        const visibleAirspaceFeatures = [];
-        const npfDiagScanStart = NPF_STARTUP_DIAGNOSTIC.now();
-
-        if (siaMapAirspacesVisible) {
-            const airspaceCandidates = querySiaGridIndex(siaGridIndex.airspaces, renderBounds);
-            npfDiagIndexRead += airspaceCandidates.length;
-            for (const candidateIndex of airspaceCandidates) {
-                const item = siaGridIndex.airspaces.items[candidateIndex];
-                if (!isSiaFilterEnabled(getSiaEffectiveFilterKey(item))) continue;
-                if (shouldHideSiaAirspaceAboveFl115(item)) continue;
-                if (isSiaTechnicalTmaUnionParent(item)) continue;
-                if (isSiaTechnicalSivParent(item, dataset)) continue;
-                if (isSiaGenericTmaWithoutAltitude(item, siaTmaOperationalFamilies)) continue;
-                if (!item.g) continue;
-                if (!siaBoundsIntersects(item.b, renderBounds)) continue;
-
-                const geometry = getSiaCachedGeometry(item);
-                if (!geometry) continue;
-
-                visibleAirspaceFeatures.push({
-                    type: 'Feature',
-                    properties: { siaItem: item },
-                    geometry
-                });
-            }
-        }
-        npfDiagScanMs = NPF_STARTUP_DIAGNOSTIC.now() - npfDiagScanStart;
-        npfDiagVisibleZones = visibleAirspaceFeatures.length;
-
-        const showSiaDesignatedPoints = showSiaDesignatedPointsNow;
-        const npfDiagPointsStart = NPF_STARTUP_DIAGNOSTIC.now();
-
-        const visibleTerrainItems = [];
-        const terrainCandidates = querySiaGridIndex(siaGridIndex.terrain, pointBounds);
-        npfDiagIndexRead += terrainCandidates.length;
-        for (const candidateIndex of terrainCandidates) {
-            const item = siaGridIndex.terrain.items[candidateIndex];
-            if (!isSiaFilterEnabled(getSiaEffectiveFilterKey(item))) continue;
-            const latlng = L.latLng(Number(item.x), Number(item.y));
-            if (!pointBounds.contains(latlng)) continue;
-            visibleTerrainItems.push({ item, latlng });
-        }
-
-        const visiblePointItems = [];
-        if (showSiaDesignatedPoints) {
-            const pointCandidates = querySiaGridIndex(siaGridIndex.points, pointBounds);
-            npfDiagIndexRead += pointCandidates.length;
-            for (const candidateIndex of pointCandidates) {
-                const item = siaGridIndex.points.items[candidateIndex];
-                if (!isSiaFilterEnabled(getSiaEffectiveFilterKey(item))) continue;
-                if (item.k === 'dpn:VRP' && !siaMapVrpVisible) continue;
-                const latlng = L.latLng(Number(item.x), Number(item.y));
-                if (!pointBounds.contains(latlng)) continue;
-                visiblePointItems.push({ item, latlng });
-            }
-        }
-        const npfDiagSelectPointsMs = NPF_STARTUP_DIAGNOSTIC.now() - npfDiagPointsStart;
-
-        /*
-         * v17.53 — P3 : mêmes objets que le rendu en place (même échelle, mêmes
-         * filtres) -> aucune reconstruction. Seule la zone chargée avance ;
-         * bordures et libellés suivent comme après une reconstruction.
-         */
-        if (
-            SIA_REFRESH_MAP_MOTION_REASONS.has(String(reason || ''))
-            && siaRenderedCoverageBounds
-            && siaLayerGroup
-            && map.hasLayer(siaLayerGroup)
-            && siaRenderedZoom === zoom
-            && siaRenderedSignature === signature
-            && siaRenderedShowDesignatedPoints === showSiaDesignatedPointsNow
-            && siaRenderedPointLabelsEnabled === pointLabelsEnabledNow
-            && isSameSiaItemList(siaRenderedAirspaceFeatures, visibleAirspaceFeatures, feature => feature?.properties?.siaItem)
-            && isSameSiaItemList(siaRenderedTerrainItems, visibleTerrainItems, item => item, entry => entry.item)
-            && isSameSiaItemList(siaRenderedPointItems, visiblePointItems, item => item, entry => entry.item)
-        ) {
-            siaRenderedCoverageBounds = renderBounds;
-            scheduleSiaInnerBandsSync(`identique-${reason}`);
-            if (siaMapAirspacesVisible && siaRenderedAirspaceFeatures.length) {
-                scheduleSiaMoveDecorationRefresh(`sia-${reason}-idle-v16.66`);
-            }
-            npfDiagSiaInteraction(
-                'SIA RAFRAÎCHISSEMENT',
-                `raison=${reason} · reconstruction évitée (identique) · zones=${npfDiagVisibleZones} · objets=${npfDiagVisibleZones + visibleTerrainItems.length + visiblePointItems.length} · lus index=${npfDiagIndexRead} · zoom=${zoom} · carteZones=${siaMapAirspacesVisible ? 'ON' : 'OFF'}`,
-                {
-                    totalMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - npfDiagRefreshStartedAt),
-                    datasetMs: Math.round(npfDiagDatasetMs),
-                    scanMs: Math.round(npfDiagScanMs),
-                    pointsMs: Math.round(npfDiagSelectPointsMs),
-                    indexRead: npfDiagIndexRead,
-                    identicalAvoided: 1
-                }
-            );
-            scheduleSiaProfileRefresh(`sia-${reason}`);
-            return;
-        }
-
-        let siaRefreshSliceStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-        const yieldSiaRefreshIfLong = async () => {
-            if (NPF_STARTUP_DIAGNOSTIC.now() - siaRefreshSliceStartedAt < SIA_REFRESH_SLICE_MS) return;
-            await yieldSiaRefreshToMap(refreshGeneration);
-            siaRefreshSliceStartedAt = NPF_STARTUP_DIAGNOSTIC.now();
-        };
-
-        previousSiaLayerGroupForSwap = siaLayerGroup;
-        replacementSiaLayerGroupForSwap = L.layerGroup();
-        siaLayerGroup = replacementSiaLayerGroupForSwap;
-
-        if (
-            !preservePreviousSiaDuringRebuild
-            && previousSiaLayerGroupForSwap
-        ) {
-            /* v17.99 — l'ancien dessin perd ses zones (mémoire iPad, v16.57) mais GARDE ses points VFR et leurs zones
-             * de toucher, à leur position géographique, jusqu'au remplacement d'un seul coup (« commit » ci-dessous) :
-             * plus de passage sans points. Ancien groupe déjà hors carte : libéré comme avant. */
-            try {
-                if (map.hasLayer(previousSiaLayerGroupForSwap)) {
-                    keepOnlySiaPointLayers(previousSiaLayerGroupForSwap);
-                } else {
-                    previousSiaLayerGroupForSwap.clearLayers();
-                    previousSiaLayerGroupForSwap = null;
-                }
-            } catch (_) {}
-            /* v16.57 — l'ancien groupe n'existe plus : sa couverture ne doit
-             * jamais être réutilisée si le nouveau rendu est interrompu par un zoom. */
-            siaRenderedCoverageBounds = null;
-            siaRenderedZoom = null;
-            siaRenderedSignature = '';
-            siaRenderedAirspaceFeatures = [];
-            try { scheduleSiaMapExtras('vide'); } catch (_) {}
-            siaRenderedShowDesignatedPoints = null;
-            siaRenderedPointLabelsEnabled = null;
-        }
-
-        siaSelectedCtrTouchLayer = null;
-        siaAirspaceTouchEntries = [];
-        siaZoomDependentLayers = [];
-
-        if (visibleAirspaceFeatures.length) {
-            const npfDiagGeoStart = NPF_STARTUP_DIAGNOSTIC.now();
-            siaAirspaceVeilLayers = [];
-            siaAirspaceVeilAppliedKey = getSiaAirspaceVeilOpacity('P') + '|' + getSiaAirspaceVeilOpacity('D');
-            siaAirspaceOutlineLayers = [];
-            siaAirspaceOutlineAppliedVisible = isSiaAirspaceOutlineVisible();
-            const airspaceLayer = L.geoJSON(
-                { type: 'FeatureCollection', features: visibleAirspaceFeatures },
-                {
-                    pane: 'siaAirspacePane',
-                    renderer: siaAirspaceRenderer,
-                    style: feature => {
-                        const zoneStyle = getSiaAirspaceStyle(feature.properties.siaItem);
-                        return siaAirspaceOutlineAppliedVisible ? zoneStyle : { ...zoneStyle, opacity: 0 };
-                    },
-                    pointToLayer: (feature, latlng) => {
-                        const itemStyle = getSiaAirspaceStyle(feature.properties.siaItem);
-                        return L.circleMarker(latlng, {
-                            pane: 'siaAirspacePane',
-                            renderer: siaAirspaceRenderer,
-                            radius: 5,
-                            color: itemStyle.color,
-                            weight: 2,
-                            fillColor: itemStyle.color,
-                            fillOpacity: 0.85
-                        });
-                    },
-                    onEachFeature: (_feature, layer) => {
-                        try { layer.options.interactive = false; } catch (_) {}
-                        try {
-                            const veilType = String(_feature?.properties?.siaItem?.t || '');
-                            if (veilType === 'P' || veilType === 'D') siaAirspaceVeilLayers.push(layer);
-                        } catch (_) {}
-                        try {
-                            if (!(layer instanceof L.CircleMarker)) {
-                                layer.options.npfOutlineOpacity = getSiaAirspaceStyle(_feature?.properties?.siaItem).opacity;
-                                siaAirspaceOutlineLayers.push(layer);
-                            }
-                        } catch (_) {}
-                    }
-                }
-            );
-            airspaceLayer.addTo(siaLayerGroup);
-            npfDiagGeoJsonMs = NPF_STARTUP_DIAGNOSTIC.now() - npfDiagGeoStart;
-            await yieldSiaRefreshIfLong();
-
-            const npfDiagTouchStart = NPF_STARTUP_DIAGNOSTIC.now();
-            /*
-             * v17.53 — P3 : surfaces tactiles sans pause systématique (une seule
-             * pause si le travail dépasse 50 ms). Depuis v15.75, une surface est
-             * une simple entrée géométrique (seuls les D-OTHER ponctuels créent
-             * une hitbox) : le lot entier est court.
-             */
-            for (let index = 0; index < visibleAirspaceFeatures.length; index += 1) {
-                throwIfSiaRefreshObsolete(refreshGeneration);
-                addSiaCtrTouchSurface(visibleAirspaceFeatures[index]);
-                await yieldSiaRefreshIfLong();
-            }
-
-            /* v16.66 — ne pas bloquer le rendu principal avec les bandes
-             * intérieures et libellés. Ici on termine uniquement les surfaces
-             * tactiles ; les décorations sont programmées après le commit. */
-            npfDiagTouchDecorMs = NPF_STARTUP_DIAGNOSTIC.now() - npfDiagTouchStart;
-            rendered += visibleAirspaceFeatures.length;
-        }
-
-        const npfDiagBuildPointsStart = NPF_STARTUP_DIAGNOSTIC.now();
-
-        for (const { item, latlng } of visibleTerrainItems) {
-            await yieldSiaRefreshIfLong();
-            const terrainPopupHtml = buildSiaTerrainPopup(item);
-            const marker = L.circleMarker(latlng, {
-                ...getSiaTerrainMarkerStyle(item),
-                pane: 'siaPointPane',
-                renderer: siaPointRenderer,
-                interactive: true,
-                bubblingMouseEvents: false
-            });
-            marker.bindPopup(terrainPopupHtml, { maxWidth: 320 });
-            if (zoom >= 8 && item.c) {
-                marker.bindTooltip(escapeHtml(item.c), {
-                    permanent: true,
-                    direction: 'right',
-                    offset: [5, 0],
-                    className: 'sia-point-label sia-terrain-label'
-                });
-            }
-            marker.addTo(siaLayerGroup);
-            addSiaTouchHitbox(latlng, terrainPopupHtml);
-            npfDiagTerrainCount += 1;
-            rendered += 1;
-        }
-
-        for (const { item, latlng } of visiblePointItems) {
-            await yieldSiaRefreshIfLong();
-            const popupHtml = buildSiaPointPopup(item);
-
-            if (item.k === 'dpn:VRP') {
-                const symbolText = getSiaVrpSymbolText(item);
-                const size = getSiaVrpVisualSize(symbolText);
-                const vrpVisual = getSiaVrpAirportVisual(item);
-                const marker = L.marker(latlng, {
-                    pane: 'siaPointPane',
-                    interactive: true,
-                    bubblingMouseEvents: false,
-                    keyboard: false,
-                    icon: L.divIcon({
-                        className: 'sia-vrp-div-icon',
-                        html: `<span class="sia-vrp-symbol" style="--sia-vrp-bg:${vrpVisual.background};--sia-vrp-fg:${vrpVisual.foreground};width:${size}px;height:${size}px;font-size:${symbolText.length >= 5 ? 7 : symbolText.length === 4 ? 8 : symbolText.length === 3 ? 9 : 11}px">${escapeHtml(symbolText)}</span>`,
-                        iconSize: [size, size],
-                        iconAnchor: [size / 2, size / 2]
-                    })
-                });
-                marker.bindPopup(popupHtml, { maxWidth: 340 });
-                marker.on('popupopen', () => marker.setPopupContent(buildSiaPointPopup(item)));
-                marker.addTo(siaLayerGroup);
-                addSiaTouchHitbox(latlng, popupHtml, () => buildSiaPointPopup(item));
-                npfDiagVrpCount += 1;
-                rendered += 1;
-                continue;
-            }
-
-            const marker = L.circleMarker(latlng, {
-                ...getSiaPointMarkerStyle(item),
-                pane: 'siaPointPane',
-                renderer: siaPointRenderer,
-                interactive: true,
-                bubblingMouseEvents: false
-            });
-            marker.bindPopup(popupHtml, { maxWidth: 340 });
-
-            const label = String(item.d || item.c || '').trim();
-            if (zoom >= 8 && label && item.k !== 'dpn:ADHP') {
-                marker.bindTooltip(escapeHtml(label), {
-                    permanent: true,
-                    direction: 'right',
-                    offset: [5, 0],
-                    className: 'sia-point-label'
-                });
-            }
-            marker.addTo(siaLayerGroup);
-            addSiaTouchHitbox(latlng, popupHtml);
-            npfDiagOtherPointCount += 1;
-            rendered += 1;
-        }
-        npfDiagPointsMs = npfDiagSelectPointsMs + (NPF_STARTUP_DIAGNOSTIC.now() - npfDiagBuildPointsStart);
-        await yieldSiaRefreshIfLong();
-
-        throwIfSiaRefreshObsolete(refreshGeneration);
-
-        /* Le nouveau groupe devient visible d'un bloc, puis l'ancien est retiré. */
-        const npfDiagCommitStart = NPF_STARTUP_DIAGNOSTIC.now();
-        replacementSiaLayerGroupForSwap.addTo(map);
-        if (
-            previousSiaLayerGroupForSwap
-            && previousSiaLayerGroupForSwap !== replacementSiaLayerGroupForSwap
-            && map.hasLayer(previousSiaLayerGroupForSwap)
-        ) {
-            map.removeLayer(previousSiaLayerGroupForSwap);
-        }
-        replacementSiaLayerGroupCommitted = true;
-        npfDiagCommitMs = NPF_STARTUP_DIAGNOSTIC.now() - npfDiagCommitStart;
-        npfDiagRenderedObjects = rendered;
-
-        // Couverture et signature ne sont validées qu'après un rendu complet.
-        siaRenderedCoverageBounds = renderBounds;
-        siaRenderedZoom = zoom;
-        siaRenderedSignature = signature;
-        siaRenderedAirspaceFeatures = visibleAirspaceFeatures;
-        /* v17.74 — icônes AER / VOL / PJE et points intérieurs des parcs et réserves (PRN). */
-        try { scheduleSiaMapExtras('rendu'); } catch (_) {}
-        siaRenderedShowDesignatedPoints = showSiaDesignatedPointsNow;
-        siaRenderedTerrainItems = visibleTerrainItems.map(entry => entry.item);
-        siaRenderedPointItems = visiblePointItems.map(entry => entry.item);
-        siaRenderedPointLabelsEnabled = pointLabelsEnabledNow;
-        siaRenderedDiagnosticCounts = {
-            zones: visibleAirspaceFeatures.length,
-            terrains: npfDiagTerrainCount,
-            vrp: npfDiagVrpCount,
-            otherPoints: npfDiagOtherPointCount,
-            decorations: Number(siaZoomDependentLayers?.length || 0),
-            touchEntries: Number(siaAirspaceTouchEntries?.length || 0)
-        };
-
-        npfDiagSiaInteraction(
-            'SIA COUCHES',
-            `zones=${siaRenderedDiagnosticCounts.zones} · terrains=${siaRenderedDiagnosticCounts.terrains} · vrp=${siaRenderedDiagnosticCounts.vrp} · autres=${siaRenderedDiagnosticCounts.otherPoints} · décorations=${siaRenderedDiagnosticCounts.decorations} · tactiles=${siaRenderedDiagnosticCounts.touchEntries}`,
-            {
-                zones: siaRenderedDiagnosticCounts.zones,
-                terrains: siaRenderedDiagnosticCounts.terrains,
-                vrp: siaRenderedDiagnosticCounts.vrp,
-                otherPoints: siaRenderedDiagnosticCounts.otherPoints,
-                decorations: siaRenderedDiagnosticCounts.decorations,
-                touchEntries: siaRenderedDiagnosticCounts.touchEntries,
-                totalLayers: Number(siaLayerGroup?.getLayers?.().length || 0)
-            }
-        );
-
-        /* v17.50 — DIAG : nombre de VRP posés (ligne d'en-tête). */
-        setTimeout(() => { try { noteNpfDiagVrpCount(); } catch (_) {} }, 0);
-
-        /* v17.52 — bordures gardées reposées sur le nouveau calque + zones manquantes. */
-        scheduleSiaInnerBandsSync(`commit-${reason}`, { reorder: true });
-
-        /* v16.66 — contours/points sont maintenant engagés ; bandes
-         * intérieures et libellés suivent au repos, sans retarder ce commit. */
-        if (siaMapAirspacesVisible && visibleAirspaceFeatures.length) {
-            scheduleSiaMoveDecorationRefresh(`sia-${reason}-idle-v16.66`);
-        }
-
-        if (reason === 'startup-prefs') {
-            armSiaStartupPassiveMoveendGuard();
-        }
-
-        const footer = document.getElementById('sia-filter-footer-status');
-        if (footer) {
-            const scaleNote = showSiaDesignatedPoints
-                ? ''
-                : ' Points SIA masqués : ils apparaissent à partir de l’échelle 5 NM.';
-            const zonesNote = siaMapAirspacesVisible
-                ? ''
-                : ' Zones carte masquées.';
-            footer.textContent = `${rendered} objet${rendered > 1 ? 's' : ''} SIA affiché${rendered > 1 ? 's' : ''} dans la zone chargée.${zonesNote}${scaleNote}`;
-        }
-
-        npfDiagSiaInteraction(
-            'SIA RAFRAÎCHISSEMENT',
-            `raison=${reason} · zones=${npfDiagVisibleZones} · objets=${npfDiagRenderedObjects} · lus index=${npfDiagIndexRead} · zoom=${zoom} · carteZones=${siaMapAirspacesVisible ? 'ON' : 'OFF'}`,
-            {
-                totalMs: Math.round(NPF_STARTUP_DIAGNOSTIC.now() - npfDiagRefreshStartedAt),
-                datasetMs: Math.round(npfDiagDatasetMs),
-                scanMs: Math.round(npfDiagScanMs),
-                geoJsonMs: Math.round(npfDiagGeoJsonMs),
-                touchDecorMs: Math.round(npfDiagTouchDecorMs),
-                pointsMs: Math.round(npfDiagPointsMs),
-                commitMs: Math.round(npfDiagCommitMs),
-                indexRead: npfDiagIndexRead
-            }
-        );
-
-        scheduleSiaProfileRefresh(`sia-${reason}`);
-    } catch (error) {
-        /* En cas d'échec, conserver intégralement l'ancien rendu opérationnel. */
-        if (replacementSiaLayerGroupForSwap && !replacementSiaLayerGroupCommitted) {
-            try { replacementSiaLayerGroupForSwap.clearLayers(); } catch (_) {}
-            siaLayerGroup = previousSiaLayerGroupForSwap;
-        }
-        if (error?.name === SIA_REFRESH_ABORT_ERROR_NAME) {
-            return;
-        }
-        throw error;
-    } finally {
-        if (String(reason || '') === 'zoomend-after-routes-ht') {
-            siaHeavyZoomFinalRefreshPending = false;
-        }
-        siaRefreshInProgress = false;
-        siaRefreshCurrentReason = null;
-        const pending = siaRefreshPendingReason;
-        siaRefreshPendingReason = null;
-        if (pending) scheduleSiaLayerRefresh(pending);
-    }
-}
 
 /*
  * v17.74 — icônes des zones D-OTHER aéromodélisme 🕹️, voltige ➰ et parachutage 🪂 (champ l de sia.js) : une
@@ -69254,17 +60084,10 @@ const SIA_DOTHER_ICON_RADIO = 'radiocommande';
 /* v17.78 — voltige : ➰ RETOURNÉ de haut en bas (boucle vers le haut ; 🛩️ est un jet chez Apple). */
 const SIA_DOTHER_ICONS = Object.freeze({ AER: SIA_DOTHER_ICON_RADIO, VOL: '\u{27B0}', PJE: '\u{1FA82}' });
 const SIA_DOTHER_ICONS_FLIPPED = Object.freeze({ VOL: true });
-const siaDotherEmojiSprites = new Map();
 const SIA_DOTHER_ICON_MAX_SCALE_NM = 5;
 const SIA_DOTHER_ICON_DISC_PX = Math.round(0.85 * getSiaVrpVisualSize(''));
 const SIA_DOTHER_ICON_SIZE_PX = 14;
 let siaDotherIconTouchRenderer = null;
-let siaDotherRadioSprite = null;
-let siaDotherIconCanvas = null;
-let siaDotherIconTouchGroup = null;
-let siaMapExtrasTimer = null;
-let siaMapExtrasEventsInstalled = false;
-let siaDotherIconStats = { drawn: 0, lastMs: 0 };
 
 function ensureSiaIconPane() {
     if (!map || !map.createPane) return null;
@@ -69285,134 +60108,7 @@ function ensureSiaIconPane() {
     return pane;
 }
 
-/* Radiocommande dessinée une seule fois (par densité d'écran), puis réutilisée telle quelle. */
-function getSiaDotherRadioSprite(dpr) {
-    if (siaDotherRadioSprite && siaDotherRadioSprite.dpr === dpr) return siaDotherRadioSprite.canvas;
-    const B = SIA_DOTHER_ICON_SIZE_PX;
-    const k = Math.max(2, Math.ceil(dpr * 2));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(B * k);
-    canvas.height = Math.ceil(B * k);
-    const c = canvas.getContext('2d');
-    c.scale(k, k);
-    const dy = 0.07 * B; /* contenu de 0,07 B à 0,93 B : centré verticalement */
-    c.fillStyle = '#000000';
-    c.strokeStyle = '#000000';
-    /* antenne courte, sortant du haut du boîtier */
-    c.lineCap = 'round';
-    c.lineWidth = 0.11 * B;
-    c.beginPath();
-    c.moveTo(0.64 * B, 0.07 * B + dy);
-    c.lineTo(0.64 * B, 0.3 * B + dy);
-    c.stroke();
-    /* boîtier rectangulaire aux coins arrondis */
-    const x = 0.08 * B, y = 0.28 * B + dy, w = 0.84 * B, h = 0.58 * B, r = 0.14 * B;
-    c.beginPath();
-    c.moveTo(x + r, y);
-    c.lineTo(x + w - r, y);
-    c.quadraticCurveTo(x + w, y, x + w, y + r);
-    c.lineTo(x + w, y + h - r);
-    c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    c.lineTo(x + r, y + h);
-    c.quadraticCurveTo(x, y + h, x, y + h - r);
-    c.lineTo(x, y + r);
-    c.quadraticCurveTo(x, y, x + r, y);
-    c.fill();
-    /* deux manches : cercle blanc et point noir au centre */
-    for (const cx of [0.3 * B, 0.7 * B]) {
-        const cy = 0.57 * B + dy;
-        c.fillStyle = '#ffffff';
-        c.beginPath();
-        c.arc(cx, cy, 0.155 * B, 0, Math.PI * 2);
-        c.fill();
-        c.fillStyle = '#000000';
-        c.beginPath();
-        c.arc(cx, cy, 0.06 * B, 0, Math.PI * 2);
-        c.fill();
-    }
-    siaDotherRadioSprite = { dpr, canvas };
-    return canvas;
-}
-
-function getSiaDotherIconEntries() {
-    if (!map || !siaMapAirspacesVisible || isCurrentOfflineOaciMap()) return [];
-    const scaleNm = getCurrentNpfScaleNm();
-    if (!Number.isFinite(scaleNm) || scaleNm > SIA_DOTHER_ICON_MAX_SCALE_NM + 1e-6) return [];
-    const view = map.getBounds().pad(0.05);
-    const entries = [];
-    for (const feature of siaRenderedAirspaceFeatures || []) {
-        const item = feature?.properties?.siaItem;
-        if (!item || item.t !== 'D-OTHER' || !Array.isArray(item.b)) continue;
-        const icon = SIA_DOTHER_ICONS[String(item.l || '').toUpperCase()];
-        if (!icon) continue;
-        /* v17.76 — pas d'icône pour une zone à 2 NM ou moins d'un aérodrome (« ad », calculé par le
-         * convertisseur) : la zone reste sélectionnable par « Sélection Zone ». */
-        if (item.ad) continue;
-        const lat = (Number(item.b[1]) + Number(item.b[3])) / 2;
-        const lon = (Number(item.b[0]) + Number(item.b[2])) / 2;
-        if (!Number.isFinite(lat) || !Number.isFinite(lon) || !view.contains([lat, lon])) continue;
-        entries.push({ item, feature, icon, latlng: L.latLng(lat, lon) });
-    }
-    return entries;
-}
-
-/*
- * v17.78 — chaque émoji devient une petite image préparée UNE fois (par émoji, densité d'écran et sens) : dessiné
- * sur une image invisible, boîte des pixels réellement dessinés (lecture des pixels, fiable aussi sur iPad), puis
- * recopié CENTRÉ (et retourné de haut en bas pour la voltige) dans une image carrée réutilisée à chaque dessin.
- */
-function getSiaDotherEmojiSprite(icon, dpr, flipped) {
-    const key = `${icon}|${dpr}|${flipped ? 1 : 0}`;
-    if (siaDotherEmojiSprites.has(key)) return siaDotherEmojiSprites.get(key);
-    const B = SIA_DOTHER_ICON_SIZE_PX;
-    const k = Math.max(2, Math.ceil(dpr * 2));
-    const side = Math.ceil(B * k);
-    const sprite = document.createElement('canvas');
-    sprite.width = side;
-    sprite.height = side;
-    try {
-        const tmpSide = side * 3;
-        const tmp = document.createElement('canvas');
-        tmp.width = tmpSide;
-        tmp.height = tmpSide;
-        const t = tmp.getContext('2d', { willReadFrequently: true });
-        t.font = `${B * k}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-        t.textAlign = 'center';
-        t.textBaseline = 'middle';
-        t.fillStyle = '#000000';
-        t.fillText(icon, tmpSide / 2, tmpSide / 2);
-        const data = t.getImageData(0, 0, tmpSide, tmpSide).data;
-        let minX = tmpSide, maxX = -1, minY = tmpSide, maxY = -1;
-        for (let y = 0; y < tmpSide; y += 1) {
-            for (let x = 0; x < tmpSide; x += 1) {
-                if (data[(y * tmpSide + x) * 4 + 3] > 40) {
-                    if (x < minX) minX = x;
-                    if (x > maxX) maxX = x;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
-                }
-            }
-        }
-        if (maxX >= 0) {
-            const w = maxX - minX + 1;
-            const h = maxY - minY + 1;
-            const f = Math.min(1, side / w, side / h);
-            const c = sprite.getContext('2d');
-            c.translate(side / 2, side / 2);
-            if (flipped) c.scale(1, -1);
-            c.drawImage(tmp, minX, minY, w, h, -w * f / 2, -h * f / 2, w * f, h * f);
-        }
-    } catch (_) {}
-    siaDotherEmojiSprites.set(key, sprite);
-    return sprite;
-}
-
-function hideSiaDotherIcons() {
-    if (siaDotherIconCanvas) siaDotherIconCanvas.style.display = 'none';
-    if (siaDotherIconTouchGroup) siaDotherIconTouchGroup.clearLayers();
-}
-
-/* v18.26 — zone de toucher d'une icône AER / VOL / PJE, inchangée, sortie de drawSiaDotherIcons : la carte GPU (src/450)
+/* v18.26 — zone de toucher d'une icône AER / VOL / PJE, inchangée, sortie de drawSiaDotherIcons : la carte NG (src/450)
  * s'en sert aussi. */
 function creerSiaDotherIconeToucher(entry) {
     const target = L.circleMarker(entry.latlng, {
@@ -69445,96 +60141,14 @@ function creerSiaDotherIconeToucher(entry) {
     return target;
 }
 
-function drawSiaDotherIcons() {
-    const startedAt = performance.now();
-    const pane = ensureSiaIconPane();
-    if (!pane) return;
-    const entries = getSiaDotherIconEntries();
-    if (!siaDotherIconCanvas) {
-        siaDotherIconCanvas = document.createElement('canvas');
-        siaDotherIconCanvas.className = 'sia-dother-icon-canvas';
-        siaDotherIconCanvas.style.position = 'absolute';
-        siaDotherIconCanvas.style.pointerEvents = 'none';
-        pane.appendChild(siaDotherIconCanvas);
-    }
-    if (!siaDotherIconTouchGroup) siaDotherIconTouchGroup = L.layerGroup();
-    if (!map.hasLayer(siaDotherIconTouchGroup)) siaDotherIconTouchGroup.addTo(map);
-    siaDotherIconTouchGroup.clearLayers();
-    const canvas = siaDotherIconCanvas;
-    if (!entries.length) {
-        canvas.style.display = 'none';
-        siaDotherIconStats = { drawn: 0, lastMs: Math.round(performance.now() - startedAt) };
-        return;
-    }
-    const size = map.getSize();
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
-    const width = Math.round(size.x * dpr);
-    const height = Math.round(size.y * dpr);
-    if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
-        canvas.style.width = size.x + 'px';
-        canvas.style.height = size.y + 'px';
-    }
-    L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
-    canvas.style.display = '';
-    const ctx = canvas.getContext('2d');
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.font = `${SIA_DOTHER_ICON_SIZE_PX}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (const entry of entries) {
-        const p = map.latLngToContainerPoint(entry.latlng);
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, SIA_DOTHER_ICON_DISC_PX / 2, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-        ctx.stroke();
-        ctx.fillStyle = '#000000';
-        const B = SIA_DOTHER_ICON_SIZE_PX;
-        const sprite = entry.icon === SIA_DOTHER_ICON_RADIO
-            ? getSiaDotherRadioSprite(dpr)
-            : getSiaDotherEmojiSprite(entry.icon, dpr, !!SIA_DOTHER_ICONS_FLIPPED[String(entry.item.l || '').toUpperCase()]);
-        ctx.drawImage(sprite, p.x - B / 2, p.y - B / 2, B, B);
-        creerSiaDotherIconeToucher(entry).addTo(siaDotherIconTouchGroup);
-    }
-    siaDotherIconStats = { drawn: entries.length, lastMs: Math.round(performance.now() - startedAt) };
-}
-
-function scheduleSiaMapExtras(reason = 'sync') {
-    if (!map) return;
-    if (!siaMapExtrasEventsInstalled) {
-        siaMapExtrasEventsInstalled = true;
-        map.on('zoomstart', hideSiaDotherIcons);
-        map.on('moveend resize', () => scheduleSiaMapExtras('carte'));
-    }
-    clearTimeout(siaMapExtrasTimer);
-    /* v18.26 — carte GPU affichée : icônes AER / VOL / PJE en pause ; repris au retour (src/450). */
-    if (npfCarteGpuActive) return;
-    siaMapExtrasTimer = setTimeout(() => {
-        siaMapExtrasTimer = null;
-        if (typeof isNpfMapFingerDown === 'function' && isNpfMapFingerDown()) {
-            scheduleSiaMapExtras(reason);
-            return;
-        }
-        try { drawSiaDotherIcons(); } catch (error) { console.warn('Icônes D-OTHER :', error); }
-    }, 60);
-}
-
 /* v17.46 — DIAG : fin de l'évaluation de script.js (durées du démarrage). */
 try { npfStartupDiagMark('script_end', 'Script NPF-Q400 évalué'); } catch (_) {}
 /*
- * v18.03 — BANC CARTE GPU, côté carte NPF-Q400 actuelle (Leaflet) : mêmes mesures que le prototype MapLibre
- * (prototype-carte.html), pour comparer les deux DIAG sur l'iPad. Rien ne change à l'affichage.
- * v18.04 — couches de chaque geste, gestes à 20 NM, session longue par tranches de 10 min, trajet simulé
- * (boutons du DIAG) ; l'affichage de la carte actuelle ne change toujours pas.
- * v18.13 — trajet de comparaison LFTW, route magnétique 360,0°, 250 kt, 8000 ft (code commun) ; départ et positions au DIAG.
+ * v18.03 — BANC DE MESURE de la carte (DIAG) : images par seconde, saccades, dalles blanches, mémoire, retours au premier
+ * plan ; trajet simulé lancé par les boutons du DIAG.
+ * v18.13 — trajet LFTW, route magnétique 360,0°, 250 kt, 8000 ft ; départ et positions au DIAG.
+ * v18.34 — une seule carte (NG v1, branchée par src/450) : mesures de l'ancienne carte et page « Prototype » retirées.
  */
-/* ==== BANC CARTE GPU — DÉBUT DU CODE COMMUN (identique dans src/360_banc_carte_gpu.js et prototype-carte.js) ==== */
 /*
  * v18.03 — même mesure des deux côtés (Leaflet = carte NPF-Q400 actuelle, MapLibre = prototype) :
  * - images par seconde pendant un geste (cadence requestAnimationFrame, de la pose du doigt à la fin de l'inertie) ;
@@ -69923,7 +60537,7 @@ function npfBancCreer(adaptateur) {
             let ecran = '—';
             try { ecran = Math.round(window.innerWidth) + '×' + Math.round(window.innerHeight) + ' CSS ×' + (window.devicePixelRatio || 1); } catch (_) {}
             L.push('');
-            L.push('################ BANC CARTE GPU (v18.04) ################');
+            L.push('################ BANC CARTE NG (v18.04) ################');
             L.push('Moteur : ' + adaptateur.nom + ' | écran ' + ecran + ' | mesure depuis ' + heure(B.debut));
             L.push('Méthode : images/s = cadence d’affichage (requestAnimationFrame) de la pose du doigt à la fin de l’inertie ; saccade = image de plus de ' + SACCADE_MS + ' ms ; échelle lue au début du geste');
             L.push('Couches maintenant : ' + lireCouches());
@@ -70029,187 +60643,7 @@ function npfBancTextePosition(volSimuleS, lat, lon, depart, declinaison) {
         + npfBancPosition(lat, lon) + ' | ' + npfBancFr(npfBancDistanceNm(depart.lat, depart.lon, lat, lon), 2) + ' NM du départ'
         + (Number.isFinite(declinaison) ? ' | déclinaison ' + npfBancFr(declinaison, 2) + '°' : '');
 }
-/* ==== BANC CARTE GPU — FIN DU CODE COMMUN ==== */
-
-/* ==================== CÔTÉ LEAFLET (carte NPF-Q400 actuelle) ==================== */
-/*
- * v18.03 — mesures du banc branchées en ÉCOUTE SEULE : écouteurs passifs sur le conteneur de la carte, écouteurs
- * « move » de la carte et « tileloadstart / tileload / tileerror / tileunload » du fond (aucun réglage du moteur de
- * tuiles, aucun redessin, rien d'enregistré). Résultat dans le DIAG exporté (section « BANC CARTE GPU »).
- */
-let npfBancCarteLeaflet = null;
-let npfBancCarteLeafletDernierMouvement = 0;
-
-function getNpfBancCarteLeafletMemoire() {
-    let dalles = 0;
-    try { dalles = baseTileLayer && baseTileLayer._tiles ? Object.keys(baseTileLayer._tiles).length : 0; } catch (_) {}
-    let images = 0;
-    let canvasN = 0;
-    let canvasOctets = 0;
-    let plusGrand = '';
-    let plusGrandPx = 0;
-    try {
-        const conteneur = map.getContainer();
-        images = conteneur.querySelectorAll('img.leaflet-tile').length;
-        conteneur.querySelectorAll('canvas').forEach(c => {
-            canvasN += 1;
-            const px = (Number(c.width) || 0) * (Number(c.height) || 0);
-            canvasOctets += px * 4;
-            if (px > plusGrandPx) { plusGrandPx = px; plusGrand = c.width + '×' + c.height; }
-        });
-    } catch (_) {}
-    let tas = '';
-    try { if (performance.memory) tas = ' | tas JS ' + Math.round(performance.memory.usedJSHeapSize / 1048576) + ' Mo'; } catch (_) {}
-    return dalles + ' dalles gardées par Leaflet (≈ ' + Math.round(dalles * 0.25) + ' Mo décodées) | ' + images + ' images de dalles | '
-        + canvasN + ' canvas (≈ ' + Math.round(canvasOctets / 1048576) + ' Mo' + (plusGrand ? ', le plus grand ' + plusGrand : '') + ')' + tas;
-}
-
-/*
- * v18.04 — couches affichées par la carte actuelle (lecture des états de l'app, aucun calcul, aucune action) :
- * même ligne que le prototype dans le DIAG (« couches : … »), relevée au début de chaque geste.
- */
-function getNpfBancCarteLeafletCouches() {
-    const parties = ['fond'];
-    const nb = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
-    try { if (typeof npfCalqueNomsLayer !== 'undefined' && npfCalqueNomsLayer && map.hasLayer(npfCalqueNomsLayer)) parties.push('noms'); } catch (_) {}
-    try { if (showHighVoltageLinesLayer && isHighVoltageLayerEffectiveAtCurrentScale()) parties.push('HT'); } catch (_) {}
-    try {
-        if (isRoadOverlayEffectiveAtCurrentZoom()) {
-            const t = getRoadOverlayZoomTier();
-            parties.push('Routes (' + (t >= 2 ? 'A N D M T' : 'autoroutes') + ')');
-        }
-    } catch (_) {}
-    let echelle = Infinity;
-    try { echelle = getCurrentNpfScaleNm(); } catch (_) {}
-    try {
-        const zones = siaMapAirspacesVisible && Array.isArray(siaRenderedAirspaceFeatures) ? siaRenderedAirspaceFeatures.length : 0;
-        if (zones) {
-            const details = [];
-            if (map.getZoom() >= SIA_AIRSPACE_OUTLINE_MIN_ZOOM) details.push('contours');
-            if (siaAirspaceVeilLayers.length && getSiaAirspaceVeilOpacity('P') > 0) details.push('voiles P/D');
-            let bordures = 0;
-            try { bordures = siaInnerBandLayerGroup ? siaInnerBandLayerGroup.getLayers().length : 0; } catch (_) {}
-            if (bordures) details.push('bordures ' + bordures);
-            const noms = Array.isArray(siaZoomDependentLayers) ? siaZoomDependentLayers.length : 0;
-            if (noms) details.push('noms ' + noms);
-            parties.push('zones SIA ' + zones + ' posées' + (details.length ? ' (' + details.join(', ') + ')' : ''));
-        }
-    } catch (_) {}
-    try {
-        const vfr = Array.isArray(siaRenderedPointItems) ? siaRenderedPointItems.length : 0;
-        if (vfr) parties.push('VFR / points ' + vfr);
-        const ter = Array.isArray(siaRenderedTerrainItems) ? siaRenderedTerrainItems.length : 0;
-        if (ter) parties.push('terrains SIA ' + ter);
-        if (typeof siaDotherIconStats !== 'undefined' && nb(siaDotherIconStats.drawn)) parties.push('icônes AER/VOL/PJE ' + nb(siaDotherIconStats.drawn));
-    } catch (_) {}
-    try {
-        let terrains = 0;
-        if (typeof permanentAirportLayer !== 'undefined' && permanentAirportLayer) {
-            permanentAirportLayer.eachLayer(l => { if (l instanceof L.Marker && l._icon) terrains += 1; });
-        }
-        if (terrains) parties.push('PÉLIC / terrains ' + terrains);
-        const noms = typeof airportOperationalLabelLayer !== 'undefined' && airportOperationalLabelLayer ? airportOperationalLabelLayer.getLayers().length : 0;
-        if (noms) parties.push('noms des terrains ' + noms);
-        const pistes = typeof npfRunwayMapLayer !== 'undefined' && npfRunwayMapLayer ? Math.round(npfRunwayMapLayer.getLayers().length / 2) : 0;
-        if (pistes) parties.push('pistes ' + pistes);
-    } catch (_) {}
-    void echelle;
-    return parties.join(' + ');
-}
-
-function brancherNpfBancCarteLeafletFond() {
-    const banc = npfBancCarteLeaflet;
-    if (!banc || typeof baseTileLayer === 'undefined' || !baseTileLayer || baseTileLayer.__npfBancCarte) return;
-    const couche = baseTileLayer;
-    couche.__npfBancCarte = true;
-    const cle = e => {
-        const c = e && e.coords;
-        return c ? (L.Util.stamp(couche) + ':' + c.z + '/' + c.x + '/' + c.y) : '';
-    };
-    couche.on('tileloadstart', e => banc.tuileDemandee(cle(e)));
-    couche.on('tileload', e => banc.tuileAffichee(cle(e)));
-    couche.on('tileerror', e => banc.tuileAbsente(cle(e)));
-    couche.on('tileunload', e => banc.tuileOubliee(cle(e)));
-}
-
-function installNpfBancCarteLeaflet() {
-    if (npfBancCarteLeaflet) return true;
-    if (typeof map === 'undefined' || !map || typeof map.getContainer !== 'function' || !window.L) return false;
-    const banc = npfBancCreer({
-        nom: 'Leaflet ' + (L.version || '') + ' (carte NPF-Q400 actuelle)',
-        contexteSansObjet: true,
-        /* Essais sur PC seulement : tranches plus courtes si l'adresse contient « npfBancTranche=<secondes> ». */
-        trancheMs: (() => { try { const v = Number(new URLSearchParams(location.search).get('npfBancTranche')); return v > 0 ? v * 1000 : 0; } catch (_) { return 0; } })(),
-        conteneur: () => map.getContainer(),
-        dernierMouvement: () => npfBancCarteLeafletDernierMouvement,
-        echelleNm: () => getCurrentNpfScaleNm(),
-        couverture: () => {
-            const c = getNpfCurrentZoomVisibleTileCoverage();
-            return { total: c.total, chargees: c.loaded };
-        },
-        memoire: getNpfBancCarteLeafletMemoire,
-        couches: getNpfBancCarteLeafletCouches
-    });
-    if (!banc.brancher()) return false;
-    npfBancCarteLeaflet = banc;
-    map.on('move', () => { npfBancCarteLeafletDernierMouvement = performance.now(); });
-    brancherNpfBancCarteLeafletFond();
-    /* Le fond est recréé à chaque changement de carte (src/100) : la nouvelle couche est branchée dans les 2 s. */
-    setInterval(brancherNpfBancCarteLeafletFond, 2000);
-    return true;
-}
-
-(function demarrerNpfBancCarteLeaflet() {
-    let essais = 0;
-    const essayer = () => {
-        essais += 1;
-        let ok = false;
-        try { ok = installNpfBancCarteLeaflet(); } catch (_) { ok = false; }
-        if (!ok && essais < 240) setTimeout(essayer, 1000);
-    };
-    setTimeout(essayer, 1000);
-})();
-
-/* Section du DIAG exporté (src/010 appendNpfDiagDetailExportSections). */
-function appendNpfBancCarteGpuSection(lines) {
-    if (!npfBancCarteLeaflet) {
-        lines.push('');
-        lines.push('################ BANC CARTE GPU (v18.04) ################');
-        lines.push('Moteur : Leaflet (carte NPF-Q400 actuelle) | mesure pas encore branchée (carte non prête)');
-        return;
-    }
-    npfBancCarteLeaflet.lignes().forEach(line => lines.push(line));
-}
-
-/*
- * v18.03 — bouton « Prototype carte GPU » du DIAG : ouvre la page à part prototype-carte.html dans la même fenêtre
- * (l'app installée sur l'écran d'accueil garde ses propres bases ; une autre fenêtre ne les verrait pas). Le centre,
- * le zoom de la carte et le trajet de la simulation lui sont passés dans l'adresse ; rien n'est modifié ici.
- */
-function openNpfPrototypeCarteGpu() {
-    const p = new URLSearchParams();
-    p.set('appv', String(window.APP_VERSION || ''));
-    p.set('sia', String(window.NPF_SIA_DATA_REVISION || ''));      // v18.32 : le prototype n'affiche pas les zones d'une autre révision
-    try {
-        const c = map.getCenter();
-        p.set('lat', c.lat.toFixed(5));
-        p.set('lon', c.lng.toFixed(5));
-        p.set('z', String(map.getZoom()));
-    } catch (_) {}
-    try {
-        if (isSimulationMode && Number.isFinite(Number(simulationMotionLatitude)) && Number.isFinite(Number(simulationMotionLongitude))) {
-            p.set('alat', Number(simulationMotionLatitude).toFixed(5));
-            p.set('alon', Number(simulationMotionLongitude).toFixed(5));
-        }
-    } catch (_) {}
-    try {
-        p.set('kt', String(Number(simulationSpeedKt) || 0));
-        p.set('route', String(Math.round(getSimulationTrueRouteDeg())));
-    } catch (_) {}
-    try { npfDiagPersist(); } catch (_) {}
-    window.location.href = 'prototype-carte.html?' + p.toString();
-}
-window.openNpfPrototypeCarteGpu = openNpfPrototypeCarteGpu;
+/* ==== BANC CARTE NG — FIN DU CODE COMMUN ==== */
 
 /*
  * v18.04 — TRAJET SIMULÉ du banc, lancé seulement par les boutons du DIAG (« Trajet 30 min », « Trajet 60 min »).
@@ -70246,7 +60680,7 @@ function arreterNpfBancTrajet(raison = 'arrêté') {
 }
 
 function demarrerNpfBancTrajet(minutes) {
-    if (!map || !npfBancCarteLeaflet) return false;
+    if (!map || !npfCarteGpu.banc) return false;
     const T = NPF_BANC_TRAJET_COMMUN;
     const depart = npfBancDepartTrajet();
     if (!depart) { try { alert('Trajet impossible : terrain ' + T.oaci + ' absent des données de l\'app.'); } catch (_) {} return false; }
@@ -70267,12 +60701,10 @@ function demarrerNpfBancTrajet(minutes) {
     try { refreshSimulationMotionButtonState(); } catch (_) {}
     if (!centerGpsFollowActive) enableCenterGpsFollow();
     const debut = new Date();
-    /* v18.24 — mesuré sur la carte affichée : carte GPU (src/450) si elle est active, sinon carte actuelle. */
-    const surGpu = npfCarteGpuActive && !!npfCarteGpu.banc;
-    const banc = surGpu ? npfCarteGpu.banc : npfBancCarteLeaflet;
+    const banc = npfCarteGpu.banc;
     const t = { banc, minutes: duree, volS: 0, prochaineNote: 600, lat: depart.lat, lon: depart.lon, depart, avant, gpsAvant, minuterie: null };
     npfBancTrajetEnCours = t;
-    banc.trajetDebut(npfBancTexteDepart(duree, depart, debut, surGpu ? 'carte GPU (MapLibre)' : 'carte actuelle (Leaflet)'));
+    banc.trajetDebut(npfBancTexteDepart(duree, depart, debut, NPF_CARTE_NOM));
     banc.trajetNote('départ : ' + npfBancTextePosition(0, depart.lat, depart.lon, depart, Number(getNpfMagneticDeclination())));
     t.minuterie = setInterval(() => {
         if (npfBancTrajetEnCours !== t) return;
@@ -70803,7 +61235,7 @@ function npfRtbaEnsurePanes() {
 
 function npfRtbaApplyVisibility() {
     if (!map) return;
-    if (npfCarteGpuActive) majNpfCarteGpuRtba();       // v18.30 (src/451)
+    majNpfCarteGpuRtba();       // v18.30 (src/451)
     ['npfRtbaAVenirPane', 'npfRtbaActifPane'].forEach(name => {
         const pane = map.getPane(name);
         if (pane) pane.style.display = npfRtba.visible ? '' : 'none';
@@ -71110,8 +61542,7 @@ function npfRtbaOtherTargetAt(clientX, clientY, containerPoint) {
         }
     } catch (_) {}
     try {
-        const stack = npfCarteGpuActive ? pileNpfCarteGpu(clientX, clientY)      // v18.30 : éléments de la carte actuelle, masquée (src/450)
-            : typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(clientX, clientY) : [];
+        const stack = pileNpfCarteGpu(clientX, clientY);
         for (const el of stack) {
             if (!el || !el.closest) continue;
             if (el.closest('.leaflet-popup, .leaflet-marker-icon, .leaflet-control, button, input, select, textarea, a, .modal, [role="dialog"]')) return 'élément';
@@ -72801,7 +63232,7 @@ function npfVentDessiner() {
     npfVent.heureAffichee = etat.heure ? new Date(etat.heure.valide) : null;
     if (!npfVent.visible || !etat.heure) {
         npfVentRetirerCouche();
-        if (npfCarteGpuActive) majNpfCarteGpuVent(null);
+        majNpfCarteGpuVent(null);
         npfVentMajLegende(etat); npfVentMajBouton(etat);
         return;
     }
@@ -72811,7 +63242,7 @@ function npfVentDessiner() {
     if (typeof npfVentAnimActive === 'function' && npfVentAnimActive()) {   // v18.20 : particules à la place des barbules (src/440)
         npfVent.barbules = 0;
         npfVentAnimPreparer(etat, canvas);
-        if (npfCarteGpuActive) { majNpfCarteGpuVent(null); poserNpfCarteGpuParticules(canvas); }     // v18.30 (src/450)
+        majNpfCarteGpuVent(null); poserNpfCarteGpuParticules(canvas);     // v18.30 (src/450)
         npfVentMajLegende(etat); npfVentMajBouton(etat);
         return;
     }
@@ -72819,79 +63250,12 @@ function npfVentDessiner() {
     const doc = etat.doc;
     const g = doc.grille;
     const dec = npfVentDecoder(doc, etat.heure);
-    if (npfCarteGpuActive) {        // v18.30 : mêmes barbules, dessinées par la carte GPU : elles suivent le doigt (src/450)
-        npfVentRetirerCouche();
+    npfVentRetirerCouche();
         majNpfCarteGpuVent(etat, dec);
         npfVent.dessins += 1;
         npfVent.drawMs = Math.round(performance.now() - t0);
         npfVentMajLegende(etat); npfVentMajBouton(etat);
         return;
-    }
-    const taille = map.getSize();
-    const mx = Math.round(taille.x * NPF_VENT_MARGE), my = Math.round(taille.y * NPF_VENT_MARGE);
-    const W = taille.x + 2 * mx, H = taille.y + 2 * my;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
-        canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-        canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
-    }
-    L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([-mx, -my]));
-    const ctx = canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    /* Mercator : x ne dépend que de la longitude, y que de la latitude -> une projection par colonne et par ligne. */
-    const latMil = g.nord - (g.nj - 1) * g.pas / 2;
-    const lonMil = g.ouest + (g.ni - 1) * g.pas / 2;
-    const xs = new Float32Array(g.ni), ys = new Float32Array(g.nj);
-    for (let i = 0; i < g.ni; i += 1) xs[i] = map.latLngToContainerPoint([latMil, g.ouest + i * g.pas]).x + mx;
-    for (let j = 0; j < g.nj; j += 1) ys[j] = map.latLngToContainerPoint([g.nord - j * g.pas, lonMil]).y + my;
-    const dx = Math.abs(xs[1] - xs[0]) || 1;
-    const dy = Math.abs(ys[Math.floor(g.nj / 2)] - ys[Math.floor(g.nj / 2) - 1]) || 1;
-    const [si, sj] = npfVentPas(dx, dy);
-    npfVent.pas = Math.max(si, sj);
-    /* Barbules regroupées par couleur : un tracé par couleur (et un halo sombre commun) pour toutes. */
-    const traits = NPF_VENT_CLASSES.map(() => new Path2D());
-    const pleins = NPF_VENT_CLASSES.map(() => new Path2D());
-    const halo = new Path2D(), haloPlein = new Path2D();
-    const calmes = new Path2D();
-    let n = 0;
-    for (let j = 0; j < g.nj; j += sj) {
-        const y = ys[j];
-        if (y < -30 || y > H + 30) continue;
-        for (let i = 0; i < g.ni; i += si) {
-            const x = xs[i];
-            if (x < -30 || x > W + 30) continue;
-            const k = j * g.ni + i;
-            const f = dec.f[k], d = dec.d[k];
-            if (f === 255 || d === 255) continue;
-            n += 1;
-            if (f < 3) { calmes.moveTo(x + 3.5, y); calmes.arc(x, y, 3.5, 0, Math.PI * 2); continue; }
-            const a = d * 2 * Math.PI / 180;
-            const ux = Math.sin(a), uy = -Math.cos(a);
-            const n5 = Math.round(f / 5);
-            const c = npfVentClasse(f);
-            npfVentTracer(traits[c], pleins[c], x, y, ux, uy, n5);
-            npfVentTracer(halo, haloPlein, x, y, ux, uy, n5);
-        }
-    }
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.62)';
-    ctx.lineWidth = 3.6;
-    ctx.stroke(halo); ctx.stroke(haloPlein); ctx.stroke(calmes);
-    ctx.lineWidth = 1.8;
-    for (let c = 0; c < NPF_VENT_CLASSES.length; c += 1) {
-        ctx.strokeStyle = NPF_VENT_CLASSES[c].couleur;
-        ctx.fillStyle = NPF_VENT_CLASSES[c].couleur;
-        ctx.stroke(traits[c]);
-        ctx.fill(pleins[c]);
-    }
-    ctx.strokeStyle = NPF_VENT_CLASSES[0].couleur;
-    ctx.stroke(calmes);
-    npfVent.barbules = n;
-    npfVent.dessins += 1;
-    npfVent.drawMs = Math.round(performance.now() - t0);
-    npfVentMajLegende(etat); npfVentMajBouton(etat);
 }
 
 /* ---------- Bloc « Vent <niveau> » de la barre météo (src/420) ---------- */
@@ -73788,7 +64152,7 @@ function npfMeteoObstacles() {
         const c = document.getElementById(id);
         if (c) Array.from(c.children).forEach(ajouter);
     });
-    ['npf-nautical-scale-fixed', 'npf-startup-diag-button', 'yul-trace-button', 'sia-profile-swipe-handle', 'nearest-commune-display',
+    ['npf-startup-diag-button', 'yul-trace-button', 'sia-profile-swipe-handle', 'nearest-commune-display',
         'app-version-display', 'bingo-map-display', 'commune-info-display', 'traffic-status-display', 'simulation-motion-button']
         .forEach(id => ajouter(document.getElementById(id)));
     try { map.getContainer().querySelectorAll('.leaflet-control').forEach(ajouter); } catch (_) {}
@@ -75042,67 +65406,53 @@ function getNpfVentAnimEtat() {
     };
 }
 /* ==========================================================================
-   v18.24 — CARTE GPU (essai), étape 1 : socle ; v18.25 : vol minimal ; v18.26 : étape 2, fenêtres et appuis
-   Réglage « Carte GPU (essai) » dans la fenêtre de choix de carte (appui court sur le bouton de carte), éteint par
-   défaut. ÉTEINT : rien n'est chargé et rien n'est exécuté (une lecture de localStorage au lancement), la carte
-   actuelle est identique. ALLUMÉ : le module carte-gpu.js et MapLibre sont chargés à ce moment-là.
-   Principe : la carte actuelle (Leaflet) reste vivante mais masquée et sans dalles ; elle garde la vue, l'échelle, le
-   suivi, le retour automatique et tous les calculs. La carte GPU, posée dessous, dessine la même vue et rend les
-   gestes du pilote. Le moteur de tuiles (src/100) n'est pas modifié.
-   v18.25 — feu actif, PÉLIC, traits PÉLIC -> feu, ligne rouge, Feu -> BASE et PÉLIC auto : l'app continue de les calculer
-   et de les poser dans la carte actuelle (masquée) ; ils sont RELUS ici tels quels et dessinés par la carte GPU. Aucune
-   règle de vol n'est recopiée. Le reste est annoncé dans le bandeau, d'après les calques réellement allumés.
-   v18.26 — appuis : le doigt est rejoué sur la carte actuelle (masquée, même vue), qui répond avec SES écouteurs, SES zones
-   de toucher et SES fenêtres ; les fenêtres s'affichent au-dessus de la carte GPU. Tout ce que la carte actuelle dessinait
-   pour rien (terrains, noms, pistes, trafic, météo…) est retiré d'elle pendant ce temps et y revient au retour.
-   v18.27 — étape 3 : règle à deux doigts (celle de src/080, affichée au-dessus de la carte GPU), circuits GAAR, point d'une
-   adresse trouvée, aperçu pendant « Déplacer » : relus comme le reste.
-   v18.30 — étapes 4 à 6 : trafic, météo, RTBA, communes, départements, clignotement HT et toutes les cartes (src/451).
+   v18.34 — CARTE NPF-Q400 NG v1 : la seule carte de l'app
+   - src/noyau-carte.js garde la vue, l'échelle, le suivi, les objets posés et les fenêtres ; il ne dessine rien.
+   - carte-gpu.js (MapLibre, processeur graphique) dessine la même vue et rend les gestes du pilote.
+   - Feu, PÉLIC, traits, WP, GAAR, étiquettes : calculés et posés par l'app, RELUS ici tels quels. Aucune règle de vol n'est recopiée.
+   - Appuis : le doigt est rejoué sur les zones de toucher de l'app, qui répond avec SES écouteurs et SES fenêtres.
+   - Panne (contexte graphique perdu, carte blanche, image figée) : la carte se recharge seule, 3 fois au plus en 2 minutes ; ensuite un
+     message avec « Réessayer ». Chiffres, bandeaux et calculs continuent pendant ce temps.
+   Historique (v18.24 à v18.33, essai à côté de l'ancienne carte) : journal.
    ========================================================================== */
-
-const NPF_CARTE_GPU_CLE = 'npfCarteGpuEssaiV1';                 // '1' = carte GPU demandée
-const NPF_CARTE_GPU_LANCEMENT_CLE = 'npfCarteGpuLancementV1';   // posée à l'ouverture, retirée après 10 s de carte affichée
+const NPF_CARTE_NOM = 'Carte NPF-Q400 NG v1';
 const NPF_CARTE_GPU_OUVERTURE_MAX_MS = 25000;
+const NPF_CARTE_GPU_RELANCES_MAX = 3;
+const NPF_CARTE_GPU_RELANCES_MS = 120000;
 const NPF_CARTE_GPU_BLANCHE_MS = 3000;
 const NPF_CARTE_GPU_RECREER_MS = 800;
 const NPF_CARTE_GPU_TIC_MS = 500;
-const NPF_CARTE_GPU_VUE_MS = 250;         // vue rendue à la carte actuelle ce temps après le dernier geste
+const NPF_CARTE_GPU_VUE_MS = 250;         // vue rendue à la carte de l'app ce temps après le dernier geste
 const NPF_CARTE_GPU_IMAGE_LENTE_MS = 200;
 
 const npfCarteGpu = {
-    etat: 'eteinte',        // eteinte | ouverture | active | retour
+    etat: 'eteinte',        // eteinte | ouverture | active
     module: null,
     conteneur: null,
     essai: 0,               // numéro d'ouverture (une ouverture abandonnée ne fait plus rien)
     fond: null,             // couche de fond Leaflet mise de côté
-    snapAvant: 1,
     minuterie: null,
     observateur: null,
     videDepuis: 0, videTics: 0, figeeTics: 0, recree: false,
-    affichee: false, afficheeA: 0,
-    rapide: false,          // geste du pilote en cours sur la carte GPU
+    rapide: false,          // geste du pilote en cours sur la carte NG
     appui: null, appuiLongFini: 0,
     dernierToast: 0,
     banc: null, dernierMouvement: 0,
     ht: 0,
     pertes: 0, reprises: 0, ouvertures: 0,
-    retours: [],            // retours automatiques : { a, raison }
+    relances: [],           // rechargements de la carte après une panne : { a, raison }
+    erreurs: 0, derniereErreur: '', abandon: false,
     messages: [],
     vueEnAttente: null, minuterieVue: null,
     dernierAppui: null,
     feu: {},                // signatures de ce qui est dessiné (feu, PÉLIC, traits)
-    fenetre: null,          // fenêtre ouverte (celle de la carte actuelle)
+    fenetre: null,          // fenêtre ouverte (celle de la carte de l'app)
     poignee: null,          // poignée « Déplacer » d'un WP
-    isoles: [],             // zones de toucher posées une à une sur la carte actuelle, le temps d'un appui ou d'une fenêtre
-    pause: [],              // calques retirés de la carte actuelle : [calque, à remettre ?]
+    isoles: [],             // zones de toucher posées une à une sur la carte de l'app, le temps d'un appui ou d'une fenêtre
     vueDonnee: '', tics: 0, eau: null,
-    lentes: [], lentesTotal: 0, boucleImages: false,
-    dessinsLiberes: 0
+    lentes: [], lentesTotal: 0, boucleImages: false
 };
 
-function isNpfCarteGpuDemandee() {
-    try { return localStorage.getItem(NPF_CARTE_GPU_CLE) === '1'; } catch (_) { return false; }
-}
 function noterNpfCarteGpu(texte) {
     npfCarteGpu.messages.push(new Date().toLocaleTimeString('fr-FR') + ' ' + texte);
     while (npfCarteGpu.messages.length > 30) npfCarteGpu.messages.shift();
@@ -75118,7 +65468,6 @@ function installerNpfCarteGpuStyle() {
         html.npf-carte-gpu-active #map .leaflet-map-pane > :not(.leaflet-popup-pane):not(.leaflet-npfWaypointMove-pane):not(.leaflet-npfTwoFingerRuler-pane), html.npf-carte-gpu-active #map .leaflet-map-pane > :not(.leaflet-popup-pane):not(.leaflet-npfWaypointMove-pane):not(.leaflet-npfTwoFingerRuler-pane) * { visibility: hidden !important; pointer-events: none !important; }
         html.npf-carte-gpu-active #map .leaflet-npfWaypointMove-pane { pointer-events: none !important; }
         html.npf-carte-gpu-active #map .leaflet-popup-pane > .leaflet-popup, html.npf-carte-gpu-active #map .leaflet-npfWaypointMove-pane > * { pointer-events: auto; }
-        #npf-carte-gpu-bandeau { position: fixed; left: 50%; bottom: max(calc(var(--npf-zone-bas) + 136px), calc(var(--npf-barre-bas) + 114px)); transform: translateX(-50%); z-index: 990; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 270px); padding: 6px 6px 6px 12px; border-radius: 12px; border: 2px solid #b45309; background: rgba(255, 247, 224, 0.95); color: #111827; font: 700 14px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; box-shadow: 0 2px 8px rgba(0,0,0,.25); pointer-events: none; }
         .npf-carte-gpu-bouton { flex: 0 0 auto; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 9px; background: #0b5ed7; color: #fff; font: 800 15px/1.1 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; pointer-events: auto; touch-action: manipulation; cursor: pointer; }
         .npf-carte-gpu-bouton.secondaire { background: #e5e7eb; color: #111827; }
         #npf-carte-gpu-message { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 18%); transform: translateX(-50%); z-index: 2147483000; width: max-content; max-width: min(520px, calc(100vw - 40px)); padding: 14px 16px; border-radius: 14px; border: 2px solid #b45309; background: #fff; color: #111827; font: 700 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
@@ -75159,34 +65508,7 @@ function afficherNpfCarteGpuMessage(texte, { dureeMs = 9000, boutons = null } = 
     noterNpfCarteGpu(texte);
     if (dureeMs > 0) npfCarteGpu.minuterieMessage = setTimeout(fermerNpfCarteGpuMessage, dureeMs);
 }
-const npfCarteGpuBoutonRetour = () => ({ texte: 'Carte actuelle', action: () => quitterNpfCarteGpu() });
-
-/* ---------- Bandeau ---------- */
-function majNpfCarteGpuBandeau() {
-    let bandeau = document.getElementById('npf-carte-gpu-bandeau');
-    if (npfCarteGpu.etat !== 'active') { bandeau?.remove(); return; }
-    if (!bandeau) {
-        bandeau = document.createElement('div');
-        bandeau.id = 'npf-carte-gpu-bandeau';
-        const texte = document.createElement('span');
-        const bouton = document.createElement('button');
-        bouton.type = 'button';
-        bouton.id = 'npf-carte-gpu-retour';
-        bouton.className = 'npf-carte-gpu-bouton';
-        bouton.textContent = 'Carte actuelle';
-        bouton.addEventListener('click', event => {
-            event.preventDefault();
-            event.stopPropagation();
-            quitterNpfCarteGpu();
-        });
-        bandeau.append(texte, bouton);
-        document.body.appendChild(bandeau);
-    }
-    const texte = 'Carte GPU (essai)';
-    if (bandeau.firstChild.textContent !== texte) bandeau.firstChild.textContent = texte;
-}
-
-/* ---------- Gestes du pilote : mêmes états que ceux posés par la carte actuelle (src/260) ---------- */
+/* ---------- Gestes du pilote : mêmes états que ceux posés par la carte de l'app (src/260) ---------- */
 function gesteNpfCarteGpuDebut() {
     npfCarteGpu.rapide = true;
     clearTimeout(npfCarteGpu.minuterieVue);
@@ -75208,19 +65530,19 @@ function annulerNpfCarteGpuAppui() {
     clearTimeout(npfCarteGpu.appui?.minuterie);
     npfCarteGpu.appui = null;
 }
-/* Appui de 1,2 s (doigt encore posé) : même règle et même action que la carte actuelle (src/320). */
+/* Appui de 1,2 s (doigt encore posé) : même règle et même action que la carte de l'app (src/320). */
 function appuiLongNpfCarteGpu(x, y) {
     const S = npfCarteGpu;
-    if (S.etat !== 'active' || !S.module || isDrawingMode) return;      // création d'un circuit GAAR : pas de menu, comme sur la carte actuelle
+    if (S.etat !== 'active' || !S.module || isDrawingMode) return;      // création d'un circuit GAAR : pas de menu, comme sur la carte de l'app
     poserNpfCarteGpuVue();
     const r = S.conteneur.getBoundingClientRect(), p = L.point(x - r.left, y - r.top);
-    /* Sur un terrain, un feu, un WP… : pas de menu, comme sur la carte actuelle ; le relâchement compte comme un appui court. */
+    /* Sur un terrain, un feu, un WP… : pas de menu, comme sur la carte de l'app ; le relâchement compte comme un appui court. */
     if (viserNpfCarteGpuTout(p).agir || viserNpfCarteGpu(p, isNpfAppuiLongCibleInteractive)) return;
     S.appuiLongFini = Infinity;       // le relâchement du doigt ne compte pas comme un appui court
     try { if (navigator.vibrate) navigator.vibrate(30); } catch (_) {}
     executeMapLongPressAction(map.containerPointToLatLng(p)).catch(erreur => console.warn('Appui long :', erreur));
 }
-/* v18.27 — règle à deux doigts (src/080) : la carte GPU s'arrête, la carte actuelle (qui mesure et dessine la règle) prend sa vue exacte. */
+/* v18.27 — règle à deux doigts (src/080) : la carte NG s'arrête, la carte de l'app (qui mesure et dessine la règle) prend sa vue exacte. */
 function figerNpfCarteGpuPourRegle(oui) {
     const S = npfCarteGpu;
     if (S.etat !== 'active' || !S.module) return;
@@ -75264,7 +65586,7 @@ function installerNpfCarteGpuGestes(conteneur) {
             }, NPF_FIRE_LONG_PRESS_DELAY_MS)
         };
     }, { capture: true, passive: true });
-    conteneur.addEventListener('touchmove', handleTwoFingerRulerTouchMove, { capture: true, passive: false });     // règle posée : la carte GPU ne reçoit plus le geste
+    conteneur.addEventListener('touchmove', handleTwoFingerRulerTouchMove, { capture: true, passive: false });     // règle posée : la carte NG ne reçoit plus le geste
     conteneur.addEventListener('touchmove', event => {
         if (npfCarteGpu.rapide) gesteNpfCarteGpuDebut();
         const a = npfCarteGpu.appui;
@@ -75295,14 +65617,14 @@ function installerNpfCarteGpuGestes(conteneur) {
     });
 }
 
-/* ---------- Vue : la carte actuelle est la référence ---------- */
+/* ---------- Vue : la carte de l'app est la référence ---------- */
 let npfCarteGpuVueRecue = false;
 function suivreNpfCarteGpuVue() {
     const S = npfCarteGpu;
-    if (npfCarteGpuVueRecue || !S.module || S.etat === 'eteinte' || S.etat === 'retour') return;
+    if (npfCarteGpuVueRecue || !S.module || S.etat === 'eteinte') return;
     /* Geste du pilote en cours : il garde la main ; sa vue sera rendue à la fin du geste. */
     if ((S.rapide && S.appuiLongFini !== Infinity) || S.module.enGeste()) return;     // menu d'appui long ouvert, doigt posé : le recadrage est suivi
-    /* La carte actuelle vient de bouger d'elle-même (cadrage, suivi) : la vue du dernier geste n'a plus à lui être rendue. */
+    /* La carte de l'app vient de bouger d'elle-même (cadrage, suivi) : la vue du dernier geste n'a plus à lui être rendue. */
     clearTimeout(S.minuterieVue);
     S.vueEnAttente = null;
     reprendreNpfCarteGpuTrafic();
@@ -75319,7 +65641,7 @@ function recevoirNpfCarteGpuVue(lat, lng, zoom) {
     npfCarteGpu.vueDonnee = '';
     if (!npfCarteGpu.rapide) armerNpfCarteGpuVue();
 }
-/* v18.25 — la carte actuelle (masquée) est recalée 0,25 s après le DERNIER geste : son travail ne tombe plus au milieu du
+/* v18.25 — la carte de l'app (masquée) est recalée 0,25 s après le DERNIER geste : son travail ne tombe plus au milieu du
  * pincement suivant. */
 function armerNpfCarteGpuVue() {
     clearTimeout(npfCarteGpu.minuterieVue);
@@ -75338,26 +65660,13 @@ function poserNpfCarteGpuVue() {
 }
 /* Toute couche de fond posée pendant le mode GPU (reprise, changement de carte) est mise de côté : aucune dalle en double. */
 function surNpfCarteGpuCouche(event) {
-    if (!(event?.layer instanceof L.GridLayer)) return;
-    const couche = event.layer;
-    Promise.resolve().then(() => { if (npfCarteGpuActive) ecarterNpfCarteGpuFond(couche); });
+    if (event?.layer === baseTileLayer && npfCarteGpu.etat === 'active') npfCarteGpu.module.changerFond().then(() => scheduleCommunesLayerAppearanceRefresh(0)).catch(erreurNpfCarteGpu);      // v18.30 : autre carte choisie
 }
-function ecarterNpfCarteGpuFond(couche) {
-    if (!couche) return;
-    if (couche.__npfCalqueNoms) {
-        if (npfCalqueNomsLayer === couche) npfCalqueNomsLayer = null;
-    } else if (baseTileLayer === couche) {
-        npfCarteGpu.fond = couche;
-        baseTileLayer = null;
-        if (npfCarteGpu.etat === 'active') npfCarteGpu.module.changerFond().catch(erreurNpfCarteGpu);      // v18.30 : autre carte choisie
-    }
-    try { map.removeLayer(couche); } catch (_) {}
-}
-/* ---------- v18.25 — Feu, PÉLIC, traits, ligne rouge, Feu -> BASE : relus dans la carte actuelle ---------- */
+/* ---------- v18.25 — Feu, PÉLIC, traits, ligne rouge, Feu -> BASE : relus dans la carte de l'app ---------- */
 function getNpfCarteGpuFeuMarqueur() {
     return routesLayer.getLayers().find(c => c instanceof L.Marker) || null;
 }
-/* Fenêtres : celles de la carte actuelle, visibles au-dessus de la carte GPU (CSS), avec leurs boutons et leur recadrage. */
+/* Fenêtres : celles de la carte de l'app, visibles au-dessus de la carte NG (CSS), avec leurs boutons et leur recadrage. */
 function surNpfCarteGpuPopup(event) {
     if (npfCarteGpu.etat !== 'active' || !event || !event.popup) return;
     npfCarteGpu.fenetre = event.popup;
@@ -75369,9 +65678,9 @@ function surNpfCarteGpuPopupFermee(event) {
         map.getPane('popupPane').style.transform = '';
     }
     const source = event.popup._source;
-    Promise.resolve().then(() => { rangerNpfCarteGpuIsoles(); if (npfCarteGpuActive) rangerNpfCarteGpuFenetreAvion(source); });
+    Promise.resolve().then(() => { rangerNpfCarteGpuIsoles(); rangerNpfCarteGpuFenetreAvion(source); });
 }
-/* Pendant un geste, la carte actuelle ne bouge pas encore : la fenêtre (et la poignée d'un WP) est décalée pour rester à
+/* Pendant un geste, la carte de l'app ne bouge pas encore : la fenêtre (et la poignée d'un WP) est décalée pour rester à
  * sa place. */
 function placerNpfCarteGpuFenetre() {
     const S = npfCarteGpu;
@@ -75501,11 +65810,11 @@ function lireNpfCarteGpuEtiquettes() {
             }
         });
     };
-    /* Même ordre que les niveaux de la carte actuelle : noms des segments WP, flammes, étiquettes, losanges WP, WP perso. */
+    /* Même ordre que les niveaux de la carte de l'app : noms des segments WP, flammes, étiquettes, losanges WP, WP perso. */
     [[npfWaypointLabelLayer, 'segment', 1, 1], [npfTraitsFeuLabelLayer, 'segment-trait', 1, 1], [fireHistoryLayer, 'ancien', 2, 3], [routesLayer, 'feu', 2, 3], [lftwRouteLayer, 'base', 2, 3],
         [waterPointsLayer, 'eau', 0, 3], [npfWaypointMarkerLayer, 'wp', 4, 4], [npfTraitsFeuLayer, 'wp-trait', 4, 4], [npfWpPersoLayer, 'wp-perso', 5, 5], [gaarLayer, 'gaar', 0, 3]].forEach(([groupe, nom, zMarqueur, zEtiquette]) => (groupe ? groupe.getLayers() : []).forEach((c, i) => {
         if (c instanceof L.Marker) {
-            if (zMarqueur) ajouter(`${nom}-${i}`, c, zMarqueur);      // plans d'eau : points dessinés par la carte GPU
+            if (zMarqueur) ajouter(`${nom}-${i}`, c, zMarqueur);      // plans d'eau : points dessinés par la carte NG
             if (c.getTooltip()) ajouter(`${nom}-nom-${i}`, c.getTooltip(), zEtiquette);
         } else if (c instanceof L.Tooltip) ajouter(`${nom}-etiquette-${i}`, c, zEtiquette);
         else if (nom === 'gaar' && c.getTooltip()) ajouter(`gaar-nom-${i}`, c.getTooltip(), zEtiquette);     // noms des points, en création / modification
@@ -75513,12 +65822,12 @@ function lireNpfCarteGpuEtiquettes() {
     return liste;
 }
 const relireNpfCarteGpuFeu = () => majNpfCarteGpuFeu();
-/* Nom global : suivi par le DIAG. Ne redonne à la carte GPU que ce qui a changé. seulementRouge : seule la ligne rouge a
+/* Nom global : suivi par le DIAG. Ne redonne à la carte NG que ce qui a changé. seulementRouge : seule la ligne rouge a
  * bougé (à chaque position de l'avion) ; le reste n'est pas relu. */
 function majNpfCarteGpuFeu(seulementRouge) {
     const S = npfCarteGpu;
-    if (!S.module || S.etat === 'eteinte' || S.etat === 'retour') return;
-    /* Zoom animé de la carte actuelle en cours : positions des étiquettes provisoires, relues à la fin. */
+    if (!S.module || S.etat === 'eteinte') return;
+    /* Zoom animé de la carte de l'app en cours : positions des étiquettes provisoires, relues à la fin. */
     const d = {}, changer = (nom, signature, valeur) => { if (S.feu[nom] === signature) return; S.feu[nom] = signature; d[nom] = valeur; };
     try {
         const sources = [['rouge', () => lireNpfCarteGpuTraits([userToTargetLayer])]];
@@ -75552,8 +65861,8 @@ function prevoirNpfCarteGpuFeu(event) {
     });
 }
 
-/* ---------- v18.26 — Appuis : rejoués sur la carte actuelle ----------
- * Les zones de toucher des terrains et des points SIA ne sont plus posées sur la carte actuelle (1 000 éléments cachés) :
+/* ---------- v18.26 — Appuis : rejoués sur la carte de l'app ----------
+ * Les zones de toucher des terrains et des points SIA ne sont plus posées sur la carte de l'app (1 000 éléments cachés) :
  * seules celles qui sont sous le doigt y sont remises, le temps de l'appui, ou tant que leur fenêtre est ouverte. */
 function poserNpfCarteGpuIsoles(p) {
     const S = npfCarteGpu, loin = c => { const q = map.latLngToContainerPoint(c.getLatLng()); return Math.hypot(q.x - p.x, q.y - p.y) > Number(c.options.radius); };
@@ -75566,9 +65875,13 @@ function poserNpfCarteGpuIsoles(p) {
         if (e.minZoom && zoom < e.minZoom - 0.001 && !npfAirportViewWindow.isAlwaysShown(e)) terrains.delete(L.stamp(e.marker)); else terrains.set(L.stamp(e.marker), e.marker);
     });
     [...terrains.values()].filter(c => !loin(c)).sort((a, b) => L.stamp(a) - L.stamp(b)).forEach(poser);
-    /* Points SIA : ceux que la carte GPU montre sous le doigt, retrouvés dans les données de l'app, avec SES zones de toucher. */
-    if (!siaDataset || !siaLayerGroup) return;
+    /* Points SIA : ceux que la carte NG montre sous le doigt, retrouvés dans les données de l'app, avec SES zones de toucher. */
+    if (!siaDataset) return;
+    /* v18.34 — le groupe était créé par l'ancien dessin des zones ; il ne sert plus qu'aux zones de toucher, créé au premier appui.
+     * La liste repart de zéro à chaque appui : elle ne grossit pas et une zone n'est jamais proposée deux fois. */
+    if (!siaLayerGroup) siaLayerGroup = L.layerGroup();
     if (!map.hasLayer(siaLayerGroup)) siaLayerGroup.addTo(map);
+    siaAirspaceTouchEntries = [];
     ensureSiaMapPanes();
     ensureSiaIconPane();
     const zones = [], vus = { icone: new Set(), autre: new Set() }, ecart = Math.max(0.0002, 180 / (256 * Math.pow(2, zoom)));       // un demi-pixel
@@ -75594,7 +65907,7 @@ function poserNpfCarteGpuIsoles(p) {
     zones.filter(z => z.genre === 'icone').forEach(z => poser(creerSiaDotherIconeToucher({ item: z.item, latlng: z.latlng, feature: { geometry: getSiaCachedGeometry(z.item) } })));
 }
 /* Zones de toucher rendues dès qu'elles ne servent plus. Terrain redessiné par l'app pendant que sa fenêtre est ouverte :
- * fenêtre fermée, comme sur la carte actuelle. */
+ * fenêtre fermée, comme sur la carte de l'app. */
 function rangerNpfCarteGpuIsoles() {
     const S = npfCarteGpu, ouverte = map._popup && map.hasLayer(map._popup) ? map._popup._source : null;
     const encore = c => c === ouverte && (!c._npfAirportOaci || permanentAirportLayer.hasLayer(c) || npfAirportViewWindow.entries.some(e => e.marker === c));
@@ -75603,7 +65916,7 @@ function rangerNpfCarteGpuIsoles() {
         if (siaLayerGroup && siaLayerGroup.hasLayer(c)) siaLayerGroup.removeLayer(c); else if (c._map) map.removeLayer(c);
     });
 }
-/* Rend agir(élément de la carte actuelle sous ce point). Tout se passe entre deux images : rien ne se voit. */
+/* Rend agir(élément de la carte de l'app sous ce point). Tout se passe entre deux images : rien ne se voit. */
 function viserNpfCarteGpu(p, agir) {
     const racine = document.documentElement, r = map.getContainer().getBoundingClientRect(), X = p.x + r.left, Y = p.y + r.top;
     let cible = null;
@@ -75612,7 +65925,7 @@ function viserNpfCarteGpu(p, agir) {
     try { cible = document.elementFromPoint(X, Y); } finally { racine.classList.add('npf-carte-gpu-active'); }
     try { return cible && map.getContainer().contains(cible) ? agir(cible, X, Y) : null; } finally { rangerNpfCarteGpuIsoles(); }
 }
-/* v18.31 — trafic sous le doigt, au même niveau que sur la carte actuelle : avions SafeSky et zones drone au-dessus de tout ; Moyens Nationaux sous
+/* v18.31 — trafic sous le doigt, au même niveau que sur la carte de l'app : avions SafeSky et zones drone au-dessus de tout ; Moyens Nationaux sous
  * les zones de toucher des terrains et des points SIA ; équipe sous tout élément touchable. */
 function viserNpfCarteGpuTout(p) {
     const haut = isDrawingMode ? null : viserNpfCarteGpuTrafic(p, 'avions');
@@ -75630,7 +65943,7 @@ function appuiNpfCarteGpu(x, y) {
     const S = npfCarteGpu;
     if (S.etat !== 'active' || Date.now() < S.appuiLongFini) return;
     const a = S.dernierAppui, p = a && Date.now() - a.a < 1000 ? L.point(a.x, a.y) : L.point(x, y);
-    /* Hors de l'appel de MapLibre : une erreur d'une fonction de l'app n'est pas une erreur de la carte GPU. */
+    /* Hors de l'appel de MapLibre : une erreur d'une fonction de l'app n'est pas une erreur de la carte NG. */
     setTimeout(() => {
         if (S.etat !== 'active') return;
         poserNpfCarteGpuVue();
@@ -75638,40 +65951,6 @@ function appuiNpfCarteGpu(x, y) {
         if (trafic) { trafic(); return; }
         viserNpfCarteGpu(p, (cible, clientX, clientY) => cible.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1, clientX, clientY })));
     }, 0);
-}
-
-/* ---------- v18.26 — Pause du dessin de la carte actuelle ----------
- * Elle garde sa vue (chiffres : échelle, suivi, calculs, fenêtres), son feu, ses traits et ses WP, relus ici. Le reste est
- * retiré d'elle, contenu gardé ; les fonctions qui le dessinent ne font rien tant que npfCarteGpuActive est vrai. */
-function pauserNpfCarteGpuCouches() {
-    const S = npfCarteGpu, tenter = f => { try { f(); } catch (e) { console.warn('Pause de la carte actuelle :', e); } };
-    const retirer = (couche, remettre = () => true) => { if (!couche || !map.hasLayer(couche)) return; map.removeLayer(couche); S.pause.push([couche, remettre]); };
-    S.pause = [];
-    [permanentAirportLayer, airportOperationalLabelLayer, npfRunwayMapLayer].forEach(c => tenter(() => retirer(c)));
-    allumerNpfCarteGpuCalques(tenter);
-}
-function reprendreNpfCarteGpuCouches() {
-    const S = npfCarteGpu, tenter = f => { try { f(); } catch (e) { console.warn('Reprise de la carte actuelle :', e); } };
-    eteindreNpfCarteGpuCalques(tenter);
-    S.isoles.splice(0).forEach(c => tenter(() => { if (siaLayerGroup && siaLayerGroup.hasLayer(c)) siaLayerGroup.removeLayer(c); else if (c._map) map.removeLayer(c); }));
-    S.pause.splice(0).forEach(([couche, remettre]) => tenter(() => { if (remettre() && !map.hasLayer(couche)) couche.addTo(map); }));
-    tenter(applyNpfAirportMarkerViewWindow);
-    tenter(() => scheduleAirportOperationalLabelsRefresh(0));
-    tenter(() => drawNpfRunwayMapLayer(false));
-}
-
-/* ---------- v18.25 — Mémoire : dessins (canvas) vides de la carte actuelle ----------
- * Zones, points et routes n'y sont plus dessinés, mais leurs grands canvas restaient en mémoire (≈ 100 Mo sur iPad) et
- * étaient remis à neuf à chaque mouvement. Leaflet les recrée tout seul dès qu'un tracé y revient. */
-function libererNpfCarteGpuDessins() {
-    const vides = [];
-    map.eachLayer(c => { if (c instanceof L.Canvas && !Object.keys(c._layers || {}).length) vides.push(c); });
-    vides.forEach(c => {
-        if ((c.__npfCarteGpuLibere = (c.__npfCarteGpuLibere || 0) + 1) > 20) return;    // recréé sans cesse : laissé tranquille
-        map.removeLayer(c);
-        c._redrawRequest = null;
-        npfCarteGpu.dessinsLiberes += 1;
-    });
 }
 
 /* ---------- v18.25 — Images de plus de 200 ms, pendant un geste ou un trajet : détail pour le DIAG ---------- */
@@ -75704,7 +65983,7 @@ function noterNpfCarteGpuImageLente(t0, t1, ms, geste, trajet) {
     while (S.lentes.length > 40) S.lentes.shift();
 }
 
-/* ---------- Avion et vecteur : ceux de la carte actuelle, relus tels quels ---------- */
+/* ---------- Avion et vecteur : ceux de la carte de l'app, relus tels quels ---------- */
 let npfCarteGpuVecteurPrevu = false;
 function majNpfCarteGpuAvion() {
     const S = npfCarteGpu;
@@ -75746,12 +66025,12 @@ function majNpfCarteGpuVecteur() {
     });
 }
 
-/* ---------- Mesures du DIAG (même banc que la carte actuelle, src/360) ---------- */
+/* ---------- Mesures du DIAG (même banc que la carte de l'app, src/360) ---------- */
 function preparerNpfCarteGpuBanc() {
     const S = npfCarteGpu;
     if (S.banc) return;
     const banc = npfBancCreer({
-        nom: 'MapLibre GL JS ' + S.module.MAPLIBRE_VERSION + ' (carte GPU dans l’app)',
+        nom: 'MapLibre GL JS ' + S.module.MAPLIBRE_VERSION + ' (' + NPF_CARTE_NOM + ')',
         contexteSansObjet: false,
         trancheMs: 0,
         conteneur: () => S.conteneur,
@@ -75766,45 +66045,65 @@ function preparerNpfCarteGpuBanc() {
 function appendNpfCarteGpuDiagLines(lines) {
     const S = npfCarteGpu;
     lines.push('');
-    lines.push('################ CARTE GPU (v18.33) ################');
-    lines.push('Mode de carte : ' + (npfCarteGpuActive ? 'carte GPU (essai)' : 'carte actuelle') + ' | réglage « Carte GPU (essai) » : ' + (isNpfCarteGpuDemandee() ? 'activé' : 'désactivé') + ' | ouvertures : ' + S.ouvertures);
-    if (!S.ouvertures) { lines.push('Carte GPU jamais ouverte depuis le lancement : aucun code GPU chargé.'); return; }
-    try { lines.push('Mémoire estimée : ' + (S.module && npfCarteGpuActive ? S.module.memoire().texte : 'carte GPU fermée')); } catch (_) {}
+    lines.push('################ CARTE NPF-Q400 NG v1 (v18.34) ################');
+    lines.push('Carte : ' + NPF_CARTE_NOM + ' (seule carte de l’app) | état : ' + S.etat + ' | ouvertures : ' + S.ouvertures + (S.abandon ? ' | ⚠ ARRÊTÉE après ' + NPF_CARTE_GPU_RELANCES_MAX + ' rechargements' : ''));
+    try { lines.push('Mémoire estimée : ' + (S.module && S.etat === 'active' ? S.module.memoire().texte : 'carte pas encore affichée')); } catch (_) {}
     lines.push('Contexte graphique : ' + S.pertes + ' perte(s), ' + S.reprises + ' reprise(s)');
-    lines.push('Retours automatiques : ' + S.retours.length + (S.retours.length ? ' | ' + S.retours.map(r => new Date(r.a).toLocaleTimeString('fr-FR') + ' ' + r.raison).join(' ; ') : ''));
-    if (npfCarteGpuActive) lines.push('Fond : ' + fondNpfCarteGpu().nom + ' | calques : ' + (texteNpfCarteGpuCalques() || 'aucun'));
+    lines.push('Rechargements après une panne : ' + S.relances.length + (S.relances.length ? ' | ' + S.relances.map(r => new Date(r.a).toLocaleTimeString('fr-FR') + ' ' + r.raison).join(' ; ') : '') + ' | erreurs de dessin : ' + S.erreurs + (S.derniereErreur ? ' (dernière : ' + S.derniereErreur + ')' : ''));
+    if (S.etat === 'active') lines.push('Fond : ' + fondNpfCarteGpu().nom + ' | calques : ' + (texteNpfCarteGpuCalques() || 'aucun'));
+    lines.push(getNpfContoursDiagLine());
     try { appendNpfCarteGpuTraficLines(lines); } catch (_) {}
     try {
         const m = S.module;
         if (m) {
             lines.push(texteNpfCarteGpuSia());
             const j = m.journal, d = m.donneesSia(), t = j.lectures.durees.slice().sort((a, b) => a - b);
-            lines.push('Données SIA : carte GPU ' + (d.gpu || 'absentes') + ' | app ' + (window.NPF_SIA_DATA_REVISION || '?') + (d.absentes ? ' | zones et points SIA non affichés sur la carte GPU' : d.conforme ? ' | identiques' : ' | ⚠ DIFFÉRENTES : zones et points SIA non affichés sur la carte GPU'));
+            lines.push('Données SIA : carte NG ' + (d.gpu || 'absentes') + ' | app ' + (window.NPF_SIA_DATA_REVISION || '?') + (d.absentes ? ' | zones et points SIA non affichés sur la carte NG' : d.conforme ? ' | identiques' : ' | ⚠ DIFFÉRENTES : zones et points SIA non affichés sur la carte NG'));
             lines.push('Lectures : fond ' + j.lectures.fond + ', noms ' + j.lectures.noms + ' | abandonnées avant lecture ' + j.lectures.abandonnees + ' | absentes ' + j.lectures.absentes + ' | erreurs ' + j.lectures.erreurs + (t.length ? ' | médiane ' + Math.round(t[t.length >> 1]) + ' ms' : ''));
             if (j.routes.derniere) lines.push('Routes : ' + j.routes.derniere);
             j.erreurs.slice(-10).forEach(e => lines.push('  erreur ' + e));
         }
     } catch (_) {}
-    lines.push('Carte actuelle en pause : ' + (npfCarteGpuActive ? S.pause.length + ' calque(s) retiré(s), ' + Object.keys(map._layers || {}).length + ' objets gardés' : 'non') + ' | dessins vides libérés : ' + S.dessinsLiberes);
+    lines.push('Objets posés par l’app : ' + Object.keys(map._layers || {}).length);
     lines.push('Images de plus de ' + NPF_CARTE_GPU_IMAGE_LENTE_MS + ' ms (gestes et trajets) : ' + S.lentesTotal + (S.lentesTotal > S.lentes.length ? ' (les ' + S.lentes.length + ' dernières)' : ''));
-    S.lentes.forEach(i => lines.push('  ' + new Date(i.a).toLocaleTimeString('fr-FR') + ' | ' + i.ms + ' ms | ' + String(i.nm).replace('.', ',') + ' NM | ' + (i.geste ? 'geste' : 'sans geste') + (i.trajet ? ', trajet' : '') + ' | ' + (i.quoi || 'rien de connu : ni l’app ni la carte GPU (système, mémoire ou puce graphique)')));
+    S.lentes.forEach(i => lines.push('  ' + new Date(i.a).toLocaleTimeString('fr-FR') + ' | ' + i.ms + ' ms | ' + String(i.nm).replace('.', ',') + ' NM | ' + (i.geste ? 'geste' : 'sans geste') + (i.trajet ? ', trajet' : '') + ' | ' + (i.quoi || 'rien de connu : ni l’app ni la carte NG (système, mémoire ou puce graphique)')));
     S.messages.slice(-12).forEach(m => lines.push('  message ' + m));
     if (S.banc) { try { S.banc.lignes().forEach(l => lines.push(l)); } catch (_) {} }
 }
 
 /* ---------- Surveillance ---------- */
+/* Une erreur de dessin est notée au DIAG ; la carte affichée reste affichée. Seules une ouverture ratée, une carte blanche ou une image
+ * figée la font recharger. */
 function erreurNpfCarteGpu(erreur) {
-    if (npfCarteGpu.etat === 'eteinte' || npfCarteGpu.etat === 'retour') return;
-    console.error('Carte GPU :', erreur);
-    /* Détail (souvent en anglais) dans le DIAG seulement. */
-    noterNpfCarteGpu('erreur : ' + String(erreur && erreur.message || erreur).slice(0, 200));
-    quitterNpfCarteGpu({ auto: true, raison: npfCarteGpu.perteEnCours ? 'contexte graphique perdu et pas revenu' : 'erreur du code de la carte GPU' });
+    const S = npfCarteGpu, texte = String(erreur && erreur.message || erreur).slice(0, 200);
+    S.erreurs += 1;
+    if (texte === S.derniereErreur) return;
+    S.derniereErreur = texte;
+    console.error(NPF_CARTE_NOM + ' :', erreur);
+    noterNpfCarteGpu('erreur : ' + texte);
 }
 function surNpfCarteGpuErreurPage(event) {
     const e = event.reason || event.error;
     if (e && e.name === 'AbortError') return;
     const trace = String(event.filename || '') + ' ' + String(e && e.stack || '');
     if (/carte-gpu\.js|maplibre-6\.17\.0/.test(trace)) erreurNpfCarteGpu(e || event.message);
+}
+/* Panne : la carte est fermée puis rouverte, à la même vue. Jamais plus de 3 fois en 2 minutes. */
+function relancerNpfCarteGpu(raison) {
+    const S = npfCarteGpu;
+    if (S.relancePrevue) return;
+    fermerNpfCarteGpu();
+    const recentes = S.relances.filter(r => Date.now() - r.a < NPF_CARTE_GPU_RELANCES_MS).length;
+    S.relances.push({ a: Date.now(), raison });
+    while (S.relances.length > 20) S.relances.shift();
+    noterNpfCarteGpu('carte rechargée : ' + raison);
+    npfOuverture.etape('carte rechargée : ' + raison);
+    if (recentes >= NPF_CARTE_GPU_RELANCES_MAX) {
+        S.abandon = true;
+        afficherNpfCarteGpuMessage('CARTE NON AFFICHÉE (' + raison + '). Les chiffres, les bandeaux et la position restent justes.', { dureeMs: 0, boutons: [{ texte: 'Réessayer', action: () => { S.relances = []; ouvrirNpfCarteGpu(); } }] });
+        return;
+    }
+    S.relancePrevue = setTimeout(() => { S.relancePrevue = null; ouvrirNpfCarteGpu(); }, [300, 2000, 8000][recentes]);
 }
 function surNpfCarteGpuVisibilite() {
     npfCarteGpu.visibleDepuis = performance.now();     // une image à cheval sur l'arrière-plan n'est pas une image lente
@@ -75818,7 +66117,7 @@ function ticNpfCarteGpu() {
     try {
         /* v18.25 — doigt posé : seule la surveillance continue, le reste attend la fin du geste. */
         const geste = S.rapide && isNpfMapFingerDown();
-        /* v18.30 — geste fini sans vue rendue : la carte actuelle est recalée, trafic et météo reprennent. */
+        /* v18.30 — geste fini sans vue rendue : la carte de l'app est recalée, trafic et météo reprennent. */
         if (npfCarteGpuCalques.geste && !S.rapide && !S.vueEnAttente && !S.module.enGeste() && performance.now() - S.dernierMouvement > 1000) {
             const v = S.module.etat();
             S.vueEnAttente = { lat: v.centre.lat, lng: v.centre.lng, zoom: v.zoom + 1 };
@@ -75836,9 +66135,8 @@ function ticNpfCarteGpu() {
         if (!geste) {
             majNpfCarteGpuAvion();
             majNpfCarteGpuEquipe();      // v18.31
-            majNpfCarteGpuBandeau();
             /* Filet de sécurité : tout changement est déjà relu aussitôt (prevoirNpfCarteGpuFeu). */
-            if ((S.tics += 1) % 4 === 0) { majNpfCarteGpuFeu(); libererNpfCarteGpuDessins(); }
+            if ((S.tics += 1) % 4 === 0) majNpfCarteGpuFeu();
         }
         if (document.visibilityState !== 'visible') return;
         const e = S.module.etat(), t = performance.now();
@@ -75854,27 +66152,36 @@ function ticNpfCarteGpu() {
             /* Reprise active : le navigateur ne rend pas toujours le contexte ; la carte est refaite une fois. */
             if (e.perdu && depuis >= NPF_CARTE_GPU_RECREER_MS && !S.recree) {
                 S.recree = true;
-                noterNpfCarteGpu('contexte graphique pas revenu : carte GPU refaite');
+                noterNpfCarteGpu('contexte graphique pas revenu : carte refaite');
                 S.module.recreer();
             }
             if (depuis >= NPF_CARTE_GPU_BLANCHE_MS && S.videTics >= 4) {
-                quitterNpfCarteGpu({ auto: true, raison: S.perteEnCours ? 'contexte graphique perdu et pas revenu' : 'carte blanche plus de 3 s' });
+                relancerNpfCarteGpu(S.perteEnCours ? 'contexte graphique perdu et pas revenu' : 'carte blanche plus de 3 s');
                 return;
             }
         }
-        if (S.figeeTics >= 4) { quitterNpfCarteGpu({ auto: true, raison: 'image figée' }); return; }
-        if (S.afficheeA && t - S.afficheeA > 10000) { S.afficheeA = 0; try { localStorage.removeItem(NPF_CARTE_GPU_LANCEMENT_CLE); } catch (_) {} }
+        if (S.figeeTics >= 4) { relancerNpfCarteGpu('image figée'); return; }
     } catch (erreur) { erreurNpfCarteGpu(erreur); }
 }
 
-/* v18.32 — rechargement ou départ voulu de la page (mise à jour, bouton MAJ, changement de carte) : l'événement « pagehide » n'existe pas quand iPadOS
- * arrête l'app. L'ouverture en cours n'est alors plus comptée comme interrompue. */
-window.addEventListener('pagehide', () => { try { localStorage.removeItem(NPF_CARTE_GPU_LANCEMENT_CLE); } catch (_) {} });
-window.addEventListener('pageshow', event => {
-    if (event.persisted && (npfCarteGpu.etat === 'ouverture' || npfCarteGpu.afficheeA)) try { localStorage.setItem(NPF_CARTE_GPU_LANCEMENT_CLE, String(Date.now())); } catch (_) {}
-});
-
-/* ---------- Aller ---------- */
+/* Réglage HT ou Routes changé : appliqué tout de suite, sans attendre le contrôle suivant (0,5 s). */
+function relireNpfCarteGpuReglages() {
+    if (npfCarteGpu.etat === 'active') npfCarteGpu.module.majReglages().catch(erreurNpfCarteGpu);
+}
+/*
+ * v18.34 — réglages qui ne servaient qu'au choix entre les deux cartes : effacés (les caches de la page « Prototype » le sont par sw.js).
+ * Cartes téléchargées, calque Routier et tous les autres réglages : jamais touchés.
+ */
+const NPF_CARTE_ANCIENS_REGLAGES = ['npfCarteGpuEssaiV1', 'npfCarteGpuLancementV1'];
+NPF_CARTE_ANCIENS_REGLAGES.forEach(cle => { try { localStorage.removeItem(cle); } catch (_) {} });
+/* ---------- Ouverture ---------- */
+/* Première dalle à l'écran : l'écran de lancement s'efface et la suite du démarrage part (src/060). */
+function marquerNpfPremiereDalle() {
+    if (npfStartupDiagHasMark('first_tile')) return;
+    npfStartupDiagMark('first_tile', 'Première tuile affichée');
+    window.dispatchEvent(new CustomEvent('npf-startup-first-tile'));
+    window.markNpfAppReady?.();
+}
 async function ouvrirNpfCarteGpu() {
     const S = npfCarteGpu;
     if (S.etat !== 'eteinte' || !map) return false;
@@ -75884,17 +66191,15 @@ async function ouvrirNpfCarteGpu() {
     S.ouvertures += 1;
     S.ht = 0;
     S.perteEnCours = false;
+    S.abandon = false;
     S.feu = {};
     S.vueEnAttente = null;
     S.vueDonnee = '';
     S.poignee = null;
     surNpfCarteGpuVisibilite();
     S.recree = false;
-    try {
-        localStorage.setItem(NPF_CARTE_GPU_CLE, '1');
-        localStorage.setItem(NPF_CARTE_GPU_LANCEMENT_CLE, String(Date.now()));
-    } catch (_) {}
-    afficherNpfCarteGpuMessage('Carte GPU (essai) : chargement…', { dureeMs: NPF_CARTE_GPU_OUVERTURE_MAX_MS, boutons: [{ texte: 'Annuler', secondaire: true, action: () => quitterNpfCarteGpu() }] });
+    fermerNpfCarteGpuMessage();
+    installerNpfCarteGpuStyle();
     window.addEventListener('error', surNpfCarteGpuErreurPage);
     window.addEventListener('unhandledrejection', surNpfCarteGpuErreurPage);
     try {
@@ -75913,13 +66218,13 @@ async function ouvrirNpfCarteGpu() {
         }
         const cadrer = () => {
             const r = map.getContainer().getBoundingClientRect();
-            /* v18.26 — iPad en paysage : la carte actuelle fait 1080 points de haut pour 810 visibles (src/010). La carte GPU ne
+            /* v18.26 — iPad en paysage : la carte de l'app fait 1080 points de haut pour 810 visibles (src/010). La carte NG ne
              * dessine que la partie visible (un quart de moins) ; la marge garde son centre au même endroit de l'écran. */
             const e = window.screen || {}, cote = innerWidth > innerHeight ? Math.min : Math.max;
             const visible = Math.max(window.innerHeight || 0, document.documentElement.clientHeight || 0, cote(e.width || 0, e.height || 0) - (document.documentElement.classList.contains('npf-sous-barre') ? 32 : 0));      // v18.29 : page sous la barre d'état
             const haut = visible > 0 ? Math.min(r.height, Math.ceil(visible - r.top)) : r.height;
             S.marge = Math.max(0, r.height - haut);
-            S.conteneur.style.top = r.top + 'px';        // v18.27 : sous la bande du haut, comme la carte actuelle
+            S.conteneur.style.top = r.top + 'px';        // v18.27 : sous la bande du haut, comme la carte de l'app
             S.conteneur.style.width = r.width + 'px';
             S.conteneur.style.height = haut + 'px';
             if (S.module) S.module.poserMarge(S.marge);
@@ -75947,16 +66252,18 @@ async function ouvrirNpfCarteGpu() {
             routes: () => showRoadOverlayLayer && isNpfHeavyOverlayBaseMapAllowed(),
             fond: fondNpfCarteGpu,
             lireDalle: lireNpfCarteGpuDalle,
+            contours: lireNpfContoursTuile,
             zonesInvisibles: () => isCurrentOfflineOaciMap(),
             image: imageNpfCarteGpu,
             texteCalques: texteNpfCarteGpuCalques,
             vueDuPilote: recevoirNpfCarteGpuVue,
             marge: () => S.marge || 0,
-            mouvement: pilote => { S.dernierMouvement = performance.now(); if (pilote) S.dernierGeste = S.dernierMouvement; if (S.fenetre || S.poignee) placerNpfCarteGpuFenetre(); if (pilote) suspendreNpfCarteGpuTrafic(); },
+            mouvement: pilote => { S.dernierMouvement = performance.now(); updateNauticalScale(); if (pilote) S.dernierGeste = S.dernierMouvement; if (S.fenetre || S.poignee) placerNpfCarteGpuFenetre(); if (pilote) suspendreNpfCarteGpuTrafic(); },
             zoomCommence: () => { cancelTwoFingerRulerTimer(); if (!twoFingerRulerActive) twoFingerRulerStartPoints = null; },     // règle v17.11 (src/090) : un pincement reconnu ne devient jamais la règle
             stylePelic: () => S.stylePelic || (S.stylePelic = lireNpfCarteGpuStylePelic()),
             appui: appuiNpfCarteGpu,
             dalle: (type, k) => {
+                if (type === 'affichee') marquerNpfPremiereDalle();
                 if (!S.banc) return;
                 if (type === 'demandee') S.banc.tuileDemandee(k); else if (type === 'absente') S.banc.tuileAbsente(k); else S.banc.tuileAffichee(k);
             },
@@ -75974,32 +66281,76 @@ async function ouvrirNpfCarteGpu() {
         if (!encore()) { if (S.etat === 'eteinte') module.fermer(); return false; }
         const limite = performance.now() + NPF_CARTE_GPU_OUVERTURE_MAX_MS;
         await Promise.race([chargee, new Promise(r => setTimeout(r, NPF_CARTE_GPU_OUVERTURE_MAX_MS))]);
-        /* La carte actuelle reste devant tant que la carte GPU n'a pas ses dalles : aucun passage par une carte blanche. */
         for (;;) {
             if (!encore()) return false;
             const e = module.etat();
             if (!e.vide && e.chargees >= e.total) break;
-            if (performance.now() > limite) throw new Error('la carte GPU ne s’affiche pas');
+            if (performance.now() > limite) throw new Error('la carte ne s’affiche pas');
             await new Promise(r => setTimeout(r, 100));
         }
     } catch (erreur) {
         if (S.essai === essai && S.etat === 'ouverture') {
             noterNpfCarteGpu('erreur : ' + String(erreur && erreur.message || erreur).slice(0, 200));
-            quitterNpfCarteGpu({ auto: true, raison: 'ouverture impossible' });
+            relancerNpfCarteGpu('ouverture impossible');
         }
         return false;
     }
 
-    /* Bascule. */
     S.etat = 'active';
-    npfCarteGpuActive = true;
-    S.afficheeA = performance.now();
+    if (!npfStartupDiagHasMark('base_tiles_loaded')) npfStartupDiagMark('base_tiles_loaded', 'Fond de carte visible chargé');
+    document.addEventListener('visibilitychange', surNpfCarteGpuVisibilite);
+    redessinerNpfCarteGpuTout();
+    try { preparerNpfCarteGpuBanc(); } catch (_) {}
+    S.minuterie = setInterval(ticNpfCarteGpu, NPF_CARTE_GPU_TIC_MS);
+    noterNpfCarteGpu('carte affichée');
+    npfOuverture.etape('carte affichée');
+    if (npfCarteGpuSia.aFabriquer) preparerNpfCarteGpuSia();        // v18.33 (src/452) : jamais pendant l'ouverture
+    if (S.messageOuverture) { afficherNpfCarteGpuMessage(S.messageOuverture, { dureeMs: 12000 }); S.messageOuverture = ''; }
+    return true;
+}
+/* Tout ce que l'app a déjà posé est donné à la carte qui vient de s'ouvrir. */
+function redessinerNpfCarteGpuTout() {
+    const tenter = f => { try { return f(); } catch (e) { erreurNpfCarteGpu(e); return null; } };
+    tenter(redessinerNpfCarteGpuCalques);
+    tenter(majNpfCarteGpuAvion);
+    tenter(majNpfCarteGpuVecteur);
+    tenter(majNpfCarteGpuFeu);
+    ensureSiaDatasetForMapRefresh().catch(() => {});       // appuis sur les points et zones SIA
+    setTimeout(preparerNpfIndexRoutes, 45000);        // src/120 : une seule fois, si l'index manque
+}
+/* ---------- Fermeture (avant un rechargement de la carte) ---------- */
+function fermerNpfCarteGpu() {
+    const S = npfCarteGpu, tenter = f => { try { return f(); } catch (e) { console.warn('Fermeture de la carte :', e); return null; } };
+    if (S.etat === 'eteinte') return;
+    S.essai += 1;
+    clearInterval(S.minuterie);
+    clearTimeout(S.minuterieVue);
+    fermerNpfCarteGpuMessage();
+    annulerNpfCarteGpuAppui();
+    map.off('move zoomend moveend', suivreNpfCarteGpuVue);
+    if (S.rapide) tenter(gesteNpfCarteGpuFin);
+    if (S.vueEnAttente) tenter(poserNpfCarteGpuVue);
+    tenter(reprendreNpfCarteGpuTrafic);
+    tenter(() => tenirNpfCarteGpuMeteo(false));
+    document.removeEventListener('visibilitychange', surNpfCarteGpuVisibilite);
+    window.removeEventListener('resize', S.cadrer);
+    window.removeEventListener('error', surNpfCarteGpuErreurPage);
+    window.removeEventListener('unhandledrejection', surNpfCarteGpuErreurPage);
+    S.etat = 'eteinte';
+    tenter(() => S.module && S.module.fermer());
+    tenter(libererNpfCarteGpuSia);
+    tenter(() => S.observateur && S.observateur.disconnect());
+    tenter(() => S.conteneur && S.conteneur.remove());
+    S.messageOuverture = '';
+}
+/* ---------- Branchements permanents, posés à la création de la vue (src/090) ---------- */
+function brancherNpfCarteGpu() {
+    installerNpfCarteGpuStyle();
     document.documentElement.classList.add('npf-carte-gpu-active');
-    S.snapAvant = map.options.zoomSnap;
-    map.options.zoomSnap = 0;           // zoom continu de la carte GPU gardé par la carte de référence
-    /* v18.25 — cadrages (choix d'un feu, Go To) : même échelle entière que sur la carte actuelle. */
+    /* Zoom continu. Cadrages (choix d'un feu, Go To) : toujours une échelle entière. */
+    map.options.zoomSnap = 0;
     map.getBoundsZoom = function (...a) {
-        this.options.zoomSnap = S.snapAvant;
+        this.options.zoomSnap = 1;
         try { return L.Map.prototype.getBoundsZoom.apply(this, a); } finally { this.options.zoomSnap = 0; }
     };
     map.on('layeradd layerremove', prevoirNpfCarteGpuFeu);
@@ -76007,186 +66358,29 @@ async function ouvrirNpfCarteGpu() {
     map.on('popupclose', surNpfCarteGpuPopupFermee);
     map.on('layeradd', surNpfCarteGpuCouche);
     map.on('popupopen', surNpfCarteGpuPopup);
-    document.addEventListener('visibilitychange', surNpfCarteGpuVisibilite);
-    /* Mémoire : dalles et calques désormais dessinés par la carte GPU libérés dans la carte actuelle. */
-    try { map.closePopup(); } catch (_) {}
-    ecarterNpfCarteGpuFond(baseTileLayer);
-    ecarterNpfCarteGpuFond(npfCalqueNomsLayer);
-    resetPendingDirectOfflineNpfReads();
-    directOfflineTileBlobCache.clear();
-    clearDirectOfflineNpfZoomReturnCache();
-    window.__npfSiaRefreshGeneration = (Number(window.__npfSiaRefreshGeneration) || 0) + 1;
-    clearTimeout(siaRefreshTimer);
-    siaRefreshTimer = null;
-    clearSiaRenderedLayers({ clearSelection: true });
-    try { drawSiaDotherIcons(); } catch (_) {}      // plus aucune zone : icônes et zones de toucher retirées
-    pauserNpfCarteGpuCouches();
-    ensureSiaDatasetForMapRefresh().catch(() => {});       // appuis sur les points et zones SIA
-    if (showHighVoltageLinesLayer) {
-        suppressHighVoltageLinesForWideScale('carte-gpu');
-        requestAnimationFrame(() => {
-            try {
-                if (npfCarteGpuActive && highVoltageLinesRenderer && map.hasLayer(highVoltageLinesRenderer)) map.removeLayer(highVoltageLinesRenderer);
-                if (highVoltageLinesRenderer && !highVoltageLinesRenderer._map) highVoltageLinesRenderer._redrawRequest = null;
-            } catch (_) {}
-        });
-    }
-    if (showRoadOverlayLayer) toggleRoadOverlayLayer(true, { silent: true, source: 'carte-gpu' }).catch(() => {});
-    try { preparerNpfCarteGpuBanc(); } catch (_) {}
-    majNpfCarteGpuAvion();
-    majNpfCarteGpuVecteur();
-    majNpfCarteGpuFeu();
-    S.minuterie = setInterval(ticNpfCarteGpu, NPF_CARTE_GPU_TIC_MS);
-    fermerNpfCarteGpuMessage();
-    majNpfCarteGpuBandeau();
-    noterNpfCarteGpu('carte GPU affichée');
-    npfOuverture.etape('carte GPU affichée');
-    if (npfCarteGpuSia.aFabriquer) preparerNpfCarteGpuSia();        // v18.33 (src/452) : jamais pendant l'ouverture
-    if (S.messageOuverture) { afficherNpfCarteGpuMessage(S.messageOuverture, { dureeMs: 12000 }); S.messageOuverture = ''; }
-    return true;
+    brancherNpfCarteGpuCalques();
 }
-
-/* ---------- Retour : même position, même échelle, sans rechargement ---------- */
-async function quitterNpfCarteGpu({ auto = false, raison = '', message = '' } = {}) {
-    const S = npfCarteGpu;
-    if (S.etat === 'eteinte' || S.etat === 'retour') return false;
-    const etaitActive = S.etat === 'active';
-    S.etat = 'retour';
-    S.essai += 1;
-    clearInterval(S.minuterie);
-    fermerNpfCarteGpuMessage();
-    annulerNpfCarteGpuAppui();
-    try {
-        localStorage.setItem(NPF_CARTE_GPU_CLE, '0');
-        localStorage.removeItem(NPF_CARTE_GPU_LANCEMENT_CLE);
-    } catch (_) {}
-    if (auto) S.retours.push({ a: Date.now(), raison });
-    if (raison) noterNpfCarteGpu((auto ? 'retour automatique : ' : 'retour : ') + raison);
-    const tenter = f => { try { return f(); } catch (e) { console.warn('Retour à la carte actuelle :', e); return null; } };
-    map.off('move zoomend moveend', suivreNpfCarteGpuVue);
-    if (etaitActive) {
-        if (S.rapide) tenter(gesteNpfCarteGpuFin);
-        clearTimeout(S.minuterieVue);
-        /* Glissement encore en cours : sa vue est reprise. */
-        const vue = tenter(() => { const e = S.module.etat(); return e.geste && e.centre ? { lat: e.centre.lat, lng: e.centre.lng, zoom: e.zoom + 1 } : null; })
-            || S.vueEnAttente || { lat: map.getCenter().lat, lng: map.getCenter().lng, zoom: map.getZoom() };
-        npfCarteGpuActive = false;
-        map.off('layeradd', surNpfCarteGpuCouche);
-        map.off('popupopen', surNpfCarteGpuPopup);
-        map.off('layeradd layerremove', prevoirNpfCarteGpuFeu);
-        map.off('zoomend', relireNpfCarteGpuFeu);
-        if (S.fenetre) tenter(() => map.closePopup(S.fenetre));
-        S.fenetre = S.poignee = null;
-        ['popupPane', 'npfWaypointMovePane'].forEach(n => tenter(() => { map.getPane(n).style.transform = ''; }));
-        map.off('popupclose', surNpfCarteGpuPopupFermee);
-        delete map.getBoundsZoom;
-        S.vueEnAttente = null;
-        document.removeEventListener('visibilitychange', surNpfCarteGpuVisibilite);
-        map.options.zoomSnap = S.snapAvant;
-        /* Les dalles de la carte actuelle n'existent qu'aux niveaux entiers : niveau le plus proche. */
-        tenter(() => map.setView([vue.lat, vue.lng], Math.round(vue.zoom), { animate: false }));
-        tenter(() => {
-            if (baseTileLayer) return;
-            if (S.fond) { baseTileLayer = S.fond; baseTileLayer.addTo(map); } else setupBaseTileLayer();
-        });
-        S.fond = null;
-        reprendreNpfCarteGpuCouches();
-        /* v18.26 — un seul redessin SIA, demandé ici (il remplace celui du recentrage) : un second, après l'attente des dalles,
-         * effaçait parfois les noms des zones, jugés « déjà posés » pour cette vue, jusqu'au geste suivant. */
-        tenter(() => scheduleSiaLayerRefresh('retour-carte-actuelle'));
-        /* Retour demandé : la carte GPU reste affichée le temps que les dalles arrivent (1,2 s au plus). */
-        const limite = performance.now() + (auto ? 0 : 1200);
-        while (performance.now() < limite) {
-            const c = getNpfCurrentZoomVisibleTileCoverage();
-            if (c.total > 0 && c.loaded >= c.total) break;
-            await new Promise(r => setTimeout(r, 60));
-        }
-    }
-    document.documentElement.classList.remove('npf-carte-gpu-active');
-    tenter(() => S.module && S.module.fermer());
-    tenter(libererNpfCarteGpuSia);
-    tenter(() => S.observateur && S.observateur.disconnect());
-    window.removeEventListener('resize', S.cadrer);
-    tenter(() => S.conteneur && S.conteneur.remove());
-    window.removeEventListener('error', surNpfCarteGpuErreurPage);
-    window.removeEventListener('unhandledrejection', surNpfCarteGpuErreurPage);
-    S.etat = 'eteinte';
-    S.afficheeA = 0;
-    S.messageOuverture = '';
-    majNpfCarteGpuBandeau();
-    if (etaitActive) {
-        tenter(() => scheduleSiaMapExtras('retour-carte-actuelle'));
-        if (showHighVoltageLinesLayer) toggleHighVoltageLinesLayer(true, { silent: true, retry: true, source: 'retour-carte-actuelle' }).catch(() => {});
-        if (showRoadOverlayLayer) toggleRoadOverlayLayer(true, { silent: true, source: 'retour-carte-actuelle' }).catch(() => {});
-    }
-    if (message) afficherNpfCarteGpuMessage(message, { dureeMs: 12000 });
-    else if (auto) afficherNpfCarteGpuMessage('Retour automatique à la carte actuelle : ' + raison + '. La carte GPU est désactivée.', { dureeMs: 0 });
-    return true;
-}
-
-/* ---------- Ligne de la fenêtre de choix de carte (src/280) ---------- */
+/* ---------- Nom de la carte dans la fenêtre « Cartes Offline » (src/280) ---------- */
 function ajouterNpfCarteGpuLigne(liste) {
-    const S = npfCarteGpu;
-    const active = S.etat === 'active' || S.etat === 'ouverture';
-    const bouton = document.createElement('button');
-    bouton.type = 'button';
-    bouton.id = 'npf-carte-gpu-ligne';
-    bouton.className = 'quick-offline-map-choice npf-carte-gpu-ligne' + (active ? ' active' : '');
-    bouton.setAttribute('aria-pressed', active ? 'true' : 'false');
-    const nom = document.createElement('span');
-    nom.className = 'quick-offline-map-choice-name';
-    nom.textContent = 'Carte GPU (essai)';
-    const detail = document.createElement('span');
-    detail.className = 'quick-offline-map-choice-detail';
-    detail.textContent = active ? 'ACTIVÉE — appuyer pour revenir à la carte actuelle' : 'Désactivée — appuyer pour l’essayer';
-    bouton.append(nom, detail);
-    bouton.addEventListener('click', () => {
-        closeQuickOfflineMapSelector();
-        if (active) quitterNpfCarteGpu(); else ouvrirNpfCarteGpu();
-    });
-    liste.appendChild(bouton);
+    const ligne = document.createElement('div');
+    ligne.id = 'npf-carte-gpu-ligne';
+    ligne.className = 'npf-carte-gpu-ligne';
+    ligne.textContent = NPF_CARTE_NOM;
+    liste.appendChild(ligne);
 }
-
-/* ---------- Lancement : rien si le réglage est éteint ---------- */
-(function demarrerNpfCarteGpuSiDemandee() {
-    if (!isNpfCarteGpuDemandee()) return;
-    let interrompue = false;
-    try {
-        const depuis = Number(localStorage.getItem(NPF_CARTE_GPU_LANCEMENT_CLE)) || 0;
-        /* v18.32 — rechargement voulu par la version précédente (sans « pagehide » ci-dessus) : l'heure de l'adresse est plus récente que l'ouverture. Après un
-         * vrai arrêt, l'adresse n'a pas d'heure, ou une heure plus ancienne. */
-        const voulu = Number(window.__npfRechargementVoulu) || 0;
-        interrompue = depuis > 0 && voulu < depuis;
-        if (depuis && !interrompue) localStorage.removeItem(NPF_CARTE_GPU_LANCEMENT_CLE);
-    } catch (_) {}
-    if (interrompue) {
-        /* L'app s'est arrêtée pendant l'ouverture de la carte GPU : pas de seconde tentative toute seule. */
-        try { localStorage.setItem(NPF_CARTE_GPU_CLE, '0'); localStorage.removeItem(NPF_CARTE_GPU_LANCEMENT_CLE); } catch (_) {}
-        npfCarteGpu.retours.push({ a: Date.now(), raison: 'app arrêtée pendant l’ouverture précédente' });
-        if (!npfOuverture.allegee) setTimeout(() => afficherNpfCarteGpuMessage('Carte GPU désactivée : l’app s’est arrêtée pendant sa dernière ouverture.', { dureeMs: 15000 }), 3000);
-        return;
-    }
-    if (npfOuverture.allegee) return;        // v18.33 (src/025) : réglage gardé, ouverte par « Réglage normal » ou par la fenêtre de choix de carte
-    /* Démarrage de l'app inchangé : la carte actuelle s'affiche d'abord, puis la carte GPU prend le relais. */
-    let parti = false;
-    const partir = () => { if (parti) return; parti = true; setTimeout(() => ouvrirNpfCarteGpu(), 1500); };
-    window.addEventListener('npf-startup-map-complete', partir, { once: true });
-    setTimeout(partir, 20000);
-})();
 /* ==========================================================================
-   v18.30 — CARTE GPU, étapes 4 à 6 : trafic, météo, RTBA, autres cartes et calques
-   Les fonctions de l'app tournent telles quelles ; seule la SORTIE du dessin change pendant que la carte GPU est affichée :
-   - avions SafeSky, zones drone, Moyens Nationaux, équipe : dessinés par la carte GPU (v18.31), plus rien sur la carte actuelle ;
+   v18.30 — CARTE NG, étapes 4 à 6 : trafic, météo, RTBA, autres cartes et calques
+   Les fonctions de l'app tournent telles quelles ; seule la SORTIE du dessin change pendant que la carte NG est affichée :
+   - avions SafeSky, zones drone, Moyens Nationaux, équipe : dessinés par la carte NG (v18.31), plus rien sur la carte de l'app ;
    - RTBA, foudre, communes, départements, clignotement HT : les tracés posés par l'app sont relus au lieu d'être dessinés ;
-   - radar, nuages, voile du vent, barbules et particules : donnés à la carte GPU, ils suivent donc le doigt ;
+   - radar, nuages, voile du vent, barbules et particules : donnés à la carte NG, ils suivent donc le doigt ;
    - autres fonds de carte : dalles lues par les fonctions de l'app (src/100), sans copier leurs règles.
-   Carte GPU éteinte : rien de ce fichier n'est exécuté.
+   Carte NG éteinte : rien de ce fichier n'est exécuté.
    ========================================================================== */
 const npfCarteGpuCalques = {
     traces: new Map(),      // calque -> tracés posés par l'app
     aLire: new Set(), prevu: false,
     images: {},             // radar, nuages, voile
-    imageOverlay: null,     // fonction d'origine
     vent: '', particules: false,
     rtbaVisible: null,
     rtba: null,             // minuterie du clignotement
@@ -76291,7 +66485,7 @@ function prevoirNpfCarteGpuCalque(id) {
         const ids = [...C.aLire];
         C.aLire.clear();
         const S = npfCarteGpu;
-        if (!npfCarteGpuActive || !S.module) return;
+        if (!S.module || S.etat !== 'active') return;
         try { ids.forEach(i => S.module.majCalque(i, { type: 'FeatureCollection', features: lireNpfCarteGpuCalque(i) })); } catch (e) { erreurNpfCarteGpu(e); }
     });
 }
@@ -76299,10 +66493,11 @@ function opaciteNpfCarteGpu(id, k) { npfCarteGpu.module?.opacite(id, k); }
 
 /* ---------- RTBA à venir : clignotement de l'app (style.css), relevé sur son calque masqué ---------- */
 function cadencerNpfCarteGpuRtba() {
-    const C = npfCarteGpuCalques, pane = map.getPane('npfRtbaAVenirPane');
+    const C = npfCarteGpuCalques;
     if (C.rtba) return;
     C.rtba = setInterval(() => {
-        if (!npfCarteGpuActive || document.hidden || !pane) return;
+        const pane = map.getPane('npfRtbaAVenirPane');
+        if (document.hidden || !pane) return;
         battreNpfCarteGpuTrafic();       // v18.31
         opaciteNpfCarteGpu('rtbaAVenir', pane.classList.contains('npf-rtba-clignote') ? Number(getComputedStyle(pane).opacity) : 1);
     }, 120);
@@ -76313,7 +66508,7 @@ function majNpfCarteGpuRtba() {
     C.rtbaVisible = npfRtba.visible;
     ['rtbaActif', 'rtbaAVenir'].forEach(prevoirNpfCarteGpuCalque);
 }
-/* Éléments de la carte actuelle (masquée) sous un point : « le doigt est-il sur autre chose qu'une zone ? » (src/370). */
+/* Éléments de la carte de l'app (masquée) sous un point : « le doigt est-il sur autre chose qu'une zone ? » (src/370). */
 function pileNpfCarteGpu(x, y) {
     const racine = document.documentElement;
     racine.classList.remove('npf-carte-gpu-active');
@@ -76332,7 +66527,7 @@ const NpfCarteGpuImage = L.Layer.extend({
         this._prevu = true;
         Promise.resolve().then(() => {
             this._prevu = false;
-            if (!this._map || !npfCarteGpuActive || !npfCarteGpu.module) return;
+            if (!this._map || !npfCarteGpu.module) return;
             const b = this._bornes, o = b.getWest(), e = b.getEast(), n = b.getNorth(), s = b.getSouth();
             try { npfCarteGpu.module.majImage(this._id, { url: new URL(this._url, location.href).href, coordinates: [[o, n], [e, n], [e, s], [o, s]], opacite: this.options.opacity }); } catch (x) { erreurNpfCarteGpu(x); }
         });
@@ -76342,6 +66537,7 @@ const NpfCarteGpuImage = L.Layer.extend({
     setOpacity(o) { this.options.opacity = o; this._donner(); return this; },
     getElement() { return null; }
 });
+L.imageOverlay = (url, bornes, options) => new NpfCarteGpuImage(url, bornes, options);
 
 /* ---------- Vent : barbules (mêmes points, mêmes dessins) et particules au sol ---------- */
 function majNpfCarteGpuVent(etat, dec) {
@@ -76374,7 +66570,7 @@ function majNpfCarteGpuVent(etat, dec) {
     npfVent.barbules = n;
     m.majCalque('vent', { type: 'FeatureCollection', features });
 }
-/* Une barbule, pointée vers le nord : la carte GPU la tourne. */
+/* Une barbule, pointée vers le nord : la carte NG la tourne. */
 function imageNpfCarteGpuVent(id, dpr) {
     const cote = 84, toile = document.createElement('canvas'), m = /^vent-(\d+)-(\d+)$/.exec(id);
     toile.width = toile.height = cote * dpr;
@@ -76390,7 +66586,7 @@ function imageNpfCarteGpuVent(id, dpr) {
     g.stroke(trait); g.fill(plein);
     return g.getImageData(0, 0, toile.width, toile.height);
 }
-/* Particules : le canvas animé par l'app (src/440), posé sur la carte GPU à la vue pour laquelle il est calculé. */
+/* Particules : le canvas animé par l'app (src/440), posé sur la carte NG à la vue pour laquelle il est calculé. */
 function poserNpfCarteGpuParticules(canvas) {
     const m = npfCarteGpu.module;
     if (!m || !canvas.width || !canvas.height) return;
@@ -76409,8 +66605,8 @@ function isNpfCarteGpuHtVisible() {
     return false;
 }
 
-/* ---------- v18.31 — Trafic, Moyens Nationaux, équipe : dessinés par la carte GPU, plus aucun élément de page ----------
- * Avant (v18.30), chaque avion restait un élément HTML au-dessus de la carte GPU. Le navigateur gardait pour chacun une grande image (vecteur
+/* ---------- v18.31 — Trafic, Moyens Nationaux, équipe : dessinés par la carte NG, plus aucun élément de page ----------
+ * Avant (v18.30), chaque avion restait un élément HTML au-dessus de la carte NG. Le navigateur gardait pour chacun une grande image (vecteur
  * vitesse : 560 × 560 points) et la refaisait 20 fois par seconde. Ici : une source par type de trafic, mise à jour d'un bloc, et des images
  * partagées (un dessin par type d'appareil et par couleur, jamais un par avion). Règles, textes et couleurs : ceux de l'app (src/140, src/180,
  * src/300, style.css lu sur de vrais éléments). */
@@ -76519,7 +66715,7 @@ function majNpfCarteGpuTrafic() {
 }
 function donnerNpfCarteGpuTrafic() {
     const C = npfCarteGpuCalques, S = npfCarteGpu;
-    if (!npfCarteGpuActive || !S.module) return;
+    if (!S.module || S.etat !== 'active') return;
     const t0 = performance.now(), features = C.avions.map((e, k) => {
         const q = e.marker.getLatLng(), route = Number.isFinite(e.renderedTrack) ? e.renderedTrack : 0;
         e.gpu.donne = [q.lat, q.lng, route];
@@ -76539,7 +66735,7 @@ function deplacerNpfCarteGpuTrafic() {
 function majNpfCarteGpuMoyens(liste) {
     const C = npfCarteGpuCalques;
     C.moyens = liste;
-    if (!npfCarteGpuActive || !npfCarteGpu.module) return;
+    if (!npfCarteGpu.module) return;
     const features = liste.map((m, k) => {
         const type = m.visuel.className, off = m.item.stale ? 1 : 0, p = { i: `tm|${type}|${off}`, k, r: 0 };
         if (!npfCarteGpuSvg.has(type)) npfCarteGpuSvg.set(type, m.visuel.svg);
@@ -76671,7 +66867,7 @@ function battreNpfCarteGpuTrafic() {
     if (C.clignotants) m.battreSymboles(t % 1400 < 700 ? 1 : 0.18);
 }
 
-/* ---------- Appuis sur le trafic : mêmes zones et mêmes niveaux que la carte actuelle ---------- */
+/* ---------- Appuis sur le trafic : mêmes zones et mêmes niveaux que la carte de l'app ---------- */
 function ouvrirNpfCarteGpuFenetreAvion(marker, groupe, preparer) {
     if (preparer) preparer();
     if (!marker.getPopup()) return;
@@ -76709,10 +66905,10 @@ function viserNpfCarteGpuTrafic(p, niveau) {
 function tenirNpfCarteGpuMeteo(oui) { [npfRadar, npfVent, npfNuages, npfFoudre, npfRtba].forEach(c => { c.moving = oui; }); }
 function suspendreNpfCarteGpuTrafic() {
     const C = npfCarteGpuCalques;
-    if (C.geste || !npfCarteGpuActive) return;
+    if (C.geste) return;
     C.geste = true;
     suspendTrafficVisualUpdates('carte-gpu-geste');
-    tenirNpfCarteGpuMeteo(true);        // rendu par le « moveend » de la carte actuelle, juste après le geste
+    tenirNpfCarteGpuMeteo(true);        // rendu par le « moveend » de la carte de l'app, juste après le geste
 }
 function reprendreNpfCarteGpuTrafic() {
     const C = npfCarteGpuCalques;
@@ -76732,38 +66928,25 @@ function trierNpfCarteGpuCouche(c) {
     if (c._renderer === NPF_CARTE_GPU_RELEVE) return true;
     return c instanceof L.Marker && (['trafficPane', NPF_GLOBAL_LINK_PANE_NAME].includes(c.options.pane) || estNpfCarteGpuEquipe(c));
 }
-/* Aller : la carte actuelle ne garde plus aucun dessin de trafic. Retour : tout y est reposé aussitôt, aux positions courantes. */
-function basculerNpfCarteGpuTrafic(versGpu, tenter) {
-    const C = npfCarteGpuCalques;
-    tenter(() => basculerTrafficMarkers(versGpu));
-    if (versGpu) {
-        map.eachLayer(c => { if (estNpfCarteGpuEquipe(c)) C.equipe.add(c); });
-        C.equipe.forEach(m => map.removeLayer(m));
-        C.equipeSignature = null;
-        tenter(majNpfCarteGpuTrafic);
-        tenter(majNpfCarteGpuEquipe);
-    } else {
-        C.equipe.forEach(m => tenter(() => m.addTo(map)));
-        C.equipe.clear();
-        C.avions = [];
-        C.moyens = [];
-        C.drones = [];
-        C.alertes = C.alertesMoyens = C.clignotants = false;
-    }
-    if (npfGlobalLinkEnabled) tenter(() => renderGlobalLinkPositions(npfGlobalLinkLastPositions));
-    if (lastTrafficAircraftSnapshot?.length && showTrafficLayer) tenter(() => renderSafeSkyAdvisories(lastTrafficAircraftSnapshot));
+/* Carte qui vient de s'ouvrir : trafic déjà reçu, aux positions courantes. */
+function redonnerNpfCarteGpuTrafic() {
+    npfCarteGpuCalques.equipeSignature = null;
+    majNpfCarteGpuTrafic();
+    majNpfCarteGpuEquipe();
+    if (npfGlobalLinkEnabled) renderGlobalLinkPositions(npfGlobalLinkLastPositions);
+    if (lastTrafficAircraftSnapshot?.length && showTrafficLayer) renderSafeSkyAdvisories(lastTrafficAircraftSnapshot);
 }
 
 /* ---------- Fond de carte ---------- */
 function fondNpfCarteGpu() {
-    const npf = !!offlineTilesMode && isNpfOfflinePackSelection(), o = (npfCarteGpu.fond || baseTileLayer || {}).options || {};
+    const npf = !!offlineTilesMode && isNpfOfflinePackSelection(), o = (baseTileLayer || {}).options || {};
     const min = Number.isFinite(o.minNativeZoom) ? o.minNativeZoom : map.getMinZoom(), max = Number.isFinite(o.maxNativeZoom) ? o.maxNativeZoom : map.getMaxZoom();
     return {
         npf, min, max, nom: offlineTilesMode ? getOfflineMapGroupDisplayName(getQuickOfflineActiveGroupName()) || 'hors ligne' : 'OSM en ligne',
         cle: [offlineTilesMode, ...(offlineTilesMode ? activeOfflinePacks : []), min, max, map.getMinZoom(), map.getMaxZoom()].join('|')
     };
 }
-/* Mêmes lectures que la couche de dalles de la carte actuelle (src/100) : base de l'iPad, dalle parente pour l'OACI 1/500 000, ou réseau. */
+/* Mêmes lectures que la couche de dalles de la carte de l'app (src/100) : base de l'iPad, dalle parente pour l'OACI 1/500 000, ou réseau. */
 async function lireNpfCarteGpuDalle(z, x, y, signal) {
     const coords = { z, x, y };
     if (offlineTilesMode) {
@@ -76776,72 +66959,45 @@ async function lireNpfCarteGpuDalle(z, x, y, signal) {
             await new Promise(r => setTimeout(r, 300));
         }
     }
-    const modele = npfCarteGpu.fond && npfCarteGpu.fond._url || 'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png';
+    const modele = baseTileLayer && baseTileLayer._url || 'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png';
     try {
         const r = await fetch(L.Util.template(modele, coords), { signal, credentials: 'omit' });      // le Service Worker garde son repli hors ligne
         return r.ok ? await r.arrayBuffer() : null;
     } catch (e) {
         if (e && e.name === 'AbortError') throw e;
-        return null;        // sans réseau : dalle vide, comme sur la carte actuelle
+        return null;        // sans réseau : dalle vide, comme sur la carte de l'app
     }
 }
-function reseauNpfCarteGpuRevenu() { if (npfCarteGpuActive && !offlineTilesMode) npfCarteGpu.module?.changerFond(true).catch(erreurNpfCarteGpu); }
+function reseauNpfCarteGpuRevenu() { if (!offlineTilesMode) npfCarteGpu.module?.changerFond(true).catch(erreurNpfCarteGpu); }
 
-/* ---------- Aller et retour ---------- */
-function viderNpfCarteGpuCalques(tenter) {
-    tenter(npfRtbaClearLayers);
-    tenter(npfFoudreRemoveAll);
-    tenter(npfRadarRemoveOverlay);
-    tenter(npfNuagesRetirer);
-    tenter(npfVentRetirerCouche);
-    tenter(clearNpfHtBlinkLayer);
-    [departmentsLayerGroup, departmentsLabelsLayer, communesLayerGroup, communesLabelsLayer].forEach(g => tenter(() => { if (g && map.hasLayer(g)) map.removeLayer(g); }));
-}
-function redessinerNpfCarteGpuCalques(tenter) {
-    tenter(npfRtbaRender);
-    tenter(() => { if (npfRadar.visible) npfRadarApply(); });
-    tenter(() => { if (npfFoudre.visible) npfFoudreApply(); });
-    tenter(() => { if (npfVent.visible) npfVentDessiner(); });
-    tenter(() => { if (npfNuages.visible) npfNuagesDessiner(); });
-    tenter(() => { if (!areDepartmentsVisible) return; departmentsLayerGroup.addTo(map); if (!npfCarteGpuActive) departmentsLabelsLayer.addTo(map); updateDepartmentsLayerAppearance(); });
-    tenter(() => { if (areCommunesVisible) scheduleCommunesLayerAppearanceRefresh(0); });
-    tenter(applyNpfHtBlinkSettings);
-}
-function allumerNpfCarteGpuCalques(tenter) {
-    const C = npfCarteGpuCalques;
-    viderNpfCarteGpuCalques(tenter);
-    C.traces.clear();
-    C.vent = '';
-    C.particules = false;
-    C.rtbaVisible = npfRtba.visible;
+/* ---------- Branchements et redonne de tout ---------- */
+function brancherNpfCarteGpuCalques() {
     map.getRenderer = function (c) {
         const id = calqueNpfCarteGpuDe(c);
         if (!id) return L.Map.prototype.getRenderer.call(this, c);
         c.__npfCalque = id;
         return NPF_CARTE_GPU_RELEVE;
     };
-    C.imageOverlay = L.imageOverlay;
-    L.imageOverlay = (url, bornes, options) => (options && NPF_CARTE_GPU_IMAGES[options.pane] ? new NpfCarteGpuImage(url, bornes, options) : C.imageOverlay(url, bornes, options));
-    redessinerNpfCarteGpuCalques(tenter);
-    basculerNpfCarteGpuTrafic(true, tenter);
+    npfCarteGpuCalques.rtbaVisible = npfRtba.visible;
     cadencerNpfCarteGpuRtba();
     window.addEventListener('online', reseauNpfCarteGpuRevenu);
 }
-function eteindreNpfCarteGpuCalques(tenter) {
-    const C = npfCarteGpuCalques;
-    tenter(reprendreNpfCarteGpuTrafic);
-    tenter(() => tenirNpfCarteGpuMeteo(false));
-    window.removeEventListener('online', reseauNpfCarteGpuRevenu);
-    clearInterval(C.rtba);
-    C.rtba = null;
-    viderNpfCarteGpuCalques(tenter);
-    tenter(() => trafficAdvisoryLayer?.clearLayers());
-    delete map.getRenderer;
-    if (C.imageOverlay) { L.imageOverlay = C.imageOverlay; C.imageOverlay = null; }
-    C.traces.clear();
-    C.aLire.clear();
-    basculerNpfCarteGpuTrafic(false, tenter);
-    redessinerNpfCarteGpuCalques(tenter);
+function redessinerNpfCarteGpuCalques() {
+    const C = npfCarteGpuCalques, tenter = f => { try { f(); } catch (e) { erreurNpfCarteGpu(e); } };
+    C.vent = '';
+    C.particules = false;
+    [...C.traces.keys(), 'communesNoms', 'departementsNoms'].forEach(prevoirNpfCarteGpuCalque);
+    map.eachLayer(c => { if (c instanceof NpfCarteGpuImage) c._donner(); });
+    tenter(npfRtbaRender);
+    tenter(() => { if (npfRadar.visible) npfRadarApply(); });
+    tenter(() => { if (npfFoudre.visible) npfFoudreApply(); });
+    tenter(() => { if (npfVent.visible) npfVentDessiner(); });
+    tenter(() => { if (npfNuages.visible) npfNuagesDessiner(); });
+    tenter(() => { if (!areDepartmentsVisible) return; departmentsLayerGroup.addTo(map); updateDepartmentsLayerAppearance(); });
+    tenter(majNpfContoursCarte);
+    tenter(() => { if (areCommunesVisible) scheduleCommunesLayerAppearanceRefresh(0); });
+    tenter(applyNpfHtBlinkSettings);
+    tenter(redonnerNpfCarteGpuTrafic);
 }
 
 /* ---------- DIAG ---------- */
@@ -76855,26 +67011,26 @@ function texteNpfCarteGpuCalques() {
     if (npfFoudre.visible) l.push('foudre ' + n('foudre'));
     if (npfVent.visible) l.push(npfVentAnimActive() ? 'vent animé' : 'vent ' + npfVent.barbules + ' barbules');
     if (areDepartmentsVisible) l.push('départements');
-    if (areCommunesVisible) l.push('communes ' + n('communes'));
+    if (areCommunesVisible) l.push(sontNpfContoursPrets() ? 'communes (contours détaillés)' : 'communes ' + n('communes'));
     if (npfHtBlinkSettings.enabled && showHighVoltageLinesLayer) l.push('clignotement HT');
     return l.join(' + ');
 }
 function appendNpfCarteGpuTraficLines(lines) {
     const C = npfCarteGpuCalques, T = C.trafic, ms = m => (m.n ? `${m.n} mise(s) à jour, ${(m.ms / m.n).toFixed(1).replace('.', ',')} ms en moyenne, ${m.pire.toFixed(1).replace('.', ',')} ms au plus` : 'rien mesuré');
-    lines.push('Trafic sur la carte GPU : ' + T.max + ' avions au plus | déplacements : ' + ms(T.tous) + ' | à plus de 50 avions : ' + ms(T.plus50)
-        + ' | données remises à la carte ' + C.donnees + ' fois | restes sur la carte actuelle : ' + map.getContainer().querySelectorAll('.leaflet-traffic-pane > *, .leaflet-npfGlobalLink-pane > *, .leaflet-npfGlobalLinkConnector-pane > *, .chat-location-marker').length + ' élément(s)');
+    lines.push('Trafic sur la carte NG : ' + T.max + ' avions au plus | déplacements : ' + ms(T.tous) + ' | à plus de 50 avions : ' + ms(T.plus50)
+        + ' | données remises à la carte ' + C.donnees + ' fois');
 }
 
 /* ==========================================================================
-   v18.32 — CARTE GPU (essai), étape 7 : données SIA fabriquées par l'app
-   Zones, voiles P / D, contours, bordures, noms, points VFR, icônes AER / VOL / PJE, terrains et pistes de la carte GPU viennent de sia.js et des
-   fonctions de la carte actuelle elles-mêmes (couleurs, textes, exclusions) : plus aucun fichier préparé sur PC.
+   v18.32 — CARTE NG (essai), étape 7 : données SIA fabriquées par l'app
+   Zones, voiles P / D, contours, bordures, noms, points VFR, icônes AER / VOL / PJE, terrains et pistes de la carte NG viennent de sia.js et des
+   fonctions de la carte de l'app elles-mêmes (couleurs, textes, exclusions) : plus aucun fichier préparé sur PC.
    - Partie SIA (zones, noms, points) : calculée UNE fois par révision de sia.js, par tranches de 10 ms (les règles sont ici, dans le fil principal ;
      l'écran n'est jamais figé), puis gardée dans une petite base de l'iPad et relue telle quelle. Refaite seulement si sia.js change, ou si
      les règles de dessin de l'app changent (empreinte de leur code).
    - Terrains de l'app, pistes, fréquences et styles : relus à chaque ouverture (quelques ms), donc toujours ceux de l'app.
-   - v18.33 — JAMAIS pendant l'ouverture de l'app ni de la carte GPU : la carte GPU s'ouvre avec les données gardées ou, à défaut, sans zones ni points SIA et
-     avec un message ; la fabrication commence ensuite, carte GPU affichée et app calme, s'arrête pendant les gestes, garde chaque morceau et reprend au
+   - v18.33 — JAMAIS pendant l'ouverture de l'app ni de la carte NG : la carte NG s'ouvre avec les données gardées ou, à défaut, sans zones ni points SIA et
+     avec un message ; la fabrication commence ensuite, carte NG affichée et app calme, s'arrête pendant les gestes, garde chaque morceau et reprend au
      dernier morceau gardé si elle est interrompue.
    - Jamais des zones d'une autre révision : échec = dernière version gardée de la MÊME révision, sinon pas de zones et un message.
    ========================================================================== */
@@ -76932,12 +67088,12 @@ async function lireNpfCarteGpuSiaLots(revision, empreinte) {
         });
     } finally { base.close(); }
 }
-/* App calme : carte GPU affichée, app à l'écran, démarrage fini, aucun geste récent. */
+/* App calme : carte NG affichée, app à l'écran, démarrage fini, aucun geste récent. */
 const isNpfCarteGpuSiaCalme = ms => npfCarteGpu.etat === 'active' && document.visibilityState !== 'hidden' && performance.now() > NPF_CARTE_GPU_SIA_APRES_LANCEMENT_MS
     && performance.now() - (npfCarteGpu.dernierGeste || -Infinity) > ms;
 async function attendreNpfCarteGpuSiaCalme(ms) {
     while (!isNpfCarteGpuSiaCalme(ms)) {
-        if (npfCarteGpu.etat !== 'active') throw new Error('interrompue (carte GPU quittée), reprise à la prochaine ouverture');
+        if (npfCarteGpu.etat !== 'active') throw new Error('interrompue (carte NG fermée), reprise à la prochaine ouverture');
         await new Promise(r => setTimeout(r, 250));
     }
 }
@@ -76973,7 +67129,7 @@ async function fabriquerNpfCarteGpuSia() {
     tranche = performance.now();
     const familles = buildSiaTmaOperationalFamilySet(dataset), arrondir = arrondirNpfCarteGpuSia;
     const arrondirCoord = c => (Array.isArray(c) && typeof c[0] === 'number' ? [arrondir(c[0]), arrondir(c[1])] : c.map(arrondirCoord));
-    /* Anneaux dans le sens des aiguilles d'une montre à l'écran (extérieur) : la bordure décalée tombe dans la zone, comme sur la carte actuelle. */
+    /* Anneaux dans le sens des aiguilles d'une montre à l'écran (extérieur) : la bordure décalée tombe dans la zone, comme sur la carte de l'app. */
     const aire = r => { let s = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) s += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return s; };
     const orienter = (anneau, exterieur) => ((aire(anneau) > 0) === exterieur ? anneau.slice().reverse() : anneau);
     const orienterGeometrie = g => {
@@ -77014,7 +67170,7 @@ async function fabriquerNpfCarteGpuSia() {
         });
     };
 
-    /* Zones : mêmes exclusions que la carte actuelle (src/350) ; les filtres du pilote sont appliqués par la carte GPU. */
+    /* Zones : mêmes exclusions que la carte de l'app (src/350) ; les filtres du pilote sont appliqués par la carte NG. */
     const zones = [], noms = [], index = [], cles = new Set();
     let exclues = 0, icones = 0;
     const points = [], indexPoints = [];
@@ -77201,7 +67357,7 @@ const reglesNpfCarteGpuSia = () => ({
     iconeDisquePx: SIA_DOTHER_ICON_DISC_PX, iconeDessinPx: SIA_DOTHER_ICON_SIZE_PX
 });
 
-/* ---------- Pour la carte GPU ---------- */
+/* ---------- Pour la carte NG ---------- */
 const isNpfCarteGpuSiaValide = (r, revision) => !!r && !!revision && r.revision === revision && r.zones instanceof ArrayBuffer && r.zones.byteLength > 1000 && r.points instanceof ArrayBuffer && r.points.byteLength > 1000 && Array.isArray(r.index);
 /* À l'ouverture : lecture seule. aFabriquer = données absentes, d'une autre révision ou faites avec d'anciennes règles de dessin. */
 async function chercherNpfCarteGpuSia() {
@@ -77232,12 +67388,12 @@ function emballerNpfCarteGpuSia(r) {
         }
     };
 }
-/* Après l'ouverture, carte GPU affichée : fabrication par morceaux, puis zones et points posés sur la carte. */
+/* Après l'ouverture, carte NG affichée : fabrication par morceaux, puis zones et points posés sur la carte. */
 async function preparerNpfCarteGpuSia() {
     const S = npfCarteGpuSia, avecZones = S.origine === 'gardées';
     if (S.enCours) return;
     S.enCours = true;
-    if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA PAS ENCORE AFFICHÉS sur la carte GPU : préparation en cours (une seule fois par cycle AIRAC). La carte actuelle les affiche.', { dureeMs: 0 });
+    if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA PAS ENCORE AFFICHÉS : préparation en cours (une seule fois par cycle AIRAC).', { dureeMs: 0 });
     try {
         await attendreNpfCarteGpuSiaCalme(1500);
         const r = await fabriquerNpfCarteGpuSia();
@@ -77249,22 +67405,22 @@ async function preparerNpfCarteGpuSia() {
         S.origine = 'fabriquées par l’app' + (S.repris ? ' (reprise au morceau ' + S.repris + ')' : '');
         await attendreNpfCarteGpuSiaCalme(700);
         npfCarteGpu.module.remplacerSia(emballerNpfCarteGpuSia(r));
-        if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA affichés sur la carte GPU.', { dureeMs: 4000 });
+        if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA affichés.', { dureeMs: 4000 });
     } catch (e) {
         S.erreur = 'fabrication : ' + (e && e.message || e);
         if (npfCarteGpu.etat === 'active') {
-            console.error('Données SIA de la carte GPU :', e);
-            if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA NON AFFICHÉS sur la carte GPU (préparation impossible). La carte actuelle les affiche.', { dureeMs: 0 });
+            console.error('Données SIA de la carte :', e);
+            if (!avecZones) afficherNpfCarteGpuMessage('Zones et points SIA NON AFFICHÉS : préparation impossible.', { dureeMs: 0 });
         }
     } finally {
         S.enCours = false;
-        /* Carte GPU quittée puis rouverte pendant la préparation : reprise. */
+        /* Carte NG fermée puis rouverte pendant la préparation : reprise. */
         if (S.aFabriquer && npfCarteGpu.etat === 'active' && /interrompue/.test(S.erreur)) setTimeout(preparerNpfCarteGpuSia, 1000);
     }
 }
 function libererNpfCarteGpuSia() { npfCarteGpuSia.urls.splice(0).forEach(u => URL.revokeObjectURL(u)); }
 function texteNpfCarteGpuSia() {
     const S = npfCarteGpuSia, mo = o => (o / 1048576).toFixed(1).replace('.', ',') + ' Mo';
-    return 'Zones et points SIA de la carte GPU : révision ' + (S.revision || 'aucune') + ' | origine : ' + S.origine + (S.enCours ? ' | préparation en cours, ' + S.lots + ' morceau(x) gardé(s)' : S.aFabriquer ? ' | à préparer' : '') + (S.creeLe ? ' | fabriquées le ' + new Date(S.creeLe).toLocaleString('fr-FR') + ' en ' + S.dureeMs + ' ms (calcul ' + S.calculMs + ' ms, écran jamais retenu plus de ' + S.trancheMs + ' ms)' : '')
+    return 'Zones et points SIA de la carte : révision ' + (S.revision || 'aucune') + ' | origine : ' + S.origine + (S.enCours ? ' | préparation en cours, ' + S.lots + ' morceau(x) gardé(s)' : S.aFabriquer ? ' | à préparer' : '') + (S.creeLe ? ' | fabriquées le ' + new Date(S.creeLe).toLocaleString('fr-FR') + ' en ' + S.dureeMs + ' ms (calcul ' + S.calculMs + ' ms, écran jamais retenu plus de ' + S.trancheMs + ' ms)' : '')
         + ' | lecture ' + S.lectureMs + ' ms | mémoire ' + mo(S.octets) + (S.comptes ? ' | ' + S.comptes.zones + ' zones, ' + S.comptes.ancresNoms + ' noms, ' + S.comptes.points + ' points, ' + S.comptes.icones + ' icônes' : '') + (S.erreur ? ' | ⚠ ' + S.erreur : '');
 }

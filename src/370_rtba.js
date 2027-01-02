@@ -504,7 +504,7 @@ function npfRtbaEnsurePanes() {
 
 function npfRtbaApplyVisibility() {
     if (!map) return;
-    if (npfCarteGpuActive) majNpfCarteGpuRtba();       // v18.30 (src/451)
+    majNpfCarteGpuRtba();       // v18.30 (src/451)
     ['npfRtbaAVenirPane', 'npfRtbaActifPane'].forEach(name => {
         const pane = map.getPane(name);
         if (pane) pane.style.display = npfRtba.visible ? '' : 'none';
@@ -811,8 +811,7 @@ function npfRtbaOtherTargetAt(clientX, clientY, containerPoint) {
         }
     } catch (_) {}
     try {
-        const stack = npfCarteGpuActive ? pileNpfCarteGpu(clientX, clientY)      // v18.30 : éléments de la carte actuelle, masquée (src/450)
-            : typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(clientX, clientY) : [];
+        const stack = pileNpfCarteGpu(clientX, clientY);
         for (const el of stack) {
             if (!el || !el.closest) continue;
             if (el.closest('.leaflet-popup, .leaflet-marker-icon, .leaflet-control, button, input, select, textarea, a, .modal, [role="dialog"]')) return 'élément';

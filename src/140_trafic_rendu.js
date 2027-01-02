@@ -1518,8 +1518,6 @@ function getTrafficSpeedVectorLengthPx(aircraft) {
     );
 }
 
-
-
 const TRAFFIC_VECTOR_TURN_HORIZON_SECONDS = 8;
 
 function buildTrafficCurvedVectorPath(
@@ -1567,50 +1565,6 @@ function buildTrafficCurvedVectorPath(
     ].join(' ');
 }
 
-function buildTrafficVectorHtml(
-    aircraft,
-    track,
-    vectorLengthPx
-) {
-    const segmentCount = getTrafficSpeedVectorSegmentCount(aircraft);
-    if (vectorLengthPx <= 0 || segmentCount <= 0) return '';
-
-    const path = buildTrafficCurvedVectorPath(
-        vectorLengthPx,
-        aircraft?.turnRateDegPerSec
-    );
-
-    if (!path) return '';
-
-    /*
-     * v18.33 — image limitée au tracé (épaisseur, bouts ronds et contour blanc compris). Elle faisait 560 × 560 points pour chaque avion :
-     * près de 5 Mo sur l'écran Retina, 1,8 Go pour 380 avions. Même tracé, au même endroit, à la même échelle.
-     */
-    const nombres = path.match(/-?[\d.]+/g).map(Number);
-    const xs = nombres.filter((_, i) => i % 2 === 0), ys = nombres.filter((_, i) => i % 2 === 1);
-    const x0 = Math.floor(Math.min(...xs)) - TRAFFIC_VECTOR_MARGIN_PX, y0 = Math.floor(Math.min(...ys)) - TRAFFIC_VECTOR_MARGIN_PX;
-    const largeur = Math.ceil(Math.max(...xs)) + TRAFFIC_VECTOR_MARGIN_PX - x0, hauteur = Math.ceil(Math.max(...ys)) + TRAFFIC_VECTOR_MARGIN_PX - y0;
-
-    /*
-     * `pathLength` calibre exactement le motif 8 px / 5 px : la longueur
-     * calculée se termine après le dernier trait, sans demi-segment final.
-     */
-    return `
-        <span class="traffic-aircraft-vector-wrap"
-              data-speed-segments="${segmentCount}"
-              style="transform: rotate(${track}deg);">
-            <svg class="traffic-speed-vector-svg"
-                 viewBox="${x0} ${y0} ${largeur} ${hauteur}"
-                 style="left:${x0 - TRAFFIC_VECTOR_CANVAS_CENTER_PX}px;top:${y0 - TRAFFIC_VECTOR_CANVAS_CENTER_PX}px;width:${largeur}px;height:${hauteur}px;"
-                 aria-hidden="true"
-                 focusable="false">
-                <path class="traffic-speed-vector-path"
-                      pathLength="${vectorLengthPx}"
-                      d="${path}"></path>
-            </svg>
-        </span>
-    `;
-}
 
 function destinationFromBearingDistance(
     latitude,
@@ -2048,31 +2002,11 @@ function prepareTrafficMarkerReconciliation(entry, aircraft, nowMs) {
     };
 }
 
-/* v18.31 — icône vide des marqueurs pendant la carte GPU, et ouverture de la fenêtre d'un avion sur les deux cartes. */
+/* v18.31 — icône vide des marqueurs pendant la carte NG, et ouverture de la fenêtre d'un avion sur les deux cartes. */
 const NPF_TRAFIC_SANS_DESSIN = L.divIcon({ className: 'npf-trafic-sans-dessin', html: '', iconSize: [42, 42], iconAnchor: [21, 21], popupAnchor: [0, -13] });
 function ouvrirTrafficPopup(marker) {
     if (!marker) return;
-    if (npfCarteGpuActive) ouvrirNpfCarteGpuFenetreAvion(marker, trafficLayer, () => updateTrafficMarkerPopup(marker, marker._npfTraficFenetre()));
-    else marker.openPopup();
-}
-/* v18.31 — passage d'une carte à l'autre, sans attendre SafeSky : les marqueurs perdent ou retrouvent leur dessin. */
-function basculerTrafficMarkers(versGpu) {
-    trafficMarkerRegistry.forEach(entry => {
-        const marker = entry?.marker;
-        if (!marker) return;
-        if (marker.isPopupOpen?.()) marker.closePopup();
-        if (trafficLayer?.hasLayer(marker)) trafficLayer.removeLayer(marker);
-        const icon = versGpu ? NPF_TRAFIC_SANS_DESSIN : buildTrafficMarkerIcon(entry.aircraft);
-        marker.setIcon(icon);
-        entry.iconSignature = String(icon.options.html || '');
-        if (versGpu || !trafficLayer) return;
-        updateTrafficMarkerPopup(marker, marker._npfTraficFenetre());
-        marker.addTo(trafficLayer);
-        installTrafficMarkerLabelPopupInteraction(marker);
-        scheduleTrafficMarkerLabelConnector(marker);
-        applyTrafficMarkerTrack(marker, entry.renderedTrack);
-    });
-    startTrafficSmoothAnimation();
+    ouvrirNpfCarteGpuFenetreAvion(marker, trafficLayer, () => updateTrafficMarkerPopup(marker, marker._npfTraficFenetre()));
 }
 
 function removeTrafficMarkerEntry(key, entry) {
@@ -2121,7 +2055,7 @@ function clearTrafficDisplay() {
     try {
         trafficAdvisoryLayer?.clearLayers?.();
     } catch (_) {}
-    if (npfCarteGpuActive) majNpfCarteGpuTrafic();       // v18.31
+    majNpfCarteGpuTrafic();       // v18.31
 }
 
 function isTrafficVisualUpdatesSuspended() {
@@ -2154,18 +2088,7 @@ function getTrafficSmoothFrameIntervalMs() {
      * restent suffisamment fluides pour l'extrapolation SafeSky tout en
      * réduisant de moitié les mises à jour DOM permanentes.
      */
-    if (npfCarteGpuActive) return NPF_CARTE_GPU_TRAFIC_MS;       // v18.31
-    try {
-        if (
-            showRoadOverlayLayer
-            && typeof isTouchTabletForCommunesLayer === 'function'
-            && isTouchTabletForCommunesLayer()
-        ) {
-            return TRAFFIC_SMOOTH_FRAME_INTERVAL_ROAD_TABLET_MS;
-        }
-    } catch (_) {}
-
-    return TRAFFIC_SMOOTH_FRAME_INTERVAL_MS;
+    return NPF_CARTE_GPU_TRAFIC_MS;
 }
 
 function stopTrafficSmoothAnimation() {
@@ -2198,7 +2121,7 @@ function updateTrafficSmoothPositions(timestamp) {
     ) {
         trafficSmoothAnimationLastAt = timestamp;
         const now = Date.now();
-        const mesureGpu = npfCarteGpuActive ? performance.now() : 0;      // v18.30 : mesure pour le DIAG
+        const mesureGpu = performance.now();      // v18.30 : mesure pour le DIAG
 
         trafficMarkerRegistry.forEach(entry => {
             const marker = entry?.marker;
@@ -2229,10 +2152,7 @@ function updateTrafficSmoothPositions(timestamp) {
                     rendered.lon
                 ]);
                 entry.renderedTrack = rendered.track;
-                if (!npfCarteGpuActive) applyTrafficMarkerTrack(
-                    marker,
-                    rendered.track
-                );
+                
                 /*
                  * v16.02 — ne pas recalculer le connecteur d'étiquette à chaque
                  * frame. Le déplacement du marker translate l'ensemble icône +
@@ -2241,10 +2161,8 @@ function updateTrafficSmoothPositions(timestamp) {
                  */
             } catch (_) {}
         });
-        if (npfCarteGpuActive) {        // v18.31 : une seule remise de toutes les positions à la carte GPU
-            deplacerNpfCarteGpuTrafic();
+        deplacerNpfCarteGpuTrafic();
             noterNpfCarteGpuTrafic(performance.now() - mesureGpu, trafficMarkerRegistry.size);
-        }
     }
 
     trafficSmoothAnimationFrame =
@@ -2269,8 +2187,6 @@ function startTrafficSmoothAnimation() {
             updateTrafficSmoothPositions
         );
 }
-
-
 
 function updateTrafficMarkerLabelConnector(marker) {
     const icon = marker?._icon;
@@ -2389,18 +2305,6 @@ function updateTrafficMarkerLabelConnector(marker) {
     );
 }
 
-function scheduleTrafficMarkerLabelConnector(marker) {
-    if (!marker || marker._npfTrafficRemoved) return;
-
-    const updateIfStillActive = () => {
-        if (marker._npfTrafficRemoved) return;
-        const icon = marker._icon;
-        if (!marker._map || !icon || !icon.isConnected) return;
-        updateTrafficMarkerLabelConnector(marker);
-    };
-
-    requestAnimationFrame(updateIfStillActive);
-}
 
 function refreshAllTrafficLabelConnectors() {
     if (!showTrafficLayer) return;
@@ -2454,8 +2358,8 @@ function formatNpfAltitudeFeetLabel(value) {
     return `${sign}${grouped} ft`;
 }
 
-/* v18.31 — tout ce qui fait l'apparence d'un avion (règles inchangées), sans HTML : lu par buildTrafficMarkerIcon (carte actuelle) et par la
- * carte GPU (src/451), qui dessine sans aucun élément de page. */
+/* v18.31 — tout ce qui fait l'apparence d'un avion (règles inchangées), sans HTML : lu par buildTrafficMarkerIcon (carte de l'app) et par la
+ * carte NG (src/451), qui dessine sans aucun élément de page. */
 function decrireTrafficMarker(aircraft) {
     const hasTrack = Number.isFinite(aircraft.track);
     const track = hasTrack ? aircraft.track : 0;
@@ -2550,50 +2454,6 @@ function decrireTrafficMarker(aircraft) {
     };
 }
 
-function buildTrafficMarkerIcon(aircraft) {
-    const {
-        track, altitudeState, proximityAlert, visual, isTrackedAircraft, shouldBlinkSource, symbolRotation, vectorLengthPx,
-        altitudeLabelLeft, altitudeLabelTop, labelAnchorClass, labelAltOnly, firstLineParts, secondLineParts, permanentAltitude, verticalTrend,
-        avecEtiquette
-    } = decrireTrafficMarker(aircraft);
-
-    const altitudeHtml = avecEtiquette ? `
-        <span class="traffic-aircraft-altitude-label ${labelAnchorClass}${labelAltOnly ? ' traffic-label-alt-seule' : ''}"
-              style="--traffic-alt-left:${altitudeLabelLeft.toFixed(1)}px;--traffic-alt-top:${altitudeLabelTop.toFixed(1)}px;">
-            ${firstLineParts.length ? `
-                <span class="traffic-label-line traffic-label-line-primary">
-                    ${firstLineParts.map(escapeHtml).join('<span class="traffic-label-space"> </span>')}
-                </span>
-            ` : ''}
-            ${secondLineParts.length ? `
-                <span class="traffic-label-line traffic-label-line-secondary">
-                    ${permanentAltitude ? `<span class="traffic-label-altitude-value">${escapeHtml(permanentAltitude)}</span>` : ''}
-                    ${verticalTrend.symbol ? `<span class="traffic-vertical-trend ${verticalTrend.className}" aria-label="${escapeHtml(verticalTrend.label)}">${escapeHtml(verticalTrend.symbol)}</span>` : ''}
-                </span>
-            ` : ''}
-        </span>
-    ` : '';
-
-    /*
-     * v14.26 — chaque catégorie fournit son propre pictogramme SVG, composé de
-     * formes simples proches du langage graphique montré dans SafeSky.
-     */
-    const symbolSvg = `<svg viewBox="0 0 64 64" preserveAspectRatio="xMidYMid meet" focusable="false" aria-hidden="true">${visual.svg}</svg>`;
-
-    const vectorHtml = buildTrafficVectorHtml(
-        aircraft,
-        track,
-        vectorLengthPx
-    );
-
-    return L.divIcon({
-        className: 'traffic-aircraft-icon',
-        html: `<span class="traffic-aircraft-symbol-wrap ${altitudeState.className} ${aircraft.isGrounded ? 'traffic-status-grounded' : 'traffic-status-airborne'} traffic-type-${visual.className}${isTrackedAircraft ? ' traffic-aircraft-tracked' : ''}${proximityAlert ? ' traffic-proximity-alert' : ''}">${proximityAlert ? '<span class="traffic-proximity-ring" aria-hidden="true"></span>' : ''}${vectorHtml}<span class="traffic-aircraft-arrow${shouldBlinkSource ? ' traffic-aircraft-source-blink' : ''}" aria-label="${escapeHtml(visual.label)}" style="transform: translate(-50%, -50%) rotate(${symbolRotation}deg);">${symbolSvg}</span>${altitudeHtml}</span>`,
-        iconSize: [42, 42],
-        iconAnchor: [21, 21],
-        popupAnchor: [0, -13]
-    });
-}
 
 function buildTrafficAircraftPopupHtml(
     ac,
@@ -2740,40 +2600,6 @@ function installTrafficMarkerPopupInteraction(marker) {
         wireTrafficMarkerPopupButtons(marker);
     });
 }
-
-/*
- * v15.09 — l’étiquette permanente fait partie visuellement du trafic mais
- * dépasse largement la boîte 42 × 42 du divIcon. On lui rend les événements
- * et on ouvre explicitement la popup depuis cette zone.
- */
-function installTrafficMarkerLabelPopupInteraction(marker) {
-    if (!marker) return;
-
-    const markerElement = marker.getElement?.();
-    const labelElement = markerElement?.querySelector?.(
-        '.traffic-aircraft-altitude-label'
-    );
-    if (
-        !labelElement
-        || labelElement._npfTrafficLabelPopupInteractionInstalled
-    ) {
-        return;
-    }
-
-    labelElement._npfTrafficLabelPopupInteractionInstalled = true;
-
-    labelElement.addEventListener('click', event => {
-        event.preventDefault();
-        event.stopPropagation();
-
-        try {
-            marker.openPopup();
-        } catch (_) {}
-    }, {
-        passive: false
-    });
-}
-
 
 /*
  * v14.57 — fermeture de la fiche trafic par clic réel sur le fond de carte.
@@ -3249,8 +3075,8 @@ function renderTrafficAircraft(aircraftList, meta = {}) {
             useGroundToAboveAltitude,
             groundToAboveMaxAltitudeFt
         });
-        /* v18.31 — carte GPU : l'avion garde son marqueur (position, fenêtre), sans icône ni élément de page. */
-        const nextIcon = npfCarteGpuActive ? NPF_TRAFIC_SANS_DESSIN : buildTrafficMarkerIcon(ac);
+        /* v18.31 — carte NG : l'avion garde son marqueur (position, fenêtre), sans icône ni élément de page. */
+        const nextIcon = NPF_TRAFIC_SANS_DESSIN;
         const nextIconSignature = String(
             nextIcon?.options?.html || ''
         );
@@ -3276,19 +3102,8 @@ function renderTrafficAircraft(aircraftList, meta = {}) {
             }
 
             entry.marker._npfTraficFenetre = popupHtml;
-            if (npfCarteGpuActive) {
-                if (entry.marker.isPopupOpen?.()) updateTrafficMarkerPopup(entry.marker, popupHtml());
+            if (entry.marker.isPopupOpen?.()) updateTrafficMarkerPopup(entry.marker, popupHtml());
                 return;
-            }
-            updateTrafficMarkerPopup(
-                entry.marker,
-                popupHtml()
-            );
-            installTrafficMarkerLabelPopupInteraction(
-                entry.marker
-            );
-            scheduleTrafficMarkerLabelConnector(entry.marker);
-            return;
         }
 
         const predicted = extrapolateTrafficAircraft(
@@ -3309,12 +3124,7 @@ function renderTrafficAircraft(aircraftList, meta = {}) {
         marker._trafficAircraftKey = aircraftKey;
         marker._npfTrafficAircraft = ac;
         marker._npfTraficFenetre = popupHtml;
-        if (!npfCarteGpuActive) {
-            updateTrafficMarkerPopup(marker, popupHtml());
-            marker.addTo(trafficLayer);
-            installTrafficMarkerLabelPopupInteraction(marker);
-            scheduleTrafficMarkerLabelConnector(marker);
-        }
+        
 
         entry = {
             marker,
@@ -3371,7 +3181,7 @@ function renderTrafficAircraft(aircraftList, meta = {}) {
         now: meta.now || renderNow
     });
 
-    if (npfCarteGpuActive) majNpfCarteGpuTrafic();       // v18.31
+    majNpfCarteGpuTrafic();       // v18.31
     startTrafficSmoothAnimation();
 
     /*
@@ -3882,7 +3692,6 @@ function toggleTrafficLayer(forceState = null) {
         if (trafficLayer && map && map.hasLayer(trafficLayer)) map.removeLayer(trafficLayer);
         updateTrafficStatus({ visible: false });
         refreshTrafficButtonState(0);
-        scheduleBaseMapStabilityRefresh('traffic-disabled');
         return;
     }
     const shouldShow = forceState === null ? !showTrafficLayer : Boolean(forceState);
@@ -3910,7 +3719,6 @@ function toggleTrafficLayer(forceState = null) {
         }
     }
 
-    scheduleBaseMapStabilityRefresh(showTrafficLayer ? 'traffic-on' : 'traffic-off');
     refreshTrackedTrafficListUi();
 }
 
@@ -3950,13 +3758,13 @@ setTimeout(() => {
    ========================================================================== */
 const NPF_TRAFIC_MEMOIRE_CLE = 'npfQ400TestTraficMemoireV1';
 const npfTraficMemoire = { debut: Date.now(), recus: 0, minute: null, lignes: [], action: 'aucune', actionA: 0, avant: null, pire: 0 };
-/* Images gardées par l'app et par la carte GPU. Le JavaScript lui-même n'est pas mesurable sur iPad. */
+/* Images gardées par l'app et par la carte NG. Le JavaScript lui-même n'est pas mesurable sur iPad. */
 function estimerNpfMemoire() {
     let app = 0, gpu = 0;
     const conteneur = document.getElementById('npf-carte-gpu');
     for (const c of document.getElementsByTagName('canvas')) if (!conteneur || !conteneur.contains(c)) app += c.width * c.height * 4 / 1048576;
-    try { if (npfCarteGpuActive && npfCarteGpu.module) gpu = npfCarteGpu.module.memoire().mo; } catch (_) {}
-    /* Carte actuelle : un avion = un élément de page dont l'image couvre le symbole (128 points) et le vecteur (v18.33 : à sa vraie longueur), écran Retina. */
+    try { if (npfCarteGpu.module) gpu = npfCarteGpu.module.memoire().mo; } catch (_) {}
+    /* Carte de l’app : un avion = un élément de page dont l'image couvre le symbole (128 points) et le vecteur (v18.33 : à sa vraie longueur), écran Retina. */
     const liste = document.querySelectorAll('.leaflet-traffic-pane > .traffic-aircraft-icon');
     let points = 0;
     liste.forEach(e => {
@@ -3969,7 +3777,7 @@ function etatNpfTraficMemoire() {
     const T = npfTraficMemoire, m = T.minute, e = estimerNpfMemoire();
     T.pire = Math.max(T.pire, e.mo);
     return {
-        at: Date.now(), debut: T.debut, carte: npfCarteGpuActive ? 'GPU' : 'actuelle', allume: !!showTrafficLayer, recus: T.recus, dessines: showTrafficLayer ? lastTrafficDisplayedCount : 0,
+        at: Date.now(), debut: T.debut, carte: 'GPU', allume: !!showTrafficLayer, recus: T.recus, dessines: showTrafficLayer ? lastTrafficDisplayedCount : 0,
         n: m ? m.n : 0, moy: m && m.n ? Math.round(m.ms / m.n) : 0, max: m ? Math.round(m.max) : 0, ...e, pire: T.pire,
         action: T.action, actionAge: T.actionA ? Math.round((Date.now() - T.actionA) / 1000) : null
     };
@@ -3989,8 +3797,8 @@ function noterNpfTraficMemoire(recus, ms) {
 }
 function texteNpfTraficMemoire(e) {
     return new Date(e.at).toLocaleTimeString('fr-FR') + ' | carte ' + e.carte + ' | SafeSky ' + (e.allume ? 'reçus ' + e.recus + ', dessinés ' + e.dessines : 'éteint')
-        + ' | mise à jour ' + (e.n ? 'moyenne ' + e.moy + ' ms, max ' + e.max + ' ms (' + e.n + ')' : 'aucune') + ' | mémoire estimée ' + e.mo + ' Mo (app ' + e.app + ', carte GPU ' + e.gpu + ')'
-        + (e.elements ? ' + jusqu’à ' + e.elementsMo + ' Mo pour ' + e.elements + ' avions de la carte actuelle' : '') + ' | dernière action : ' + e.action + (e.actionAge === null ? '' : ' (' + e.actionAge + ' s avant)');
+        + ' | mise à jour ' + (e.n ? 'moyenne ' + e.moy + ' ms, max ' + e.max + ' ms (' + e.n + ')' : 'aucune') + ' | mémoire estimée ' + e.mo + ' Mo (app ' + e.app + ', carte NG ' + e.gpu + ')'
+        + ' | dernière action : ' + e.action + (e.actionAge === null ? '' : ' (' + e.actionAge + ' s avant)');
 }
 function appendNpfTraficMemoireLines(lines) {
     const T = npfTraficMemoire;
