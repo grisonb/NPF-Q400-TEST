@@ -2555,6 +2555,7 @@ async function addSiaDesignatedPointsToExistingCoverage(dataset, bounds, refresh
         }
         if (!isSiaFilterEnabled(getSiaEffectiveFilterKey(item))) continue;
         if (item.k === 'dpn:VRP' && !siaMapVrpVisible) continue;
+        if (item.k === 'dpn:OTHER' && isNpfSiaMasqueParMeteo()) continue;      // v18.35 (src/445)
         const latlng = L.latLng(Number(item.x), Number(item.y));
         if (!bounds.contains(latlng)) continue;
 

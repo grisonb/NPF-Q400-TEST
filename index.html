@@ -37,8 +37,8 @@
     </script>
     <!-- v17.94 — nom « NPF-Q400 TEST » (titre de la fenêtre sur PC, nom sous l'icône de l'iPad, manifest), pour ne pas confondre avec la pérenne. -->
     <title>NPF-Q400 TEST</title>
-    <link rel="stylesheet" href="style.css?appv=v18.34">
-    <link rel="manifest" href="manifest.json?appv=v18.34">
+    <link rel="stylesheet" href="style.css?appv=v18.35">
+    <link rel="manifest" href="manifest.json?appv=v18.35">
     <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192x192.png?appv=v13.92">
     <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512x512.png?appv=v13.92">
     <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?appv=v13.92">
@@ -99,7 +99,7 @@
     <div id="app-boot-screen" aria-live="polite">
         <div class="boot-card">
             <div>NPF-Q400 — démarrage…</div>
-            <div class="boot-version">TEST v18.34</div>
+            <div class="boot-version">TEST v18.35</div>
         </div>
     </div>
     <script>
@@ -182,6 +182,8 @@
                 </svg>
             </button>
         </div>
+        <!-- v18.35 — fenêtre Météo (src/445). -->
+        <button id="npf-wx-button" class="left-map-action-button npf-wx-button" type="button" title="Météo : radar, foudre, vent, nuages" aria-label="Ouvrir la météo">Wx</button>
         <button id="ops-frequencies-pdf-button" class="left-map-action-button ops-frequencies-map-button" title="Ouvrir la carte fréquences OPS" aria-label="Ouvrir la carte fréquences OPS">
             <span class="radio-frequency-icon" aria-hidden="true">
                 <svg viewBox="0 0 64 64" focusable="false" role="img">
@@ -204,29 +206,13 @@
             <span id="briefing-docs-main-fds-label" class="briefing-docs-main-line briefing-doc-missing">FdS</span>
             <span id="briefing-docs-main-gaar-label" class="briefing-docs-main-line briefing-doc-missing">GAAR</span>
         </button>
-        <button id="global-link-layer-button"
-                class="left-map-action-button global-link-map-button global-link-auth-needed"
-                type="button"
-                title="Trafic Moyens Nationaux — connexion requise"
-                aria-label="Trafic Moyens Nationaux">
-            <!-- v17.63 — logo « M2 » monochrome (#1565c0), intégré : aucun fichier, fonctionne hors ligne.
-                 v17.64 — texte « Moyens » / « Nationaux » sous le logo (logo réduit). -->
-            <span class="global-link-map-content" aria-hidden="true">
-                <svg class="global-link-map-label global-link-map-icon" viewBox="-70 -70 140 140" aria-hidden="true" focusable="false">
-                    <path fill="#1565c0" d="M-22,-60 A64,64 0 0,0 -22,60 A70,70 0 0,1 -22,-60 Z"/>
-                    <path fill="#1565c0" d="M22,-60 A64,64 0 0,1 22,60 A70,70 0 0,0 22,-60 Z"/>
-                    <circle r="46" fill="#fff" stroke="#1565c0" stroke-width="7"/>
-                    <path fill="#1565c0" d="M0,-32 L30,20 L-30,20 Z"/>
-                </svg>
-                <span class="global-link-map-text"><span>Moyens</span><span>Nationaux</span></span>
-            </span>
-            <span id="global-link-off-button-count" class="global-link-off-button-count" style="display:none;">0</span>
-            <span id="global-link-button-count" class="global-link-button-count" style="display:none;">0</span>
-        </button>
-        <button id="traffic-layer-button" class="left-map-action-button traffic-map-button" title="SafeSky — afficher/masquer le trafic aérien indicatif — appui long : filtres" aria-label="SafeSky — afficher ou masquer le trafic aérien indicatif">
+        <button id="traffic-layer-button" class="left-map-action-button traffic-map-button" title="Trafic : Moyens Nationaux et SafeSky" aria-label="Trafic : Moyens Nationaux et SafeSky">
             <span class="traffic-icon traffic-safesky-icon" aria-hidden="true"></span>
             <span id="traffic-tracked-button-count" class="traffic-tracked-button-count" style="display:none;">0</span>
             <span id="traffic-button-count" class="traffic-button-count">0</span>
+            <!-- v18.35 — compteurs du Trafic Moyens Nationaux (actifs, non actifs), en bas du bouton. -->
+            <span id="global-link-off-button-count" class="global-link-off-button-count" style="display:none;">0</span>
+            <span id="global-link-button-count" class="global-link-button-count" style="display:none;">0</span>
         </button>
         <button id="simulation-motion-button" class="left-map-action-button simulation-motion-map-button" type="button" hidden
                 title="Régler la vitesse et la route de l’avion simulé"
@@ -696,7 +682,7 @@
             };
         } catch (_) {}
 
-        const APP_VERSION = 'v18.34';
+        const APP_VERSION = 'v18.35';
         const SERVICE_WORKER_URL = `./sw.js?appv=${encodeURIComponent(APP_VERSION)}`;
         const APP_VERSION_STORAGE_KEY = 'appVersion';
         const SW_CONTROLLER_RELOAD_GUARD_KEY = 'swControllerReloadGuard';
@@ -1541,7 +1527,7 @@
     <script src="suncalc.js"></script>
     <script src="jszip.min.js"></script>
     <script src="sia.js?siav=sia-2026-12-24-v01-g15"></script>
-    <script src="script.js?appv=v18.34"></script>
+    <script src="script.js?appv=v18.35"></script>
     
     <div id="fuel-split-modal" class="fuel-split-modal" style="display: none;">
         <div class="fuel-split-modal-content">
@@ -1829,7 +1815,7 @@
                 <div class="installed-maps-section offline-maps-management-section">
                     <h3 class="maps-management-title">Cartes Offline</h3>
                     <div class="import-help-row npf-map-download-row">
-                        <button type="button" id="npf-map-download-button" class="import-button">Télécharger la carte NPF-Q400</button>
+                        <button type="button" id="npf-map-download-button" class="import-button">Télécharger la carte NPF-Q400 NG v1</button>
                         <button type="button" class="import-help-button npf-map-download-help-spacer" tabindex="-1" aria-hidden="true">?</button>
                     </div>
                     <div id="npf-map-download-progress" class="vac-download-progress npf-map-download-progress" style="display: none;">

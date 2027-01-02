@@ -1,5 +1,5 @@
-const SW_VERSION = 'sw-v18-34_carte-ng-v1';
-const APP_VERSION = 'v18.34';
+const SW_VERSION = 'sw-v18-35_meteo-wx-noms-communes';
+const APP_VERSION = 'v18.35';
 const SIA_DATA_REVISION = 'sia-2026-12-24-v01-g15';
 const SIA_DATA_URL = './sia.js';
 /*
@@ -54,7 +54,7 @@ const CORE_APP_SHELL_URLS = [
     './style.css',
     './script.js',
     './manifest.json',
-    /* v18.34 — carte NPF-Q400 NG v1 : indispensable, donc installée avec le reste (une installation incomplète est refusée). */
+    /* v18.35 — carte NPF-Q400 NG v1 : indispensable, donc installée avec le reste (une installation incomplète est refusée). */
     './noyau-carte.js',
     './carte-gpu.js',
     './carte-gpu-routes.js',
@@ -73,6 +73,7 @@ const APP_DATA_URLS = [
     './communes_aliases.json',
     './data/localites/localites-france-v14.56.zip',
     LOCAL_COMMUNES_GEOJSON_URL,
+    './data/noms-communes.bin',
     HIGH_VOLTAGE_LINES_GEOJSON_URL,
     DEPARTMENTS_GEOJSON_URL,
     ...COMMUNES_GEOJSON_URLS,
@@ -768,6 +769,7 @@ function isAppDataRequest(request) {
             'communes.json',
             'communes_aliases.json',
             'communes-500m.geojson',
+            'noms-communes.bin',
             'communes-1000m.geojson',
             'localites-france-v14.56.zip',
             'lignes_ht_rte_simplifiees.geojson'

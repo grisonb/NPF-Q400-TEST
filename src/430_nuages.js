@@ -340,10 +340,6 @@ function npfNuagesMajBouton(etat = npfNuagesEtatChoix()) {
     });
 }
 
-/* Appelé par le modèle du panneau (src/340, créé une seule fois) : choix marqué dès la première ouverture. */
-function npfNuagesClasseChoix(id) {
-    return id === npfNuages.choix ? 'active' : '';
-}
 
 function npfNuagesToggle() {
     npfNuages.visible = !npfNuages.visible;

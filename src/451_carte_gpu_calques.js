@@ -94,7 +94,7 @@ function nomNpfCarteGpu(marqueur) {
 }
 function lireNpfCarteGpuCalque(id) {
     const noms = (groupe, visible) => (groupe && visible ? groupe.getLayers().map(nomNpfCarteGpu) : []);
-    if (id === 'communesNoms') return noms(communesLabelsLayer, areCommunesVisible);
+    if (id === 'communesNoms') return npfNomsCommunes.features;      // v18.35 (src/253)
     if (id === 'departementsNoms') return noms(departmentsLabelsLayer, areDepartmentsVisible);
     if (/^rtba/.test(id) && !npfRtba.visible) return [];      // éteint : l'app masque son calque, sans retirer ses tracés
     if (id === 'drones') {

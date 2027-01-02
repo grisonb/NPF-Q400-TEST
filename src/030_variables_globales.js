@@ -733,7 +733,6 @@ const ROAD_OVERLAY_TILE_PRIORITY_ACTIVE_LIMIT = 0;
 let areDepartmentsVisible = false;
 let hasLoadedDepartments = false;
 let communesLayerGroup = null;
-let communesLabelsLayer = null;
 let areCommunesVisible = false;
 let hasLoadedCommunes = false;
 let communesLabelData = [];
@@ -1175,7 +1174,7 @@ window.getNpfPerformanceDiagnostics = () => ({
     trafficLeafletLayers: Number(trafficLayer?.getLayers?.().length || 0),
     globalLinkLeafletLayers: Number(npfGlobalLinkLayer?.getLayers?.().length || 0),
     communesLeafletLayers: Number(communesLayerGroup?.getLayers?.().length || 0),
-    communeLabelLayers: Number(communesLabelsLayer?.getLayers?.().length || 0),
+    communeLabelLayers: npfNomsCommunes.features.length,
     roadCasingLayers: Number(roadOverlayCasingLayer?.getLayers?.().length || 0),
     roadLineLayers: Number(roadOverlayLineLayer?.getLayers?.().length || 0),
     roadLabelLayers: Number(roadOverlayLabelsLayer?.getLayers?.().length || 0),

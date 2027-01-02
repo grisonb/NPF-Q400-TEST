@@ -236,6 +236,7 @@ function npfMeteoBarreMaj() {
         message.classList.toggle('npf-meteo-message-erreur', e.messageClasse === 'erreur');
         bloc.classList.toggle('npf-meteo-bloc-avec-message', !!e.message);
         bloc.classList.toggle('npf-meteo-bloc-injoignable', !!e.injoignable);
+        bloc.classList.toggle('npf-meteo-bloc-large', !!e.large);      // v18.35 : jour et modèle du vent prévu
         bloc.setAttribute('aria-label', `${e.nom} ${e.heure}${e.message ? ', ' + e.message : ''} : appui pour le détail`);
     });
     const avant = !barre.hidden;
@@ -243,6 +244,7 @@ function npfMeteoBarreMaj() {
     barre.dataset.blocs = String(visibles);
     if (!barre.hidden && (!avant || barre.dataset.nb !== String(visibles))) { barre.dataset.nb = String(visibles); npfMeteoBarrePlacer(); }
     if (npfMeteoBarre.ouvert && etats[npfMeteoBarre.ouvert]) npfMeteoDetailRemplir(etats[npfMeteoBarre.ouvert]);
+    majNpfWx();      // v18.35 : fenêtre « Météo » (src/445)
 }
 
 /* ---------- Placement : au-dessus de la rangée du bas, entre les boutons des colonnes à sa hauteur ---------- */
@@ -398,11 +400,14 @@ function npfMeteoDetailControle(el, c) {
     if (!input || input.id !== c.id) {
         el.innerHTML = `<div class="npf-meteo-curseur-libelle"></div>
             <input type="range" class="npf-meteo-curseur" id="${npfMeteoEchapper(c.id)}" min="0" max="${Number(c.max) || 0}" step="1" value="${Number(c.valeur) || 0}" aria-label="${npfMeteoEchapper(c.aria || '')}">
-            <div class="npf-meteo-curseur-bornes"><span>Maintenant</span><span>+${Number(c.max) || 0} h</span></div>
+            <div class="npf-meteo-curseur-bornes"><span>Maintenant</span><span class="npf-meteo-curseur-fin"></span></div>
             <div class="npf-meteo-curseur-etat"></div>`;
         input = el.querySelector('input');
     }
     if (el.hidden) el.hidden = false;
+    /* v18.35 : la fin de la barre change quand les heures ECMWF arrivent. */
+    if (Number(input.max) !== Number(c.max)) input.max = String(c.max);
+    npfMeteoTexte(el.querySelector('.npf-meteo-curseur-fin'), c.fin || '');
     if (Number(input.value) !== Number(c.valeur)) input.value = String(c.valeur);
     if (input.disabled !== !!c.bloque) input.disabled = !!c.bloque;
     npfMeteoTexte(el.querySelector('.npf-meteo-curseur-libelle'), c.libelle || '');

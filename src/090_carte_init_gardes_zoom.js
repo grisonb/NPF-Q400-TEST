@@ -148,7 +148,6 @@ function initMap() {
     trafficAdvisoryLayer = L.layerGroup();
     trafficAdvisoryLayer.addTo(trafficLayer);
     communesLayerGroup = L.layerGroup();
-    communesLabelsLayer = L.layerGroup();
     /*
      * v15.96 — pendant la phase prioritaire, initMap() ne dessine que le fond
      * de carte et prépare les groupes. Les couches métier sont relâchées après

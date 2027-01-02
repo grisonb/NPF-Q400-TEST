@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.34';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.35';
 
 
 /*
@@ -2242,7 +2242,7 @@ function appendNpfDiagV1746HeaderLines(lines) {
     /* v17.65 — téléchargement de la carte NPF-Q400 depuis le serveur ; v17.66 : toutes les sections. */
     const serverSections = typeof NPF_SERVER_MAPS !== 'undefined'
         ? Object.keys(NPF_SERVER_MAPS).map(id => ({ id, ...NPF_SERVER_MAPS[id] }))
-        : [{ id: 'npf-q400', nom: 'Carte NPF-Q400', stateKey: 'npfServerMapDownloadV1', logKey: 'npfServerMapDownloadLogV1' }];
+        : [{ id: 'npf-q400', nom: 'Carte NPF-Q400 NG v1', stateKey: 'npfServerMapDownloadV1', logKey: 'npfServerMapDownloadLogV1' }];
     serverSections.forEach(section => {
         let serverMapLog = null;
         let serverMapState = null;
@@ -2260,7 +2260,7 @@ function appendNpfDiagV1746HeaderLines(lines) {
             try { memorise = !!localStorage.getItem('npfDocFdfCodeV1'); } catch (_) {}
             codeText = ' · code mémorisé : ' + (memorise ? 'oui' : 'non');
         }
-        lines.push('Téléchargement ' + (section.id === 'npf-q400' ? 'carte NPF-Q400' : section.nom) + ' (serveur) : ' + stateText
+        lines.push('Téléchargement ' + (section.id === 'npf-q400' ? 'carte NPF-Q400 NG v1' : section.nom) + ' (serveur) : ' + stateText
             + ' · commencé ' + formatNpfDiagClock(serverMapLog.startedAt)
             + ' · ' + (section.type === 'fichier' ? 'version ' : 'carte ') + (serverMapLog.versionCarte || '?')
             + ' · écran allumé : ' + (serverMapLog.wakeLock || '—') + codeText);
@@ -5779,7 +5779,6 @@ const ROAD_OVERLAY_TILE_PRIORITY_ACTIVE_LIMIT = 0;
 let areDepartmentsVisible = false;
 let hasLoadedDepartments = false;
 let communesLayerGroup = null;
-let communesLabelsLayer = null;
 let areCommunesVisible = false;
 let hasLoadedCommunes = false;
 let communesLabelData = [];
@@ -6221,7 +6220,7 @@ window.getNpfPerformanceDiagnostics = () => ({
     trafficLeafletLayers: Number(trafficLayer?.getLayers?.().length || 0),
     globalLinkLeafletLayers: Number(npfGlobalLinkLayer?.getLayers?.().length || 0),
     communesLeafletLayers: Number(communesLayerGroup?.getLayers?.().length || 0),
-    communeLabelLayers: Number(communesLabelsLayer?.getLayers?.().length || 0),
+    communeLabelLayers: npfNomsCommunes.features.length,
     roadCasingLayers: Number(roadOverlayCasingLayer?.getLayers?.().length || 0),
     roadLineLayers: Number(roadOverlayLineLayer?.getLayers?.().length || 0),
     roadLabelLayers: Number(roadOverlayLabelsLayer?.getLayers?.().length || 0),
@@ -11619,7 +11618,6 @@ function initMap() {
     trafficAdvisoryLayer = L.layerGroup();
     trafficAdvisoryLayer.addTo(trafficLayer);
     communesLayerGroup = L.layerGroup();
-    communesLabelsLayer = L.layerGroup();
     /*
      * v15.96 — pendant la phase prioritaire, initMap() ne dessine que le fond
      * de carte et prépare les groupes. Les couches métier sont relâchées après
@@ -12330,7 +12328,7 @@ function scheduleRememberedOfflineMapStartupRecovery(
         if (nextIndex >= retryWaits.length) {
             setOfflineMapSwitchBusy(
                 readyDatabase
-                    ? 'Mode OFFLINE actif — carte NPF-Q400 en cours de réveil.'
+                    ? 'Mode OFFLINE actif — carte NPF-Q400 NG v1 en cours de réveil.'
                     : 'Mode OFFLINE actif — stockage local encore indisponible.'
             );
             return;
@@ -18543,11 +18541,32 @@ function ensureTrafficSettingsModal() {
         <div class="traffic-settings-card" role="dialog" aria-modal="true" aria-labelledby="traffic-settings-title">
             <div class="traffic-settings-header">
                 <div>
-                    <div id="traffic-settings-title" class="traffic-settings-title">Filtres trafic</div>
+                    <div id="traffic-settings-title" class="traffic-settings-title">Trafic</div>
                 </div>
                 <button type="button" id="traffic-settings-close" class="traffic-settings-close" aria-label="Fermer">×</button>
             </div>
 
+            <!-- v18.35 — Trafic Moyens Nationaux (src/180) : son bouton de la colonne de gauche est ici. -->
+            <section class="npf-trafic-partie" id="npf-trafic-moyens">
+                <div class="npf-trafic-partie-tete">
+                    <h3>Moyens Nationaux</h3>
+                    <span id="npf-moyens-etat" class="npf-trafic-etat"></span>
+                    <button type="button" id="global-link-layer-button" class="npf-trafic-bascule">Activer</button>
+                </div>
+                <div class="npf-trafic-ligne">
+                    <label class="global-link-options-check-row">
+                        <input id="global-link-show-off-input" type="checkbox">
+                        <span>Afficher trafics non actifs</span>
+                    </label>
+                    <button type="button" id="global-link-logout-button" class="global-link-logout-button" title="Efface la session Moyens Nationaux et redemande le code">Déconnexion</button>
+                </div>
+            </section>
+
+            <div class="npf-trafic-partie-tete">
+                <h3>SafeSky</h3>
+                <span id="npf-safesky-etat" class="npf-trafic-etat"></span>
+                <button type="button" id="npf-safesky-bascule" class="npf-trafic-bascule">Activer</button>
+            </div>
             <div class="traffic-settings-grid">
                 <label class="traffic-settings-field traffic-settings-relative-line traffic-settings-radius-field">
                     <div class="traffic-settings-check-row traffic-settings-radius-inline-row">
@@ -18716,6 +18735,8 @@ function ensureTrafficSettingsModal() {
     `;
 
     document.body.appendChild(modal);
+    installGlobalLinkButtonInteractions(modal);
+    modal.querySelector('#npf-safesky-bascule').addEventListener('click', () => toggleTrafficLayer());
 
     const closeModal = () => {
         modal.classList.remove('open');
@@ -19013,11 +19034,9 @@ function openTrafficSettingsDialog() {
     modal.classList.add('open');
     modal.setAttribute('aria-hidden', 'false');
 
-    setTimeout(() => {
-        try {
-            modal.querySelector('#traffic-radius-input').focus({ preventScroll: true });
-        } catch (_) {}
-    }, 50);
+    modal.querySelector('#global-link-show-off-input').checked = npfGlobalLinkShowOffTraffic;
+    updateGlobalLinkButton();
+    refreshTrafficButtonState();
 }
 
 /*
@@ -19050,77 +19069,17 @@ function protectNpfLongPressControlFromIosSelection(element) {
     element.addEventListener('dragstart', event => event.preventDefault());
 }
 
+/* v18.35 — un toucher ouvre la fenêtre « Trafic » (Moyens Nationaux et SafeSky) ; la pastille verte garde sa propre commande. */
 function installTrafficButtonInteractions(button) {
     if (!button || button.dataset.trafficBound === '1') return;
     button.dataset.trafficBound = '1';
-
     protectNpfLongPressControlFromIosSelection(button);
-
-    let longPressTimer = null;
-    let longPressTriggered = false;
-
-    const isNonTrackedCounterTarget = event => (
-        !!event?.target?.closest?.('#traffic-button-count')
-    );
-
-    const clearLongPress = () => {
-        if (longPressTimer) {
-            clearTimeout(longPressTimer);
-            longPressTimer = null;
-        }
-    };
-
-    const startLongPress = (event) => {
-        /*
-         * v15.95 — la pastille verte est une commande indépendante. Son appui
-         * ne doit jamais démarrer le timer d'appui long du bouton principal.
-         */
-        if (isNonTrackedCounterTarget(event)) {
-            clearLongPress();
-            longPressTriggered = false;
-            return;
-        }
-        if (event && typeof event.preventDefault === 'function') event.preventDefault();
-        clearLongPress();
-        longPressTriggered = false;
-        longPressTimer = setTimeout(() => {
-            longPressTriggered = true;
-            openTrafficSettingsDialog();
-        }, 650);
-    };
-
-    button.addEventListener('selectstart', (event) => event.preventDefault());
-    button.addEventListener('dragstart', (event) => event.preventDefault());
-    button.addEventListener('pointerdown', startLongPress, { passive: false });
-    button.addEventListener('pointerup', clearLongPress);
-    button.addEventListener('pointerleave', clearLongPress);
-    button.addEventListener('pointercancel', clearLongPress);
-    button.addEventListener('contextmenu', (event) => {
+    button.addEventListener('contextmenu', event => event.preventDefault());
+    button.addEventListener('click', event => {
         event.preventDefault();
-        clearLongPress();
-        if (isNonTrackedCounterTarget(event)) {
-            event.stopPropagation();
-            longPressTriggered = false;
-            return;
-        }
-        longPressTriggered = true;
-        openTrafficSettingsDialog();
-    });
-    button.addEventListener('click', (event) => {
-        if (isNonTrackedCounterTarget(event)) {
-            event.preventDefault();
-            event.stopPropagation();
-            longPressTriggered = false;
-            toggleTrafficNonTrackedVisibility();
-            return;
-        }
-        if (longPressTriggered) {
-            event.preventDefault();
-            event.stopPropagation();
-            longPressTriggered = false;
-            return;
-        }
-        toggleTrafficLayer();
+        event.stopPropagation();
+        if (event.target?.closest?.('#traffic-button-count')) toggleTrafficNonTrackedVisibility();
+        else openTrafficSettingsDialog();
     });
 }
 
@@ -23555,9 +23514,13 @@ function refreshTrafficButtonState(count = null) {
     );
     button.classList.toggle('traffic-state-idle', !showTrafficLayer);
     button.disabled = false;
-    button.title = isTrafficLoading
-        ? `Chargement SafeSky… — ${getTrafficSettingsSummary()}`
-        : `SafeSky — afficher/masquer le trafic indicatif — appui long : filtres — ${getTrafficSettingsSummary()}`;
+    button.title = `Trafic : Moyens Nationaux et SafeSky — SafeSky ${showTrafficLayer ? 'affiché' : 'masqué'} — ${getTrafficSettingsSummary()}`;
+    const bascule = document.getElementById('npf-safesky-bascule');      // v18.35 : fenêtre « Trafic »
+    if (bascule) {
+        bascule.textContent = showTrafficLayer ? 'Désactiver' : 'Activer';
+        bascule.classList.toggle('active', showTrafficLayer);
+        document.getElementById('npf-safesky-etat').textContent = !showTrafficLayer ? 'masqué' : lastTrafficError ? 'pas de réponse' : hasSuccessfulTrafficConnection ? 'affiché' : 'chargement…';
+    }
 
     if (countEl) {
         const nonTrackedCount = Math.max(
@@ -27605,8 +27568,6 @@ async function resetGlobalLinkSessionAndAskCode(source = 'bouton') {
 async function confirmGlobalLinkLogout() {
     const ok = await npfConfirmInApp('Déconnecter le Trafic Moyens Nationaux ? La session Moyens Nationaux sera effacée et le code de sécurité redemandé. FdS / GAAR, BFG et les réglages ne changent pas.');
     if (!ok) return false;
-    const modal = document.getElementById('global-link-options-modal');
-    if (modal) { modal.style.display = 'none'; modal.setAttribute('aria-hidden', 'true'); }
     await resetGlobalLinkSessionAndAskCode('bouton');
     return true;
 }
@@ -28553,45 +28514,20 @@ function isGlobalLinkOffTraffic(item, ageSeconds = null) {
 }
 
 function updateGlobalLinkButton(options = {}) {
-    const button = document.getElementById('global-link-layer-button');
+    const button = document.getElementById('global-link-layer-button');      // fenêtre « Trafic » (src/130), créée à sa première ouverture
     const activeCountEl = document.getElementById('global-link-button-count');
     const offCountEl = document.getElementById('global-link-off-button-count');
-    if (!button) return;
 
-    const hasSession = !!getStoredGlobalLinkSession();
-    const positions = Array.isArray(npfGlobalLinkLastPositions) ? npfGlobalLinkLastPositions : [];
-    const detected = positions.filter(item => (
-        Number.isFinite(Number(item.lat)) && Number.isFinite(Number(item.lon))
-    ));
-
-    button.classList.remove('global-link-auth-needed','global-link-ready','global-link-active','global-link-stale','global-link-connected','loading');
-    if (options.loading) button.classList.add('loading');
-
-    /*
-     * v18.02 — contour VERT dès que la session Moyens Nationaux est connectée, même sans appareil détecté et même calque
-     * masqué (OFF) ; ROUGE sans session, ou calque affiché quand les positions n'arrivent pas (dernière demande en échec :
-     * réseau coupé, « service Moyens Nationaux indisponible »…), puis vert dès la demande suivante réussie. Classes,
-     * compteurs et titres inchangés ; seule la classe « global-link-connected » (style.css) porte le contour vert.
-     */
-    let globalLinkPositionsFailing = false;
-    try { globalLinkPositionsFailing = npfGlobalLinkConsecutiveFailures > 0 || navigator.onLine === false; } catch (_) {}
-    if (hasSession && (!npfGlobalLinkEnabled || !globalLinkPositionsFailing)) button.classList.add('global-link-connected');
-
-    /*
-     * v15.92 — le contour est national : vert dès qu'au moins un trafic GLR
-     * valide est reçu, indépendamment du viewport et de son état Actif/Off.
-     */
-    if (!hasSession) {
-        button.classList.add('global-link-auth-needed');
-        button.title = 'Trafic Moyens Nationaux — connexion requise';
-    } else if (npfGlobalLinkEnabled && detected.length) {
-        button.classList.add('global-link-active');
-        button.title = `Trafic Moyens Nationaux — ${detected.length} appareil(s) détecté(s) — appuyer pour masquer · appui long : options`;
-    } else {
-        button.classList.add('global-link-ready');
-        button.title = npfGlobalLinkEnabled
-            ? 'Trafic Moyens Nationaux — aucun appareil détecté · appui long : options'
-            : 'Trafic Moyens Nationaux — appuyer pour afficher · appui long : options';
+    if (button) {
+        /* v18.02 — rouge : pas de session, ou positions qui n'arrivent pas alors que le trafic est affiché. */
+        const session = !!getStoredGlobalLinkSession(), etat = document.getElementById('npf-moyens-etat');
+        const panne = npfGlobalLinkEnabled && (npfGlobalLinkConsecutiveFailures > 0 || navigator.onLine === false);
+        button.textContent = npfGlobalLinkEnabled ? 'Désactiver' : 'Activer';
+        button.classList.toggle('active', npfGlobalLinkEnabled);
+        button.classList.toggle('loading', !!options.loading);
+        etat.textContent = !session ? 'code du jour à saisir' : options.loading ? 'chargement…' : panne ? 'positions indisponibles' : npfGlobalLinkEnabled ? 'affiché' : 'masqué, connexion gardée';
+        etat.classList.toggle('npf-trafic-etat-alerte', !session || panne);
+        document.getElementById('global-link-logout-button').hidden = !session;
     }
 
     const activeCount = Math.max(0, Math.round(Number(npfGlobalLinkActiveTotalCount) || 0));
@@ -29266,114 +29202,15 @@ async function handleGlobalLinkButtonClick() {
     setGlobalLinkEnabled(true, { refresh: true, silent: false });
 }
 
-/*
- * v15.94 — menu GLR accessible par appui long sur le bouton de carte.
- * Il ne contient pour l'instant que le filtre des trafics non actifs.
- */
-function ensureGlobalLinkOptionsMenu() {
-    let modal = document.getElementById('global-link-options-modal');
-    if (modal) return modal;
-
-    modal = document.createElement('div');
-    modal.id = 'global-link-options-modal';
-    modal.className = 'global-link-options-modal';
-    modal.setAttribute('aria-hidden', 'true');
-    modal.innerHTML = `
-        <div class="global-link-options-card" role="dialog" aria-modal="true" aria-labelledby="global-link-options-title">
-            <div class="global-link-options-header">
-                <strong id="global-link-options-title">Trafic Moyens Nationaux</strong>
-                <button type="button" class="global-link-options-close" aria-label="Fermer">×</button>
-            </div>
-            <label class="global-link-options-check-row">
-                <input id="global-link-show-off-input" type="checkbox">
-                <span>Afficher trafics non actifs</span>
-            </label>
-            <button type="button" id="global-link-logout-button" class="global-link-logout-button">Déconnexion</button>
-            <div class="global-link-logout-note">Efface la session Moyens Nationaux et redemande le code.</div>
-        </div>
-    `;
-    document.body.appendChild(modal);
-
-    const closeButton = modal.querySelector('.global-link-options-close');
-    const checkbox = modal.querySelector('#global-link-show-off-input');
-
-    const close = () => {
-        modal.style.display = 'none';
-        modal.setAttribute('aria-hidden', 'true');
-    };
-
-    closeButton?.addEventListener('click', close);
-    modal.addEventListener('click', event => {
-        if (event.target === modal) close();
-    });
-    checkbox?.addEventListener('change', () => {
-        setGlobalLinkShowOffTraffic(checkbox.checked);
-    });
-    /* v18.00 — Déconnexion Moyens Nationaux (avec confirmation). */
-    modal.querySelector('#global-link-logout-button')?.addEventListener('click', event => {
+/* v18.35 — Moyens Nationaux dans la fenêtre « Trafic » (src/130) : Activer / Désactiver, trafics non actifs, Déconnexion. */
+function installGlobalLinkButtonInteractions(modal) {
+    modal.querySelector('#global-link-show-off-input').addEventListener('change', event => setGlobalLinkShowOffTraffic(event.target.checked));
+    modal.querySelector('#global-link-logout-button').addEventListener('click', event => {
         event.preventDefault();
-        event.stopPropagation();
         confirmGlobalLinkLogout().catch(error => console.warn('[Global Link] déconnexion', error));
     });
-    document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && modal.style.display === 'flex') close();
-    });
-
-    return modal;
-}
-
-function openGlobalLinkOptionsMenu() {
-    const modal = ensureGlobalLinkOptionsMenu();
-    const checkbox = modal.querySelector('#global-link-show-off-input');
-    if (checkbox) checkbox.checked = npfGlobalLinkShowOffTraffic;
-    modal.style.display = 'flex';
-    modal.setAttribute('aria-hidden', 'false');
-}
-
-function installGlobalLinkButtonInteractions(button) {
-    if (!button || button.dataset.globalLinkBound === '1') return;
-    button.dataset.globalLinkBound = '1';
-
-    protectNpfLongPressControlFromIosSelection(button);
-
-    let longPressTimer = null;
-    let longPressTriggered = false;
-
-    const clearLongPress = () => {
-        if (longPressTimer) {
-            clearTimeout(longPressTimer);
-            longPressTimer = null;
-        }
-    };
-
-    const startLongPress = event => {
-        if (event && event.button !== undefined && event.button !== 0) return;
-        if (event && typeof event.preventDefault === 'function') event.preventDefault();
-        clearLongPress();
-        longPressTriggered = false;
-        longPressTimer = setTimeout(() => {
-            longPressTriggered = true;
-            openGlobalLinkOptionsMenu();
-        }, 650);
-    };
-
-    button.addEventListener('pointerdown', startLongPress, { passive: false });
-    button.addEventListener('pointerup', clearLongPress);
-    button.addEventListener('pointerleave', clearLongPress);
-    button.addEventListener('pointercancel', clearLongPress);
-    button.addEventListener('contextmenu', event => {
+    modal.querySelector('#global-link-layer-button').addEventListener('click', event => {
         event.preventDefault();
-        clearLongPress();
-        longPressTriggered = true;
-        openGlobalLinkOptionsMenu();
-    });
-    button.addEventListener('click', event => {
-        if (longPressTriggered) {
-            event.preventDefault();
-            event.stopPropagation();
-            longPressTriggered = false;
-            return;
-        }
         handleGlobalLinkButtonClick().catch(error => {
             console.warn('[Global Link]', error);
             if (
@@ -29389,8 +29226,6 @@ function installGlobalLinkButtonInteractions(button) {
 }
 
 function initializeGlobalLinkUi() {
-    const button = document.getElementById('global-link-layer-button');
-
     if (!NPF_GLOBAL_LINK_UI_ENABLED) {
         npfGlobalLinkEnabled = false;
         stopGlobalLinkRefreshTimer();
@@ -29409,7 +29244,6 @@ function initializeGlobalLinkUi() {
     const submitButton = document.getElementById('global-link-auth-submit');
     const captchaInput = document.getElementById('global-link-captcha-input');
 
-    installGlobalLinkButtonInteractions(button);
     if (closeButton && closeButton.dataset.bound !== '1') {
         closeButton.dataset.bound = '1';
         closeButton.addEventListener('click', closeGlobalLinkAuthModal);
@@ -36350,58 +36184,6 @@ function getCommunesBoundaryStyle() {
 }
 
 
-function buildCommuneNameIcon(communeName) {
-    const zoom = map && Number.isFinite(map.getZoom()) ? map.getZoom() : 12;
-
-    /*
-     * Tailles strictement inchangées :
-     * 10 px, 11 px à partir du zoom 13, 12 px à partir du zoom 15.
-     */
-    let fontSize = 10;
-    let maxWidth = 120;
-
-    if (zoom >= 13) {
-        fontSize = 11;
-        maxWidth = 150;
-    }
-
-    if (zoom >= 15) {
-        fontSize = 12;
-        maxWidth = 180;
-    }
-
-    return L.divIcon({
-        className: 'commune-name-label',
-        html: `<span style="
-            display:inline-block;
-            max-width:${maxWidth}px;
-            overflow:hidden;
-            text-overflow:ellipsis;
-            padding:1px 4px;
-            border-radius:6px;
-            background:rgba(255,255,255,.90);
-            color:#050505;
-            font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',Arial,sans-serif;
-            font-size:${fontSize}px;
-            font-weight:700;
-            font-synthesis:none;
-            font-kerning:normal;
-            letter-spacing:0;
-            line-height:1.05;
-            text-align:center;
-            text-rendering:optimizeLegibility;
-            -webkit-font-smoothing:auto;
-            -webkit-text-stroke:0 transparent;
-            text-shadow:none;
-            box-shadow:
-                inset 0 0 0 1px rgba(255,255,255,.95),
-                0 1px 2px rgba(0,0,0,.22);
-            white-space:nowrap;
-        ">${escapeHtml(communeName)}</span>`,
-        iconSize: [1, 1],
-        iconAnchor: [0, 0]
-    });
-}
 
 let communesLayerAppearanceRefreshTimer = null;
 
@@ -36427,13 +36209,9 @@ function updateCommunesLayerAppearance() {
      * - à partir du seuil : contours + noms.
      */
     if (!shouldDrawCommunes) {
-        communesLabelsLayer.clearLayers();
+        renderVisibleCommuneLabels();      // v18.35 : sous le seuil, les noms sont aussi retirés de la carte NG
         try { communesLayerGroup.clearLayers(); } catch (_) {}
         releaseCommuneBoundaryLayers();
-
-        if (map.hasLayer(communesLabelsLayer)) {
-            map.removeLayer(communesLabelsLayer);
-        }
 
         if (map.hasLayer(communesLayerGroup)) {
             map.removeLayer(communesLayerGroup);
@@ -36608,56 +36386,7 @@ function isCurrentCommuneLabel(item) {
     return normalizeCommuneLabelKey(item.name) === normalizeCommuneLabelKey(currentName);
 }
 
-function getCommuneLabelDistanceToCenter(item, center) {
-    if (!item?.latLng || !center) return Number.POSITIVE_INFINITY;
-    const latDiff = Number(item.latLng.lat) - Number(center.lat);
-    const lngDiff = Number(item.latLng.lng) - Number(center.lng);
-    return (latDiff * latDiff) + (lngDiff * lngDiff);
-}
 
-function renderVisibleCommuneLabels() {
-    if (!map || !communesLabelsLayer || !areCommunesVisible || !hasLoadedCommunes) return;
-
-    communesLabelsLayer.clearLayers();
-
-    const zoom = map.getZoom();
-    if (zoom < COMMUNES_DISPLAY_MIN_ZOOM) return;
-    if (!doitNpfEcrireNomsCommunes()) { prevoirNpfCarteGpuCalque('communesNoms'); return; }      // v18.34 : un seul nom par commune (src/252)
-
-    const bounds = map.getBounds().pad(0.05);
-    const center = map.getCenter();
-    const maxLabels = zoom >= 14 ? 450 : 220;
-
-    /*
-     * Priorité :
-     * 1. commune sélectionnée ;
-     * 2. population décroissante ;
-     * 3. proximité du centre à population égale ou inconnue.
-     */
-    const visibleItems = communesLabelData
-        .filter(item => item?.latLng && bounds.contains(item.latLng))
-        .sort((a, b) => {
-            const selectedDifference = Number(isCurrentCommuneLabel(b)) - Number(isCurrentCommuneLabel(a));
-            if (selectedDifference) return selectedDifference;
-
-            const populationA = Number.isFinite(Number(a.population)) ? Number(a.population) : 0;
-            const populationB = Number.isFinite(Number(b.population)) ? Number(b.population) : 0;
-            if (populationA !== populationB) return populationB - populationA;
-
-            return getCommuneLabelDistanceToCenter(a, center)
-                - getCommuneLabelDistanceToCenter(b, center);
-        })
-        .slice(0, maxLabels);
-
-    for (const item of visibleItems) {
-        communesLabelsLayer.addLayer(L.marker(item.latLng, {
-            icon: buildCommuneNameIcon(item.name),
-            interactive: false,
-            keyboard: false
-        }));
-    }
-    prevoirNpfCarteGpuCalque('communesNoms');      // v18.30
-}
 
 
 
@@ -37018,7 +36747,7 @@ async function loadCommunesLayerData() {
     communesLabelData = [];
     communesViewportLayerData = [];
     communesLayerGroup.clearLayers();
-    communesLabelsLayer.clearLayers();
+    renderVisibleCommuneLabels();
 
     /*
      * v17.57 — B : plus de calque Leaflet créé d'avance pour les ≈ 35 000
@@ -37089,7 +36818,7 @@ async function toggleCommunesLayer(shouldShow) {
         updateCommunesLayerAppearance();
     } else {
         if (map.hasLayer(communesLayerGroup)) map.removeLayer(communesLayerGroup);
-        if (map.hasLayer(communesLabelsLayer)) map.removeLayer(communesLabelsLayer);
+        renderVisibleCommuneLabels();
     }
 
     localStorage.setItem(SHOW_COMMUNES_LAYER_KEY, String(areCommunesVisible));
@@ -37304,6 +37033,113 @@ async function telechargerNpfContours(cfg) {
         refreshNpfServerMapDownloadButton();
         dire(message, erreur ? null : 100, { error: erreur });
     }
+}
+/* ==========================================================================
+ * v18.35 — NOMS DES COMMUNES : place calculée une fois pour toutes sur le PC, à partir du contour IGN complet (ADMIN EXPRESS).
+ * Avant : le nom partait du centre du RECTANGLE de la commune, vers la droite et vers le bas : il pouvait tomber sur une limite, chez la voisine
+ * ou hors de l'écran.
+ * - data/noms-communes.bin (texte compressé, 1 Mo, gardé hors ligne) : code, nom, population, meilleur point intérieur et zoom à partir duquel
+ *   le nom y tient, bourg (chef-lieu) et zoom à partir duquel le nom y tient. Le bourg est préféré dès que le nom y tient sans toucher la limite.
+ * - La carte NG place les noms : jamais deux l'un sur l'autre, les communes les plus peuplées d'abord.
+ * - De près, une commune dont la place normale est hors de l'écran a son nom dans sa partie visible, s'il y tient.
+ * ========================================================================== */
+const npfNomsCommunes = { liste: [], parCode: new Map(), etat: 'non lu', erreur: '', edition: '', pret: null, features: [], deplaces: 0 };
+const NPF_NOMS_COMMUNES_MAX = 1500;
+const NPF_NOMS_COMMUNES_PARTIE_ZOOM = 12.5;      // de près seulement (environ 2 NM et moins)
+
+function preparerNpfNomsCommunes() {
+    const N = npfNomsCommunes;
+    return N.pret || (N.pret = (async () => {
+        const r = await fetch('./data/noms-communes.bin', { cache: 'force-cache' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const texte = await new Response(new Response(await r.arrayBuffer()).body.pipeThrough(new DecompressionStream('gzip'))).text();
+        const lignes = texte.split('\n'), tete = lignes[0].split('\t');
+        if (tete[0] !== 'NOMS1' || lignes.length - 1 !== Number(tete[2])) throw new Error('fichier non reconnu');
+        N.liste = lignes.slice(1).map(l => {
+            const v = l.split('\t'), n = i => Number(v[i]);
+            return { code: v[0], nom: v[1], pop: n(2), lng: n(3) / 1e5, lat: n(4) / 1e5, zoom: n(5) / 10, bourg: v.length > 6 ? { lng: n(6) / 1e5, lat: n(7) / 1e5, zoom: n(8) / 10 } : null };
+        });
+        N.parCode = new Map(N.liste.map(c => [c.code, c]));
+        N.edition = tete[1];
+        N.etat = 'prêt';
+        if (areCommunesVisible && hasLoadedCommunes) renderVisibleCommuneLabels();
+        return true;
+    })().catch(e => {
+        N.etat = 'illisible';
+        N.erreur = String(e && e.message || e);
+        N.pret = null;      // nouvel essai à l'allumage suivant
+        return false;
+    }));
+}
+
+let npfNomsCommunesCtx = null;
+/* Demi-largeur et demi-hauteur du nom à l'écran (mêmes tailles que carte-gpu.js). */
+function mesurerNpfNomCommune(nom, zoom) {
+    const g = npfNomsCommunesCtx || (npfNomsCommunesCtx = document.createElement('canvas').getContext('2d')), s = zoom >= 15 ? 12 : zoom >= 13 ? 11 : 10;
+    g.font = `700 ${s}px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif`;
+    return [g.measureText(nom).width / 2 + 6, s / 2 + 4];
+}
+/* Point de la partie visible de la commune où le nom tient, ou null. Contour simplifié de l'app : 12 points d'écran de marge. */
+function placerNpfNomVisible(commune, nom, zoom, ecran) {
+    const [w, h] = mesurerNpfNomCommune(nom, zoom), b = commune.bounds;
+    const a = map.latLngToContainerPoint([b.maxLat, b.minLon]), c = map.latLngToContainerPoint([b.minLat, b.maxLon]);
+    const x0 = Math.max(a.x, 0) + w, x1 = Math.min(c.x, ecran.x) - w, y0 = Math.max(a.y, 0) + h, y1 = Math.min(c.y, ecran.y) - h;
+    if (x1 <= x0 || y1 <= y0) return null;
+    const dedans = (x, y) => { const q = map.containerPointToLatLng([x, y]); return isPointInPolygonSets(q.lat, q.lng, commune.polygons); };
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, essais = [];
+    for (let i = 0; i < 7; i += 1) for (let j = 0; j < 7; j += 1) { const x = x0 + (x1 - x0) * i / 6, y = y0 + (y1 - y0) * j / 6; essais.push([Math.hypot(x - cx, y - cy), x, y]); }
+    essais.sort((p, q) => p[0] - q[0]);
+    const bon = essais.find(([, x, y]) => [[0, 0], [-1, -1], [0, -1], [1, -1], [-1, 1], [0, 1], [1, 1], [-1, 0], [1, 0]].every(([i, j]) => dedans(x + i * (w + 12), y + j * (h + 12))));
+    return bon ? map.containerPointToLatLng([bon[1], bon[2]]) : null;
+}
+
+/* Partie de la carte vraiment à l'écran : sur l'iPad, la carte dépasse en bas de la page. */
+function getNpfEcranCarte() {
+    const t = map.getSize(), r = map.getContainer().getBoundingClientRect();
+    return L.point(Math.min(t.x, innerWidth - r.left), Math.min(t.y, innerHeight - r.top));
+}
+
+/* Noms donnés à la carte NG, écran et alentours (ils arrivent déjà écrits quand on fait glisser la carte). */
+function calculerNpfNomsCommunes() {
+    const N = npfNomsCommunes, zoom = map.getZoom(), vue = map.getBounds(), large = vue.pad(0.4);
+    const o = large.getWest(), e = large.getEast(), s = large.getSouth(), n = large.getNorth();
+    /* Fichier des noms illisible : centre de chaque commune, comme avant. */
+    const liste = N.liste.length ? N.liste : communesLabelData.map(c => ({ code: c.inseeCode, nom: c.name, pop: Number(c.population) || 0, lng: c.latLng.lng, lat: c.latLng.lat, bourg: null }));
+    const actuelle = liste.length && currentCommune ? liste.find(c => isCurrentCommuneLabel({ inseeCode: c.code, name: c.nom })) : null;
+    const places = new Map();
+    for (const c of liste) {
+        const p = c.bourg && c.bourg.zoom <= zoom ? c.bourg : c;
+        if (p.lng >= o && p.lng <= e && p.lat >= s && p.lat <= n) places.set(c, p);
+    }
+    N.deplaces = 0;
+    if (zoom >= NPF_NOMS_COMMUNES_PARTIE_ZOOM && N.liste.length) {
+        const ecran = getNpfEcranCarte();
+        for (const item of communesViewportLayerData) {
+            if (!vue.intersects(item.bounds)) continue;
+            const c = N.parCode.get(String(item.commune.codeInsee || ''));
+            if (!c) continue;
+            const p = places.get(c), q = p && map.latLngToContainerPoint([p.lat, p.lng]), [w, h] = mesurerNpfNomCommune(c.nom, zoom);
+            if (q && q.x >= w && q.y >= h && q.x <= ecran.x - w && q.y <= ecran.y - h) continue;
+            const v = placerNpfNomVisible(item.commune, c.nom, zoom, ecran);
+            if (v) { places.set(c, v); N.deplaces += 1; }
+        }
+    }
+    const rang = c => (c === actuelle ? 1e9 : c.pop);
+    return [...places].sort((a, b) => rang(b[0]) - rang(a[0])).slice(0, NPF_NOMS_COMMUNES_MAX)
+        .map(([c, p], k) => ({ type: 'Feature', properties: { t: c.nom, k }, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } }));
+}
+
+function renderVisibleCommuneLabels() {
+    if (!map) return;
+    const ecrire = areCommunesVisible && hasLoadedCommunes && map.getZoom() >= COMMUNES_DISPLAY_MIN_ZOOM && doitNpfEcrireNomsCommunes();
+    if (ecrire) preparerNpfNomsCommunes();
+    npfNomsCommunes.features = ecrire && npfNomsCommunes.etat !== 'non lu' ? calculerNpfNomsCommunes() : [];
+    prevoirNpfCarteGpuCalque('communesNoms');
+}
+
+function getNpfNomsCommunesDiagLine() {
+    const N = npfNomsCommunes;
+    return `Noms des communes : ${N.etat === 'prêt' ? `${N.liste.length} places calculées (${N.edition})` : N.etat === 'illisible' ? 'fichier illisible (' + N.erreur + '), centres approchés' : 'pas encore lus'} | donnés à la carte ${N.features.length}, dont ${N.deplaces} replacé(s) dans la partie visible`;
 }
 /*
  * v14.80 — nettoyage des états aéroportuaires devenus obsolètes.
@@ -39171,6 +39007,9 @@ function updateNearestCommuneDisplay(lat, lon) {
         nearestDisplay.style.display = 'flex';
         nearestDisplay.className = extraClass ? `nearest-commune-display ${extraClass}` : 'nearest-commune-display';
         nearestDisplay.innerHTML = html;
+        /* v18.35 — nom long : texte plus petit, la poignée avec l'échelle reste au milieu (style.css). */
+        const n = (nearestDisplay.querySelector('b')?.textContent || '').length;
+        nearestDisplay.dataset.long = n > 30 ? '2' : n > 20 ? '1' : '0';
     };
 
     const enrichCommuneForDisplay = (commune) => {
@@ -42335,14 +42174,14 @@ function getOfflineMapGroupDisplayName(groupName) {
     }
     if (!name || !isNpfOfflinePackSelection([name])) return name;
     if (getOfflineGroupTileFormat(name) !== NPF_OFFLINE_TILE_FORMAT_RAW) {
-        return 'Carte NPF-Q400 (ancienne, lente)';
+        return NPF_CARTE_NOM + ' (ancienne, lente)';
     }
     const rawNpfGroups = groupInstalledMapPacks(getInstalledMapPacksSafe())
         .map(group => String(group.name))
         .filter(groupNameItem => isNpfOfflinePackSelection([groupNameItem])
             && getOfflineGroupTileFormat(groupNameItem) === NPF_OFFLINE_TILE_FORMAT_RAW);
-    if (rawNpfGroups.length > 1 && /_B$/.test(name)) return 'Carte NPF-Q400 (B)';
-    return 'Carte NPF-Q400';
+    if (rawNpfGroups.length > 1 && /_B$/.test(name)) return NPF_CARTE_NOM + ' (B)';
+    return NPF_CARTE_NOM;
 }
 
 function formatNpfStorageSizeForUser(bytes) {
@@ -44586,7 +44425,7 @@ const NPF_SERVER_MAPS = {
     'npf-q400': {
         type: 'tuiles',
         avecNoms: true,
-        nom: 'Carte NPF-Q400',
+        nom: 'Carte NPF-Q400 NG v1',
         manifestUrl: `${NPF_SERVER_BASE_URL}npf-q400-v11/manifest.json`,
         format: 'npf-q400-carte-v2',
         groupName: 'NPF_France',
@@ -44594,9 +44433,9 @@ const NPF_SERVER_MAPS = {
         stateKey: 'npfServerMapDownloadV1',
         logKey: 'npfServerMapDownloadLogV1',
         ui: 'npf-map-download',
-        libelle: 'Télécharger la carte NPF-Q400',
-        libelleReprise: 'Reprendre le téléchargement de la carte NPF-Q400',
-        ancienne: 'l\'ancienne carte NPF-Q400',
+        libelle: 'Télécharger la carte NPF-Q400 NG v1',
+        libelleReprise: 'Reprendre le téléchargement de la carte NPF-Q400 NG v1',
+        ancienne: 'l\'ancienne carte NPF-Q400 NG v1',
         /* ‑ : trait d'union insécable, « NPF-Q400 » jamais coupé en fin de ligne.
          * v17.80 — taille réelle lue dans le manifeste (avant : « 2,7 Go » figé). */
         confirmation: manifest => getNpfCarteSuperposee(manifest)
@@ -44861,7 +44700,7 @@ function refreshNpfServerMapDownloadButton(mapId = null) {
             : `${cfg.nom} : la version déjà installée reste utilisée tant qu'il n'est pas terminé.`;
         showNpfServerMapProgress(
             cfg.id === 'npf-q400'
-                ? `Téléchargement interrompu au morceau ${next} sur ${total} (${percent} %). Pas de carte NPF-Q400 hors ligne tant qu'il n'est pas terminé.`
+                ? `Téléchargement interrompu au morceau ${next} sur ${total} (${percent} %). Pas de carte NPF-Q400 NG v1 hors ligne tant qu'il n'est pas terminé.`
                 : `Téléchargement interrompu au morceau ${next} sur ${total} (${percent} %). ${absent}`,
             percent,
             { advice: false, error: true },
@@ -45972,7 +45811,7 @@ async function runNpfCarteMaj() {
     const cfg = getNpfServerSection('npf-q400');
     if (npfServerMapDownloadRunning) return;
     if (isZipImportRunning) {
-        alert('Un import est déjà en cours. Attends la fin avant de mettre à jour la carte NPF-Q400.');
+        alert('Un import est déjà en cours. Attends la fin avant de mettre à jour la carte NPF-Q400 NG v1.');
         return;
     }
     let manifest;
@@ -45987,7 +45826,7 @@ async function runNpfCarteMaj() {
     const plan = onNpfCarteManifestRead(manifest) || { etat: 'complet', raison: 'manifeste illisible' };
     if (plan.etat === 'à jour') {
         writeNpfCarteMajState(null);
-        showNpfServerMapProgress('La carte NPF-Q400 est déjà à jour.', 100, { advice: false, error: false }, cfg);
+        showNpfServerMapProgress('La carte NPF-Q400 NG v1 est déjà à jour.', 100, { advice: false, error: false }, cfg);
         refreshNpfServerMapDownloadButton('npf-q400');
         return;
     }
@@ -46076,11 +45915,11 @@ async function runNpfCarteMaj() {
         const minutes = Math.max(1, Math.round((Date.now() - Number(state.startedAt || Date.now())) / 60000));
         addNpfServerMapLogEvent(`mise à jour terminée et vérifiée : ${count} tuiles + ${countNoms} tuiles de noms, ${minutes} min`, {}, cfg);
         releaseNpfServerMapWakeLock();
-        showNpfServerMapProgress(`100 % — carte NPF-Q400 mise à jour et vérifiée (${order.length} morceau${order.length > 1 ? 'x' : ''}).`, 100, { advice: false }, cfg);
+        showNpfServerMapProgress(`100 % — carte NPF-Q400 NG v1 mise à jour et vérifiée (${order.length} morceau${order.length > 1 ? 'x' : ''}).`, 100, { advice: false }, cfg);
         npfServerMapDownloadRunning = false;
         npfServerSectionRunningId = '';
         isZipImportRunning = false;
-        reloadAfterOfflinePackChange('Carte NPF-Q400 mise à jour. Rechargement de la carte…');
+        reloadAfterOfflinePackChange('Carte NPF-Q400 NG v1 mise à jour. Rechargement de la carte…');
     } catch (error) {
         const message = error && error.message ? error.message : String(error);
         addNpfServerMapLogEvent(`mise à jour arrêtée : ${message}`, {}, cfg);
@@ -46301,11 +46140,11 @@ async function refreshNpfMapInstalledStatus({ checkServer = false } = {}) {
     const latest = readNpfJsonStorage(NPF_SERVER_MAP_LATEST_KEY, null);
     const lignes = [];
     if (!carte) {
-        lignes.push('Carte NPF-Q400 installée : aucune.');
+        lignes.push('Carte NPF-Q400 NG v1 installée : aucune.');
     } else {
         const version = carte.version || (carte.origine === 'import' ? 'import manuel (ZIP)' : 'version inconnue');
         const taille = carte.sizeBytes > 0 ? `, ${formatNpfStorageSizeForUser(carte.sizeBytes)}` : '';
-        lignes.push(`Carte NPF-Q400 — ${version}${taille}${carte.avecNoms ? '' : ' (noms des communes imprimés dans la carte)'}.`);
+        lignes.push(`Carte NPF-Q400 NG v1 — ${version}${taille}${carte.avecNoms ? '' : ' (noms des communes imprimés dans la carte)'}.`);
     }
     let nouvelle = '';
     if (latest && latest.versionCarte && (!carte || carte.version !== latest.versionCarte)) {
@@ -46350,7 +46189,7 @@ function appendNpfCalqueNomsDiagLines(lines) {
     const carte = getNpfInstalledMapDescription();
     lines.push('');
     lines.push('CALQUE NOMS DES COMMUNES (v17.80)');
-    lines.push('Carte NPF-Q400 installée : ' + (carte
+    lines.push('Carte NPF-Q400 NG v1 installée : ' + (carte
         ? (carte.version || carte.origine) + ' · ' + (carte.avecNoms ? 'avec calque des noms' : 'noms imprimés dans la carte (calque non affiché)') + ' · ' + formatNpfStorageSizeForUser(carte.sizeBytes)
         : 'aucune') + ' | carte avec noms affichée : ' + (isNpfCarteAvecNomsActive() ? 'oui' : 'non'));
     /* v17.88 — morceaux V11 installés / à jour / à mettre à jour. */
@@ -54575,6 +54414,7 @@ function updateQuickSiaVrpToggleButton() {
 }
 
 function setSiaMapVrpVisible(visible) {
+    if (refuserNpfSiaBascule()) return;      // v18.35 : masqués par le vent ou la foudre (src/445)
     const next = visible !== false;
     saveSiaMapVrpVisiblePreference(next);
     if (siaMapVrpVisible === next) {
@@ -55034,6 +54874,7 @@ function updateSiaProfileMapZonesToggleButton() {
 }
 
 function setSiaMapAirspacesVisible(visible) {
+    if (refuserNpfSiaBascule()) return;      // v18.35 : masqués par le vent ou la foudre (src/445)
     const next = visible !== false;
     saveSiaMapAirspacesVisiblePreference(next);
     if (siaMapAirspacesVisible === next) {
@@ -55508,50 +55349,17 @@ function ensureSiaFilterModal() {
                         title="Afficher ou masquer la coupe verticale des espaces devant l'avion">
                     PROFIL ESPACES
                 </button>
-                <!-- v18.14 — calque foudre EUMETSAT (src/400) : à gauche du RADAR, éteint au lancement. -->
-                <button type="button" id="sia-filter-foudre" aria-pressed="false" title="Afficher les éclairs des 30 dernières minutes (EUMETSAT)">
-                    <span class="sia-filter-foudre-titre">FOUDRE OFF</span>
-                    <span class="sia-filter-foudre-heure">EUMETSAT</span>
-                </button>
-                <!-- v18.12 — calque radar Météo-France (src/390) : à gauche du RTBA, éteint au lancement. -->
-                <button type="button" id="sia-filter-radar" aria-pressed="false" title="Afficher le radar de pluie (Météo-France)">
-                    <span class="sia-filter-radar-titre">RADAR OFF</span>
-                    <span class="sia-filter-radar-heure">Météo-France</span>
-                </button>
                 <!-- v18.08 — réseau RTBA (src/370) : tout à droite de la 1re ligne (la case FL115 prend toute la ligne suivante), piloté seulement par ce bouton (ni « Tout afficher »
                      ni « Tout masquer ») ; allumé à chaque lancement. -->
                 <button type="button" id="sia-filter-rtba" class="active" aria-pressed="true" title="Masquer le réseau RTBA">
                     <span class="sia-filter-rtba-titre">RTBA ON</span>
                     <span class="sia-filter-rtba-heure">—</span>
                 </button>
-                <!-- v18.16 — calque vent AROME (src/410) : la 1re ligne est pleine, VENT et son sélecteur de niveau ouvrent la
-                     2e ligne, à gauche de la case FL115 (boutons existants inchangés) ; éteint au lancement. -->
-                <span class="sia-filter-saut-ligne" aria-hidden="true"></span>
-                <div id="sia-filter-vent-groupe" class="sia-filter-vent-groupe">
-                    <button type="button" id="sia-filter-vent" aria-pressed="false" title="Afficher le vent AROME (Météo-France) pour l'heure en cours">
-                        <span class="sia-filter-vent-titre">VENT OFF</span>
-                        <span class="sia-filter-vent-heure">AROME</span>
-                    </button>
-                    <div id="sia-filter-vent-niveaux" class="sia-filter-vent-niveaux" role="group" aria-label="Niveau du vent">
-                        ${(typeof NPF_VENT_NIVEAUX !== 'undefined' ? NPF_VENT_NIVEAUX : []).map(n => `<button type="button" class="sia-vent-niveau ${typeof npfVentClasseNiveau === 'function' ? npfVentClasseNiveau(n.id) : ''}" data-niveau="${n.id}" title="${n.titre}">${n.bouton}</button>`).join('')}
-                    </div>
-                </div>
                 <label class="sia-filter-altitude-option"
                        title="Masquer les zones dont le plancher est au FL115 / 11 500 ft ou au-dessus">
                     <input type="checkbox" id="sia-filter-hide-above-fl115">
                     <span>Masquer zones &gt; FL115</span>
                 </label>
-                <!-- v18.19 — calque nuages (src/430) : NUAGES et son sélecteur ouvrent une 3e ligne (VENT et la case FL115 restent sur
-                     la 2e ligne, inchangés) ; éteint au lancement ; le dernier choix est gardé sur l'appareil. -->
-                <div id="sia-filter-nuages-groupe" class="sia-filter-nuages-groupe">
-                    <button type="button" id="sia-filter-nuages" aria-pressed="false" title="Afficher les nuages (AROME Météo-France, satellite MTG EUMETSAT) pour l'heure en cours">
-                        <span class="sia-filter-nuages-titre">NUAGES OFF</span>
-                        <span class="sia-filter-nuages-heure">AROME · MTG</span>
-                    </button>
-                    <div id="sia-filter-nuages-choix" class="sia-filter-nuages-choix" role="group" aria-label="Nuages affichés">
-                        ${(typeof NPF_NUAGES_CHOIX !== 'undefined' ? NPF_NUAGES_CHOIX : []).map(c => `<button type="button" class="sia-nuages-choix ${typeof npfNuagesClasseChoix === 'function' ? npfNuagesClasseChoix(c.id) : ''}" data-choix="${c.id}" title="${c.titre}">${c.bouton}</button>`).join('')}
-                    </div>
-                </div>
             </div>
             <div id="sia-filter-sections" class="sia-filter-sections">
                 <div class="sia-filter-loading">Chargement des données SIA…</div>
@@ -60008,6 +59816,7 @@ async function addSiaDesignatedPointsToExistingCoverage(dataset, bounds, refresh
         }
         if (!isSiaFilterEnabled(getSiaEffectiveFilterKey(item))) continue;
         if (item.k === 'dpn:VRP' && !siaMapVrpVisible) continue;
+        if (item.k === 'dpn:OTHER' && isNpfSiaMasqueParMeteo()) continue;      // v18.35 (src/445)
         const latlng = L.latLng(Number(item.x), Number(item.y));
         if (!bounds.contains(latlng)) continue;
 
@@ -62843,6 +62652,7 @@ function npfFoudreUpdateButton() {
 
 function npfFoudreToggle() {
     npfFoudre.visible = !npfFoudre.visible;
+    majNpfSiaMasqueMeteo();      // v18.35 (src/445)
     if (!npfFoudre.visible) npfMeteoAnnulerEssai(npfFoudre);
     npfFoudreApply();
     if (npfFoudre.visible) npfFoudreRefresh('allumage');
@@ -63007,6 +62817,12 @@ function getNpfFoudreEtat() {
  * légende en dégradé continu (kt) ; DIAG : version et état du voile.
  * v18.23 (enquête du 07/12/2026 : Météo-France n'a plus publié AROME après le réseau 06Z) : réseau de plus de 12 h ->
  * le bloc de la barre dit « Réseau AROME trop ancien (14 h) » au lieu de « Pas de donnée » (limite de 12 h inchangée).
+ *
+ * v18.35 — jusqu'à +7 JOURS : AROME heure par heure jusqu'à +24 h, puis ECMWF automatiquement (données ouvertes, CC BY 4.0, sans compte ; service
+ * VPS séparé npf-meteo-vent-ecmwf, dossier meteo-vent-ecmwf, mêmes formats de fichiers). Pas de 3 h jusqu'à +6 jours environ, puis 6 h. Maille réelle
+ * 0,25° (28 km nord-sud, 20 km est-ouest), ramenée par le VPS sur la grille AROME. Niveaux : 10 m, FL50 (850 hPa) et FL100 (700 hPa) identiques ;
+ * 2000 ft sol n'existe pas : 925 hPa (environ 2500 ft d'altitude). La barre va de position en position (npfVentPositions) ; sans liste ECMWF (service
+ * pas installé, hors ligne sans copie) elle s'arrête à +24 h, sans erreur.
  */
 const NPF_VENT_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-';
 const NPF_VENT_NIVEAUX = [
@@ -63028,7 +62844,11 @@ const NPF_VENT_RESEAUX_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-r
 const NPF_VENT_RESEAUX_KEY = 'npfVentReseauxV1';
 /* v18.20 : prévision heure par heure (service VPS npf-meteo-vent 1.1.0) et garde GPS. */
 const NPF_VENT_BASE_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/';
-const NPF_VENT_PREVISION_MAX_H = 24;
+const NPF_VENT_PREVISION_MAX_H = 24;              // AROME ; au-delà : ECMWF (v18.35)
+const NPF_VENT_ECMWF_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent-ecmwf/';
+const NPF_VENT_ECMWF_MAX_H = 168;
+const NPF_VENT_ECMWF_MAX_AGE_H = 36;              // réseaux 00Z et 12Z, publiés environ 8 h après
+const NPF_VENT_ECMWF_LISTES_KEY = 'npfVentEcmwfListesV1';
 const NPF_VENT_LISTE_AGE_MS = 5 * 60 * 1000;      // liste des heures relue au plus toutes les 5 min
 const NPF_VENT_HEURES_DB = 'NpfVentHeuresDB';     // base séparée : NpfVentDB (v18.16 à v18.19) n'est pas modifiée
 const NPF_VENT_GRILLES_MAX = 30;                  // heures gardées en mémoire (~40 Ko chacune)
@@ -63270,7 +63090,7 @@ function npfVentBlocEtat(etat = npfVentEtatNiveau()) {
     let message = '', messageClasse = '';
     if (npfVent.injoignable) { message = 'Serveur météo injoignable'; messageClasse = 'erreur'; }
     else if (etat.raison === 'vieux' && Number.isFinite(etat.ageReseauH)) {   // v18.23 : au lieu de « Pas de donnée » (panne Météo-France du 07/12)
-        message = `Réseau AROME trop ancien (${Math.round(etat.ageReseauH)} h)`; messageClasse = 'erreur';
+        message = `Réseau ${etat.modele || 'AROME'} trop ancien (${Math.round(etat.ageReseauH)} h)`; messageClasse = 'erreur';
     }
     else if (prevision && !etat.heure) {   // v18.20
         const charge = etat.raison === 'chargement';
@@ -63292,20 +63112,22 @@ function npfVentBlocEtat(etat = npfVentEtatNiveau()) {
     npfVent.etatTexte = texte;
     const reseauTxt = etat.reseau ? npfVentHhZ(etat.reseau) + (etat.reseau.getUTCDate() !== new Date().getUTCDate() ? ` (le ${String(etat.reseau.getUTCDate()).padStart(2, '0')})` : '') : '--Z';
     const lignes = [
-        { texte: `Valable ${etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) + (prevision ? ` (prévision +${npfVent.decalageH} h)` : '') : '--Z'} · réseau AROME ${reseauTxt}${etat.reseau ? ' (' + Math.round(etat.ageReseauH) + ' h)' : ''}`, classe: etat.reseau ? (aJour ? 'ok' : 'vieux') : '' },
+        { texte: `Valable ${etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) + (prevision ? ` (prévision +${npfVent.decalageH} h)` : '') : '--Z'} · réseau ${etat.modele || 'AROME'} ${reseauTxt}${etat.reseau ? ' (' + Math.round(etat.ageReseauH) + ' h)' : ''}`, classe: etat.reseau ? (aJour ? 'ok' : 'vieux') : '' },
         { texte: `${etat.doc ? etat.doc.niveauArome : info.titre}` },
-        { texte: `Réseau en vert jusqu'à ${NPF_VENT_RESEAU_FRAIS_H} h, en rouge au-delà ; rien au-delà de ${NPF_VENT_RESEAU_MAX_H} h` }
+        etat.modele === 'ECMWF'
+            ? { texte: `Maille réelle : environ 25 km (AROME : 2,5 km) ; rien au-delà d'un réseau de ${NPF_VENT_ECMWF_MAX_AGE_H} h` }
+            : { texte: `Réseau en vert jusqu'à ${NPF_VENT_RESEAU_FRAIS_H} h, en rouge au-delà ; rien au-delà de ${NPF_VENT_RESEAU_MAX_H} h` }
     ];
     const anime = typeof npfVentAnimActive === 'function' && npfVentAnimActive();
     if (anime) lignes.push({ texte: 'Animation : voile coloré selon la force du vent, particules blanches dans le sens du vent ; au sol seulement' });   // v18.22
     const degrade = anime && typeof npfVentVoileDegrade === 'function' ? npfVentVoileDegrade() : null;   // v18.22 : légende continue
     const heureBloc = etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : (prevision ? npfVentHhZ(new Date(etat.cible)) : '--Z');
     return {
-        visible: npfVent.visible, nom: `Vent ${info.bouton}`, heure: prevision ? `${heureBloc} +${npfVent.decalageH} h` : heureBloc,
+        visible: npfVent.visible, nom: prevision ? info.bouton : `Vent ${info.bouton}`, heure: prevision ? (etat.modele === 'ECMWF' ? `${npfVentJour(etat.cible)}${heureBloc} ECMWF` : `${heureBloc} +${npfVent.decalageH} h AROME`) : heureBloc, large: prevision,      // v18.35 : nom du modèle
         etatHeure: prevision && etat.heure ? 'prevision' : (aJour ? 'ok' : 'vieux'), reseau: reseauTxt,
         echelle: NPF_VENT_CLASSES.map(c => ({ couleur: c.couleur, libelle: c.libelle })), degrade, message, messageClasse, injoignable: npfVent.injoignable,
         lecture: anime, lecturePossible: npfVent.visible && !npfVent.gpsRapide && (anime || !!etat.heure),   // v18.20 : ▶ / ❚❚
-        detail: { titre: `Vent ${info.bouton}`, unite: 'kt', lignes, message: texte, source: 'Météo-France AROME', curseur: npfVentCurseurEtat(etat) }
+        detail: { titre: `Vent ${info.bouton}`, unite: 'kt', lignes, message: texte, source: etat.modele === 'ECMWF' ? 'ECMWF, données ouvertes (CC BY 4.0), modifiées' : 'Météo-France AROME', curseur: npfVentCurseurEtat(etat) }
     };
 }
 
@@ -63320,25 +63142,69 @@ function npfVentHeureLocale(ms) {
     return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 }
 
+/* ---------- v18.35 : AROME puis ECMWF ---------- */
+function npfVentModele(h = npfVent.decalageH) { return h > NPF_VENT_PREVISION_MAX_H ? 'ECMWF' : 'AROME'; }
+function npfVentAgeMaxH(h) { return npfVentModele(h) === 'ECMWF' ? NPF_VENT_ECMWF_MAX_AGE_H : NPF_VENT_RESEAU_MAX_H; }
+/* Clé des listes et des grilles : une même heure peut exister dans les deux modèles. */
+function npfVentCleListe(niveau, modele) { return modele === 'ECMWF' ? niveau + '|ECMWF' : niveau; }
+/* Positions de la barre de temps, en heures à partir de maintenant. */
+function npfVentPositions() {
+    const p = Array.from({ length: NPF_VENT_PREVISION_MAX_H + 1 }, (_, i) => i), liste = npfVent.prev[npfVentCleListe(npfVent.niveau, 'ECMWF')], h0 = npfVentHeureEnCours();
+    const trop = Date.now() - NPF_VENT_ECMWF_MAX_AGE_H * 3600000;
+    (liste ? liste.heures : []).forEach(h => {
+        const d = (Date.parse(h.valide) - h0) / 3600000;
+        if (d > NPF_VENT_PREVISION_MAX_H && d <= NPF_VENT_ECMWF_MAX_H && Date.parse(h.reseau) >= trop) p.push(d);
+    });
+    return p;
+}
+/* Liste ECMWF du niveau : VPS, sinon dernière copie. Absente ou en échec : AROME seul, sans message (DIAG seulement). */
+async function npfVentPreparerEcmwf(niveau) {
+    const cle = npfVentCleListe(niveau, 'ECMWF');
+    if (npfVent.ecmwfEnCours || npfVent.prevRecuA[cle] && Date.now() - npfVent.prevRecuA[cle] < NPF_VENT_LISTE_AGE_MS) return;
+    npfVent.ecmwfEnCours = true;
+    let gardees = {};
+    try { gardees = JSON.parse(localStorage.getItem(NPF_VENT_ECMWF_LISTES_KEY) || '{}') || {}; } catch (_) {}
+    if (!npfVent.prev[cle] && gardees[niveau] && Array.isArray(gardees[niveau].heures)) npfVent.prev[cle] = gardees[niveau];
+    try {
+        if (navigator.onLine === false) return;
+        const liste = await npfVentRequestListe(niveau, 'ECMWF');
+        npfVent.ecmwfErreur = '';
+        if (!liste) { npfVent.prevRecuA[cle] = Date.now(); return; }
+        gardees[niveau] = liste;
+        try { localStorage.setItem(NPF_VENT_ECMWF_LISTES_KEY, JSON.stringify(gardees)); } catch (_) {}
+    } catch (e) {
+        npfVent.ecmwfErreur = npfMeteoClasserEchec(e).raison;
+    } finally {
+        npfVent.ecmwfEnCours = false;
+        npfVentMajLegende();
+    }
+}
+/* Jour de la semaine devant l'heure quand ce n'est plus aujourd'hui. */
+function npfVentJour(ms) {
+    const d = new Date(ms);
+    return d.toDateString() === new Date().toDateString() ? '' : ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'][d.getDay()] + ' ' + d.getDate() + ' ';
+}
+
 /* État d'une heure de prévision : grille téléchargée (liste 1.1.0), sinon heure du fichier 1.0.1 (jusqu'à +6 h). L'heure
  * visée est TOUJOURS recalculée depuis maintenant (jamais une heure passée présentée comme actuelle). */
 function npfVentEtatPrevision(nowMs = Date.now()) {
     const cible = npfVentHeureEnCours(nowMs) + npfVent.decalageH * 3600000;
     const valide = npfVentIsoHeure(cible);
-    const cle = npfVent.niveau + '|' + valide;
-    const base = { prevision: true, cible, valide, cle };
+    const modele = npfVentModele();
+    const cle = npfVentCleListe(npfVent.niveau, modele) + '|' + valide;
+    const base = { prevision: true, cible, valide, cle, modele };
     let doc = null, heure = null, source = '';
     const g = npfVent.grilles.get(cle);
     if (g) { doc = g.doc; heure = g.heure; source = g.deMemoire ? 'iPad' : 'VPS'; }
     else {
-        const leg = npfVent.docs[npfVent.niveau];
+        const leg = modele === 'AROME' ? npfVent.docs[npfVent.niveau] : null;
         const h = leg && (leg.heures || []).find(x => Date.parse(x.valide) === cible);
         if (h) { doc = leg; heure = h; source = '1.0.1'; }
     }
     if (!heure) return Object.assign(base, { doc: null, heure: null, raison: npfVent.grilleEnCours === cle ? 'chargement' : 'prevision' });
     const reseau = new Date(heure.reseau || doc.reseau);
     const ageReseauH = (nowMs - reseau.getTime()) / 3600000;
-    if (!Number.isFinite(ageReseauH) || ageReseauH > NPF_VENT_RESEAU_MAX_H) return Object.assign(base, { doc, heure: null, reseau, ageReseauH, raison: 'vieux', source });
+    if (!Number.isFinite(ageReseauH) || ageReseauH > npfVentAgeMaxH()) return Object.assign(base, { doc, heure: null, reseau, ageReseauH, raison: 'vieux', source });
     return Object.assign(base, { doc, heure, reseau, ageReseauH, raison: '', source });
 }
 
@@ -63346,29 +63212,36 @@ function npfVentTextePrevision(etat) {
     const horsLigne = typeof navigator !== 'undefined' && navigator.onLine === false;
     if (etat.heure) return etat.source === 'iPad' ? 'Prévision gardée dans l\'iPad' : '';
     if (etat.raison === 'chargement') return 'Chargement de l\'heure choisie…';
-    if (etat.raison === 'vieux') return `Réseau AROME trop ancien (${Math.round(etat.ageReseauH)} h) : rien affiché`;
+    if (etat.raison === 'vieux') return `Réseau ${etat.modele} trop ancien (${Math.round(etat.ageReseauH)} h) : rien affiché`;
     if (horsLigne) return 'Hors ligne : cette heure n\'a pas été téléchargée, rien affiché';
-    if (npfVent.prevAbsent[npfVent.niveau]) return 'Le serveur ne publie pas encore la prévision au-delà de +6 h : rien affiché';
+    if (etat.modele === 'AROME' && npfVent.prevAbsent[npfVent.niveau]) return 'Le serveur ne publie pas encore la prévision au-delà de +6 h : rien affiché';
     return `Heure non disponible${npfVent.grilleErreur ? ' (' + npfVent.grilleErreur + ')' : ''} : rien affiché`;
 }
 
+function npfVentPositionProche(h, positions = npfVentPositions()) {
+    let k = 0;
+    positions.forEach((p, i) => { if (Math.abs(p - h) < Math.abs(positions[k] - h)) k = i; });
+    return k;
+}
 function npfVentCurseurEtat(etat) {
     const cible = etat.prevision ? etat.cible : npfVentHeureEnCours();
     const n = npfVent.decalageH;
-    const libelle = (n === 0 ? 'Maintenant' : `+${n} h`) + ` · ${npfVentHhZ(new Date(cible))} (${npfVentHeureLocale(cible)} heure locale)`;
+    const positions = npfVentPositions(), loin = positions[positions.length - 1] > NPF_VENT_PREVISION_MAX_H;
+    const libelle = (n === 0 ? 'Maintenant' : `+${n} h`) + ` · ${npfVentJour(cible)}${npfVentHhZ(new Date(cible))} (${npfVentHeureLocale(cible)} heure locale) · ${npfVentModele()}`;
     let etatTexte = '';
     if (npfVent.gpsRapide) etatTexte = `Bloqué en vol (vitesse GPS > ${NPF_VENT_GPS_COUPURE_KT} kt)`;
     else if (etat.prevision && etat.raison === 'chargement') etatTexte = 'Chargement…';
     else if (etat.prevision && !etat.heure) etatTexte = 'Heure non disponible';
-    return { id: 'npf-vent-curseur', valeur: n, max: NPF_VENT_PREVISION_MAX_H, libelle, etat: etatTexte, bloque: npfVent.gpsRapide,
-        aria: 'Heure du vent affichée, de maintenant à +24 h' };
+    return { id: 'npf-vent-curseur', valeur: npfVentPositionProche(n, positions), max: positions.length - 1, fin: loin ? `+${Math.round(positions[positions.length - 1] / 24)} jours (ECMWF après +24 h)` : `+${NPF_VENT_PREVISION_MAX_H} h`, libelle, etat: etatTexte, bloque: npfVent.gpsRapide,
+        aria: 'Heure du vent affichée, de maintenant à ' + (loin ? '+7 jours' : '+24 h') };
 }
 
 /* Curseur bougé : l'affichage suit tout de suite si l'heure est déjà là ; le téléchargement attend que le doigt lâche le
  * curseur (événement « change »), ou 0,8 s sans mouvement. */
-function npfVentChoisirDecalage(n, lache) {
+function npfVentChoisirDecalage(n, lache) {      // n : numéro de la position sur la barre (v18.35)
     if (npfVent.gpsRapide) return;
-    n = Math.max(0, Math.min(NPF_VENT_PREVISION_MAX_H, Math.round(Number(n) || 0)));
+    const positions = npfVentPositions();
+    n = positions[Math.max(0, Math.min(positions.length - 1, Math.round(Number(n) || 0)))];
     if (n === npfVent.decalageH && !lache) return;
     npfVent.decalageH = n;
     npfVent.grilleErreur = '';
@@ -63395,25 +63268,26 @@ async function npfVentChargerPrevision(raison) {
     if (npfVent.decalageH <= 0 || !npfVent.visible) return false;
     const niveau = npfVent.niveau;
     const valide = npfVentIsoHeure(npfVentHeureEnCours() + npfVent.decalageH * 3600000);
-    const cle = niveau + '|' + valide;
+    const modele = npfVentModele(), cleListe = npfVentCleListe(niveau, modele);
+    const cle = cleListe + '|' + valide;
     if (npfVent.grilleEnCours === cle) return false;
     /* Heure déjà dans le fichier 1.0.1 du niveau (jusqu'à +6 h, même réseau, relu toutes les 10 min) : rien à télécharger. */
     const leg = npfVent.docs[niveau];
-    if (leg && !npfVent.grilles.has(cle) && (leg.heures || []).some(h => h.valide === valide)) return true;
+    if (modele === 'AROME' && leg && !npfVent.grilles.has(cle) && (leg.heures || []).some(h => h.valide === valide)) return true;
     npfVent.grilleEnCours = cle;
     npfVentMajLegende();
     try {
         if (!npfVent.grilles.has(cle)) await npfVentLireHeureMemoire(cle);
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return npfVent.grilles.has(cle);
-        let liste = npfVent.prev[niveau];
-        const age = npfVent.prevRecuA[niveau] ? Date.now() - npfVent.prevRecuA[niveau] : Infinity;
-        if (!liste || age > NPF_VENT_LISTE_AGE_MS || !liste.heures.some(h => h.valide === valide)) liste = await npfVentRequestListe(niveau);
+        let liste = npfVent.prev[cleListe];
+        const age = npfVent.prevRecuA[cleListe] ? Date.now() - npfVent.prevRecuA[cleListe] : Infinity;
+        if (!liste || age > NPF_VENT_LISTE_AGE_MS || !liste.heures.some(h => h.valide === valide)) liste = await npfVentRequestListe(niveau, modele);
         if (!liste) return npfVent.grilles.has(cle);
         const entree = liste.heures.find(h => h.valide === valide);
         if (!entree) { npfVent.grilleErreur = 'pas encore publiée par le serveur'; return npfVent.grilles.has(cle); }
         const g = npfVent.grilles.get(cle);
         if (g && g.heure.reseau === entree.reseau) return true;
-        await npfVentRequestHeure(niveau, entree, liste);
+        await npfVentRequestHeure(niveau, entree, liste, modele);
         npfMeteoNoterSucces(npfVent);
         return true;
     } catch (error) {
@@ -63438,23 +63312,24 @@ function npfVentFetch(url, cache) {
 }
 
 /* Liste des heures publiées (quelques Ko). HTTP 404 : VPS encore en 1.0.1 (pas une panne). */
-async function npfVentRequestListe(niveau) {
-    const response = await npfVentFetch(`${NPF_VENT_BASE_URL}vent-${encodeURIComponent(niveau)}-heures.json`, 'no-cache');
-    if (response.status === 404) { npfVent.prevAbsent[niveau] = true; npfVent.grilleErreur = ''; return null; }
+async function npfVentRequestListe(niveau, modele = 'AROME') {
+    const cle = npfVentCleListe(niveau, modele);
+    const response = await npfVentFetch(`${modele === 'ECMWF' ? NPF_VENT_ECMWF_URL : NPF_VENT_BASE_URL}vent-${encodeURIComponent(niveau)}-heures.json`, 'no-cache');
+    if (response.status === 404) { npfVent.prevAbsent[cle] = true; npfVent.grilleErreur = ''; return null; }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     let doc;
     try { doc = await response.json(); } catch (_) { throw new Error('réponse non JSON'); }
     if (!doc || doc.version !== 1 || doc.type !== 'vent-heures' || doc.niveau !== niveau || !Array.isArray(doc.heures)) throw new Error('liste des heures non reconnue');
-    npfVent.prev[niveau] = doc;
-    npfVent.prevRecuA[niveau] = Date.now();
-    npfVent.prevAbsent[niveau] = false;
+    npfVent.prev[cle] = doc;
+    npfVent.prevRecuA[cle] = Date.now();
+    npfVent.prevAbsent[cle] = false;
     return doc;
 }
 
 /* Une heure d'un niveau (~33 Ko) : nom de fichier figé (heure + réseau), jamais réécrit par le VPS. */
-async function npfVentRequestHeure(niveau, entree, liste) {
+async function npfVentRequestHeure(niveau, entree, liste, modele = 'AROME') {
     if (!/^vent-[A-Za-z0-9]+-h-\d{10}-r\d{10}\.json$/.test(String(entree.fichier || ''))) throw new Error('nom de fichier non reconnu');
-    const response = await npfVentFetch(NPF_VENT_BASE_URL + entree.fichier, 'default');
+    const response = await npfVentFetch((modele === 'ECMWF' ? NPF_VENT_ECMWF_URL : NPF_VENT_BASE_URL) + entree.fichier, 'default');
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     let a;
     try { a = await response.json(); } catch (_) { throw new Error('réponse non JSON'); }
@@ -63462,7 +63337,7 @@ async function npfVentRequestHeure(niveau, entree, liste) {
     const n = a.grille.nj * a.grille.ni;
     const [d, f] = await Promise.all([npfVentOctetsZ(a.d), npfVentOctetsZ(a.f)]);
     if (d.length !== n || f.length !== n) throw new Error('grille incomplète');
-    const g = npfVentGrille(niveau, a, liste.niveauArome, d, f, false);
+    const g = npfVentGrille(npfVentCleListe(niveau, modele), a, liste.niveauArome, d, f, false);
     npfVentGarderGrille(g);
     npfVentEnregistrerHeure(g);
     npfVent.prevChargements += 1;
@@ -63605,13 +63480,10 @@ function npfVentMajBouton(etat = npfVentEtatNiveau()) {
     });
 }
 
-/* Appelé par le modèle du panneau (src/340, créé une seule fois) : niveau choisi marqué dès la première ouverture. */
-function npfVentClasseNiveau(id) {
-    return id === npfVent.niveau ? 'active' : '';
-}
 
 function npfVentToggle() {
     npfVent.visible = !npfVent.visible;
+    majNpfSiaMasqueMeteo();      // v18.35 (src/445)
     if (npfVent.visible) { npfVentChargerMemoire(npfVent.niveau).finally(() => npfVentDessiner()); npfVentRefresh('allumage'); }
     else {
         npfMeteoAnnulerEssai(npfVent);
@@ -63628,6 +63500,7 @@ function npfVentChoisirNiveau(id) {
     try { localStorage.setItem(NPF_VENT_NIVEAU_KEY, id); } catch (_) {}
     /* Choisir un niveau allume le calque. */
     npfVent.visible = true;
+    majNpfSiaMasqueMeteo();      // v18.35
     npfVent.lastRequestAt = 0;
     npfVentChargerMemoire(id).finally(() => { npfVentDessiner(); if (npfVent.decalageH > 0) npfVentChargerPrevision('niveau ' + id); });
     npfVentRefresh('niveau ' + id);
@@ -63681,12 +63554,13 @@ function npfVentRefresh(reason, force) {
     if (npfVent.inFlight) return npfVent.inFlight;
     const now = Date.now();
     if (!force && now - npfVent.lastRequestAt < NPF_VENT_MIN_INTERVAL_MS) return Promise.resolve(false);
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) { npfVentDessiner(); return Promise.resolve(false); }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { npfVentPreparerEcmwf(npfVent.niveau); npfVentDessiner(); return Promise.resolve(false); }
     npfVent.lastRequestAt = now;
     const niveau = npfVent.niveau;
     npfVent.inFlight = Promise.all([npfVentRequest(niveau, reason), npfVentRequestReseaux()])
         .then(r => {
             /* v18.18 : après un échec, nouvel essai 30 s / 60 s / 2 min (src/420). */
+            npfVentPreparerEcmwf(npfVent.niveau);      // v18.35
             if (r[0]) npfMeteoNoterSucces(npfVent); else npfMeteoPlanifierEssai(npfVent, () => npfVentRefresh('nouvel essai après échec', true));
             return r[0];
         }).finally(() => {
@@ -63761,11 +63635,11 @@ function installNpfVent() {
     /* v18.20 : curseur d'heure (détail du bloc Vent, src/420) et garde GPS (au sol seulement). */
     document.addEventListener('input', event => {
         const c = event.target;
-        if (c && (c.id === 'npf-vent-curseur' || c.id === 'npf-vent-curseur-barre')) npfVentChoisirDecalage(c.value);   // v18.21 : + barre de temps
+        if (c && (c.id === 'npf-vent-curseur' || c.id === 'npf-vent-curseur-barre' || c.id === 'npf-vent-curseur-wx')) npfVentChoisirDecalage(c.value);   // v18.21 : + barre de temps
     });
     document.addEventListener('change', event => {
         const c = event.target;
-        if (c && (c.id === 'npf-vent-curseur' || c.id === 'npf-vent-curseur-barre')) npfVentChoisirDecalage(c.value, true);   // doigt levé : téléchargement
+        if (c && (c.id === 'npf-vent-curseur' || c.id === 'npf-vent-curseur-barre' || c.id === 'npf-vent-curseur-wx')) npfVentChoisirDecalage(c.value, true);   // doigt levé : téléchargement
     });
     setInterval(() => { try { npfVentSurveillerGps(); } catch (_) {} }, 1000);
     document.addEventListener('visibilitychange', () => {
@@ -63781,7 +63655,10 @@ function installNpfVent() {
     let derniereHeure = npfVentHeureEnCours();
     setInterval(() => {
         const h = npfVentHeureEnCours();
-        if (h !== derniereHeure) { derniereHeure = h; if (npfVent.visible) { npfVentDessiner(); if (npfVent.decalageH > 0) npfVentChargerPrevision('heure suivante'); } }
+        if (h !== derniereHeure) {
+            /* v18.35 : ECMWF n'a pas toutes les heures : l'heure choisie reste la même, elle se rapproche. */
+            if (npfVent.decalageH > NPF_VENT_PREVISION_MAX_H) npfVent.decalageH = Math.max(0, npfVent.decalageH - Math.round((h - derniereHeure) / 3600000));
+            derniereHeure = h; if (npfVent.visible) { npfVentDessiner(); if (npfVent.decalageH > 0) npfVentChargerPrevision('heure suivante'); } }
         else if (npfVent.visible) { npfVentMajLegende(); npfVentMajBouton(); }
     }, 60000);
     return true;
@@ -63843,8 +63720,8 @@ function getNpfVentDiagLine() {
     const reseaux = npfVentReseauxNiveaux().map(r => r.niveau + ' ' + (r.reseau
         ? npfVentHhZ(new Date(r.reseau)) + ' (' + Math.round(r.ageH) + ' h, ' + (r.aJour ? 'à jour' : 'VIEUX') + (r.source === 'iPad' ? ', iPad' : '') + ')'
         : '—')).join(' · ');
-    const A = typeof npfVentAnim !== 'undefined' ? npfVentAnim : null;
-    return 'VENT (v18.23) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
+    const A = typeof npfVentAnim !== 'undefined' ? npfVentAnim : null, E = npfVent.prev[npfVentCleListe(npfVent.niveau, 'ECMWF')];
+    return 'VENT (v18.35) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
         + (doc ? ' (' + doc.niveauArome + ')' : '')
         + ' | réseau ' + (etat.reseau ? npfVentHhZ(etat.reseau) + ' (' + Math.round(etat.ageReseauH) + ' h)' : '—')
         + ' | heure affichée ' + (etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : 'aucune' + (etat.raison ? ' (' + etat.raison + ')' : ''))
@@ -63859,6 +63736,7 @@ function getNpfVentDiagLine() {
         + ' | prévision : ' + (npfVent.prevAbsent[npfVent.niveau] ? 'non publiée par le VPS (1.0.1)' : (npfVent.prev[npfVent.niveau] ? npfVent.prev[npfVent.niveau].heures.length + ' h publiées' : 'liste non lue'))
         + ', ' + npfVent.prevChargements + ' heure(s) téléchargée(s) (' + Math.round(npfVent.prevOctets / 1024) + ' Ko), ' + npfVent.grilles.size + ' en mémoire'
         + (npfVent.grilleErreur ? ' (dernier : ' + npfVent.grilleErreur + ')' : '')
+        + ' | ECMWF : ' + (E ? E.heures.length + ' h listées, réseau ' + String(E.reseau).slice(8, 13) + 'Z' : npfVent.ecmwfErreur ? 'liste non lue (' + npfVent.ecmwfErreur + ')' : npfVent.prevAbsent[npfVentCleListe(npfVent.niveau, 'ECMWF')] ? 'pas installé sur le VPS (AROME seul)' : 'liste non lue')
         + (npfVent.deMemoire[npfVent.niveau] ? ' | grille gardée dans l\'iPad' : '')
         + ' | barbules ' + npfVent.barbules + ' (1 sur ' + npfVent.pas + ') | dessin ' + npfVent.drawMs + ' ms'
         + ' | téléchargements ' + npfVent.downloads + ' (inchangés ' + npfVent.notModified + ') | échecs ' + npfVent.failures
@@ -64128,6 +64006,7 @@ function npfMeteoBarreMaj() {
         message.classList.toggle('npf-meteo-message-erreur', e.messageClasse === 'erreur');
         bloc.classList.toggle('npf-meteo-bloc-avec-message', !!e.message);
         bloc.classList.toggle('npf-meteo-bloc-injoignable', !!e.injoignable);
+        bloc.classList.toggle('npf-meteo-bloc-large', !!e.large);      // v18.35 : jour et modèle du vent prévu
         bloc.setAttribute('aria-label', `${e.nom} ${e.heure}${e.message ? ', ' + e.message : ''} : appui pour le détail`);
     });
     const avant = !barre.hidden;
@@ -64135,6 +64014,7 @@ function npfMeteoBarreMaj() {
     barre.dataset.blocs = String(visibles);
     if (!barre.hidden && (!avant || barre.dataset.nb !== String(visibles))) { barre.dataset.nb = String(visibles); npfMeteoBarrePlacer(); }
     if (npfMeteoBarre.ouvert && etats[npfMeteoBarre.ouvert]) npfMeteoDetailRemplir(etats[npfMeteoBarre.ouvert]);
+    majNpfWx();      // v18.35 : fenêtre « Météo » (src/445)
 }
 
 /* ---------- Placement : au-dessus de la rangée du bas, entre les boutons des colonnes à sa hauteur ---------- */
@@ -64290,11 +64170,14 @@ function npfMeteoDetailControle(el, c) {
     if (!input || input.id !== c.id) {
         el.innerHTML = `<div class="npf-meteo-curseur-libelle"></div>
             <input type="range" class="npf-meteo-curseur" id="${npfMeteoEchapper(c.id)}" min="0" max="${Number(c.max) || 0}" step="1" value="${Number(c.valeur) || 0}" aria-label="${npfMeteoEchapper(c.aria || '')}">
-            <div class="npf-meteo-curseur-bornes"><span>Maintenant</span><span>+${Number(c.max) || 0} h</span></div>
+            <div class="npf-meteo-curseur-bornes"><span>Maintenant</span><span class="npf-meteo-curseur-fin"></span></div>
             <div class="npf-meteo-curseur-etat"></div>`;
         input = el.querySelector('input');
     }
     if (el.hidden) el.hidden = false;
+    /* v18.35 : la fin de la barre change quand les heures ECMWF arrivent. */
+    if (Number(input.max) !== Number(c.max)) input.max = String(c.max);
+    npfMeteoTexte(el.querySelector('.npf-meteo-curseur-fin'), c.fin || '');
     if (Number(input.value) !== Number(c.valeur)) input.value = String(c.valeur);
     if (input.disabled !== !!c.bloque) input.disabled = !!c.bloque;
     npfMeteoTexte(el.querySelector('.npf-meteo-curseur-libelle'), c.libelle || '');
@@ -64789,10 +64672,6 @@ function npfNuagesMajBouton(etat = npfNuagesEtatChoix()) {
     });
 }
 
-/* Appelé par le modèle du panneau (src/340, créé une seule fois) : choix marqué dès la première ouverture. */
-function npfNuagesClasseChoix(id) {
-    return id === npfNuages.choix ? 'active' : '';
-}
 
 function npfNuagesToggle() {
     npfNuages.visible = !npfNuages.visible;
@@ -65404,6 +65283,145 @@ function getNpfVentAnimEtat() {
         voile: { present: !!(A.voile && map.hasLayer(A.voile)), cle: A.voileCle, opacite: A.voile ? A.voile.options.opacity : null,
             images: A.voiles, ms: A.voileMs, enFabrication: !!A.voileTravail }   // v18.22
     };
+}
+/* ==========================================================================
+ * v18.35 — FENÊTRE « MÉTÉO » (bouton « Wx », sous le bouton carte de France)
+ * Les quatre calques météo sortent du panneau des zones (la RTBA y reste). Cette fenêtre ne fait que les commander : leurs règles (âge des
+ * données, messages, nouvel essai) et la barre du bas restent dans src/390 à 440. Les boutons gardent leurs identifiants.
+ * Vent ou foudre allumé : zones SIA et points VFR masqués sur la carte, sauf si « Afficher zones et points VFR » est coché (décoché au départ,
+ * choix gardé). Les réglages de l'œil et du « N » ne sont pas modifiés : tout revient comme avant quand vent et foudre sont éteints.
+ * ========================================================================== */
+const NPF_WX_FORCER_KEY = 'npfWxAfficherZonesV1';
+const npfWx = { forcer: false, attenteAnimation: 0 };
+try { npfWx.forcer = localStorage.getItem(NPF_WX_FORCER_KEY) === '1'; } catch (_) {}
+
+function isNpfSiaMasqueParMeteo() { return !npfWx.forcer && (npfVent.visible || npfFoudre.visible); }
+/* À appeler quand le vent, la foudre ou la case changent. */
+function majNpfSiaMasqueMeteo() {
+    siaMapAirspacesVisible = loadSiaMapAirspacesVisiblePreference() && !isNpfSiaMasqueParMeteo();
+    siaMapVrpVisible = loadSiaMapVrpVisiblePreference() && !isNpfSiaMasqueParMeteo();
+    updateSiaProfileMapZonesToggleButton();
+    updateQuickSiaVrpToggleButton();
+    relireNpfCarteGpuReglages();
+}
+/* Œil ou « N » touché pendant le masquage : dire pourquoi, sans changer le réglage. */
+function refuserNpfSiaBascule() {
+    if (!isNpfSiaMasqueParMeteo()) return false;
+    showNpfInfoBanner('Zones et points VFR masqués par le vent ou la foudre. Pour les voir : « Wx », case « Afficher zones et points VFR ».', { kind: 'info' });
+    return true;
+}
+
+function creerNpfWx() {
+    let f = document.getElementById('npf-wx-modal');
+    if (f) return f;
+    f = document.createElement('div');
+    f.id = 'npf-wx-modal';
+    f.className = 'npf-wx-modal';
+    f.hidden = true;
+    const carte = (id, titre, sous, corps) => `
+        <section class="npf-wx-carte" data-calque="${id}">
+            <div class="npf-wx-tete">
+                <div><h3>${titre}</h3><small>${sous}</small></div>
+                <button type="button" id="sia-filter-${id}" class="npf-wx-inter" role="switch" aria-label="${titre}"><i></i></button>
+            </div>
+            ${corps}
+            <div class="npf-wx-heure" id="npf-wx-heure-${id}"></div>
+        </section>`;
+    f.innerHTML = `
+        <div class="npf-wx-fenetre" role="dialog" aria-modal="true" aria-labelledby="npf-wx-titre">
+            <div class="npf-wx-barre">
+                <h2 id="npf-wx-titre">Météo</h2>
+                <label class="npf-wx-case"><input type="checkbox" id="npf-wx-zones"><span>Afficher zones et points VFR</span></label>
+                <button type="button" id="npf-wx-fermer" aria-label="Fermer">×</button>
+            </div>
+            <div class="npf-wx-grille">
+                ${carte('radar', 'Radar pluie', 'Météo-France', '<div class="npf-wx-boutons"><button type="button" id="npf-wx-radar-anim" class="npf-wx-action"></button></div>')}
+                ${carte('foudre', 'Foudre', '30 dernières minutes', '<div class="npf-wx-compte" id="npf-wx-foudre-compte"></div>')}
+                ${carte('vent', 'Vent', 'AROME', `
+                    <div class="npf-wx-boutons" id="sia-filter-vent-niveaux" role="group" aria-label="Niveau du vent">${NPF_VENT_NIVEAUX.map(n => `<button type="button" class="sia-vent-niveau" data-niveau="${n.id}" title="${n.titre}">${n.id === '10m' ? 'Sol' : n.bouton}</button>`).join('')}</div>
+                    <div class="npf-wx-boutons"><button type="button" id="npf-wx-vent-anim" class="npf-wx-action"></button></div>
+                    <div class="npf-meteo-detail-controle" id="npf-wx-vent-heures" hidden></div>`)}
+                ${carte('nuages', 'Nuages', 'AROME, satellite MTG', `
+                    <div class="npf-wx-boutons" id="sia-filter-nuages-choix" role="group" aria-label="Nuages affichés">${NPF_NUAGES_CHOIX.map(c => `<button type="button" class="sia-nuages-choix" data-choix="${c.id}" title="${c.titre}">${c.bouton}</button>`).join('')}</div>`)}
+                <section class="npf-wx-carte npf-wx-cartes-mf">
+                    <div class="npf-wx-tete"><div><h3>Cartes Météo-France</h3><small>Pas encore de source autorisée</small></div></div>
+                    <div class="npf-wx-boutons"><button type="button" disabled>TEMSI France<small>bientôt</small></button><button type="button" disabled>WINTEM<small>bientôt</small></button></div>
+                </section>
+            </div>
+        </div>`;
+    document.body.appendChild(f);
+    f.addEventListener('click', e => {
+        if (e.target === f || e.target.closest('#npf-wx-fermer')) { fermerNpfWx(); return; }
+        if (e.target.closest('#npf-wx-radar-anim')) { animerNpfWxRadar(); return; }
+        if (e.target.closest('#npf-wx-vent-anim')) { npfVentAnimToggle(); majNpfWx(); return; }
+        setTimeout(majNpfWx, 0);      // interrupteurs, niveaux et choix : traités par chaque calque
+    });
+    f.querySelector('#npf-wx-zones').addEventListener('change', e => {
+        npfWx.forcer = e.target.checked;
+        try { localStorage.setItem(NPF_WX_FORCER_KEY, npfWx.forcer ? '1' : '0'); } catch (_) {}
+        majNpfSiaMasqueMeteo();
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !f.hidden) fermerNpfWx(); });
+    return f;
+}
+/* Radar éteint : il s'allume, et l'animation part dès que ses images sont là (20 s au plus). */
+function animerNpfWxRadar() {
+    clearInterval(npfWx.attenteAnimation);
+    if (npfRadar.visible) { npfRadarTogglePlay(); majNpfWx(); return; }
+    npfRadarToggle();
+    let reste = 40;
+    npfWx.attenteAnimation = setInterval(() => {
+        reste -= 1;
+        const pret = npfRadar.visible && npfRadar.frames.length > 1 && npfRadarLatestUsable() >= 0;
+        if (pret && !npfRadar.playing) npfRadarPlay();
+        if (pret || reste <= 0 || !npfRadar.visible) clearInterval(npfWx.attenteAnimation);
+    }, 500);
+    majNpfWx();
+}
+function ouvrirNpfWx() {
+    const f = creerNpfWx();
+    f.querySelector('#npf-wx-zones').checked = npfWx.forcer;
+    f.hidden = false;
+    npfVentMajBouton();
+    npfNuagesMajBouton();
+    majNpfWx();
+}
+function fermerNpfWx() { const f = document.getElementById('npf-wx-modal'); if (f) f.hidden = true; }
+
+/* Relu à chaque mise à jour de la barre météo (src/420). */
+function majNpfWx() {
+    const etats = npfMeteoEtats(), bouton = document.getElementById('npf-wx-button');
+    if (bouton) bouton.classList.toggle('active', Object.values(etats).some(e => e.visible));
+    const f = document.getElementById('npf-wx-modal');
+    if (!f || f.hidden) return;
+    ['radar', 'foudre', 'vent', 'nuages'].forEach(id => {
+        const e = etats[id], inter = f.querySelector('#sia-filter-' + id), ligne = f.querySelector('#npf-wx-heure-' + id);
+        if (!e) return;
+        inter.classList.toggle('active', e.visible);
+        inter.setAttribute('aria-checked', e.visible ? 'true' : 'false');
+        let texte = 'Éteint', classe = '';
+        if (e.visible) {
+            const sansHeure = /--/.test(e.heure);
+            texte = (sansHeure ? '' : 'Données ' + e.heure) + (e.message ? (sansHeure ? '' : ' · ') + e.message : '');
+            classe = e.messageClasse === 'erreur' || e.etatHeure === 'vieux' ? 'npf-wx-vieux' : sansHeure ? '' : 'npf-wx-ok';
+        }
+        npfMeteoTexte(ligne, texte);
+        ligne.className = 'npf-wx-heure ' + classe;
+    });
+    const anim = (sel, actif, libelle, possible) => { const b = f.querySelector(sel); npfMeteoTexte(b, actif ? '❚❚ Arrêter' : libelle); b.classList.toggle('active', actif); b.disabled = !possible; };
+    anim('#npf-wx-radar-anim', !!etats.radar.lecture, '▶ Animation 1 h', !etats.radar.visible || etats.radar.lecturePossible);
+    anim('#npf-wx-vent-anim', !!etats.vent.lecture, '▶ Particules', etats.vent.visible && etats.vent.lecturePossible);
+    npfMeteoTexte(f.querySelector('[data-calque="vent"] small'), npfVentPositions().length > NPF_VENT_PREVISION_MAX_H + 1 ? 'AROME jusqu’à +24 h, puis ECMWF' : 'AROME');
+    npfMeteoTexte(f.querySelector('#npf-wx-foudre-compte'), etats.foudre.visible ? etats.foudre.compte || '' : '');
+    npfMeteoDetailControle(f.querySelector('#npf-wx-vent-heures'), etats.vent.visible ? { ...etats.vent.detail.curseur, id: 'npf-vent-curseur-wx' } : null);
+}
+
+(function installerNpfWx() {
+    const poser = () => { document.getElementById('npf-wx-button')?.addEventListener('click', e => { e.preventDefault(); ouvrirNpfWx(); }); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', poser, { once: true }); else poser();
+})();
+function getNpfWxDiagLine() {
+    return 'Fenêtre Wx : zones et points VFR ' + (isNpfSiaMasqueParMeteo() ? 'MASQUÉS par le vent ou la foudre' : npfWx.forcer ? 'toujours affichés (case cochée)' : 'selon l’œil et le N');
 }
 /* ==========================================================================
    v18.34 — CARTE NPF-Q400 NG v1 : la seule carte de l'app
@@ -66045,13 +66063,15 @@ function preparerNpfCarteGpuBanc() {
 function appendNpfCarteGpuDiagLines(lines) {
     const S = npfCarteGpu;
     lines.push('');
-    lines.push('################ CARTE NPF-Q400 NG v1 (v18.34) ################');
+    lines.push('################ CARTE NPF-Q400 NG v1 (v18.35) ################');
     lines.push('Carte : ' + NPF_CARTE_NOM + ' (seule carte de l’app) | état : ' + S.etat + ' | ouvertures : ' + S.ouvertures + (S.abandon ? ' | ⚠ ARRÊTÉE après ' + NPF_CARTE_GPU_RELANCES_MAX + ' rechargements' : ''));
     try { lines.push('Mémoire estimée : ' + (S.module && S.etat === 'active' ? S.module.memoire().texte : 'carte pas encore affichée')); } catch (_) {}
     lines.push('Contexte graphique : ' + S.pertes + ' perte(s), ' + S.reprises + ' reprise(s)');
     lines.push('Rechargements après une panne : ' + S.relances.length + (S.relances.length ? ' | ' + S.relances.map(r => new Date(r.a).toLocaleTimeString('fr-FR') + ' ' + r.raison).join(' ; ') : '') + ' | erreurs de dessin : ' + S.erreurs + (S.derniereErreur ? ' (dernière : ' + S.derniereErreur + ')' : ''));
     if (S.etat === 'active') lines.push('Fond : ' + fondNpfCarteGpu().nom + ' | calques : ' + (texteNpfCarteGpuCalques() || 'aucun'));
     lines.push(getNpfContoursDiagLine());
+    lines.push(getNpfNomsCommunesDiagLine());
+    lines.push(getNpfWxDiagLine());
     try { appendNpfCarteGpuTraficLines(lines); } catch (_) {}
     try {
         const m = S.module;
@@ -66254,6 +66274,7 @@ async function ouvrirNpfCarteGpu() {
             lireDalle: lireNpfCarteGpuDalle,
             contours: lireNpfContoursTuile,
             zonesInvisibles: () => isCurrentOfflineOaciMap(),
+        siaMasque: isNpfSiaMasqueParMeteo,      // v18.35
             image: imageNpfCarteGpu,
             texteCalques: texteNpfCarteGpuCalques,
             vueDuPilote: recevoirNpfCarteGpuVue,
@@ -66464,7 +66485,7 @@ function nomNpfCarteGpu(marqueur) {
 }
 function lireNpfCarteGpuCalque(id) {
     const noms = (groupe, visible) => (groupe && visible ? groupe.getLayers().map(nomNpfCarteGpu) : []);
-    if (id === 'communesNoms') return noms(communesLabelsLayer, areCommunesVisible);
+    if (id === 'communesNoms') return npfNomsCommunes.features;      // v18.35 (src/253)
     if (id === 'departementsNoms') return noms(departmentsLabelsLayer, areDepartmentsVisible);
     if (/^rtba/.test(id) && !npfRtba.visible) return [];      // éteint : l'app masque son calque, sans retirer ses tracés
     if (id === 'drones') {

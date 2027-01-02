@@ -1,5 +1,5 @@
 /*
- * NPF-Q400 TEST v18.34 — CARTE NPF-Q400 NG v1 : dessin de la carte (MapLibre, processeur graphique).
+ * NPF-Q400 TEST v18.35 — CARTE NPF-Q400 NG v1 : dessin de la carte (MapLibre, processeur graphique).
  * - Chargée au lancement par src/450_carte_gpu.js. La vue, l'échelle, le suivi et les calculs restent dans l'app (noyau-carte.js) ;
  *   ce module ne fait que DESSINER et rendre les gestes du pilote. Aucune règle de vol n'est ici.
  * - Lectures, images et couches reprises telles quelles des essais validés (v18.04 à v18.33) ;
@@ -9,7 +9,7 @@
  * - PÉLIC, feu, traits, ligne rouge, Feu -> BASE (v18.25) : tracés, étiquettes et états RELUS dans la carte de l'app par
  *   src/450 (mêmes points, mêmes couleurs, mêmes étiquettes) ; ici, seulement leur dessin.
  */
-const APPV = 'v18.34';
+const APPV = 'v18.35';
 const MAPLIBRE_VERSION = '6.17.0';
 const MAPLIBRE_DOSSIER = 'maplibre-6.17.0';
 const MAX_DALLES_CACHE = 100;
@@ -300,7 +300,7 @@ async function preparerFond() {
         return { ok: true };
     }
     const packs = lirePacksNpf();
-    if (!packs.length) return { ok: false, message: 'Aucune carte NPF-Q400 installée sur cet appareil : rien à afficher.' };
+    if (!packs.length) return { ok: false, message: 'Aucune carte NPF-Q400 NG v1 installée sur cet appareil : rien à afficher.' };
     const noms = new Set();
     packs.forEach(p => { noms.add(String(p.name)); if (p.sourceName) noms.add(String(p.sourceName)); });
     const dbNoms = [...new Set(packs.map(p => String(p.dbName || '').trim()).filter(Boolean))];
@@ -315,7 +315,7 @@ async function preparerFond() {
         if (m && !prefixes.includes(m[1])) prefixes.push(m[1]);
         SOURCES.fond.push({ db, nom, packs: noms, prefixes, ext: /\.jpe?g/i.test(exemple) ? 'jpg' : 'png' });
     }
-    if (!SOURCES.fond.length) return { ok: false, message: 'La base de la carte NPF-Q400 est absente ou illisible.' };
+    if (!SOURCES.fond.length) return { ok: false, message: 'La base de la carte NPF-Q400 NG v1 est absente ou illisible.' };
     /* v18.32 — mêmes bornes que la couche de dalles de la carte de l'app. Avant : 7 au moins quand l'app n'avait pas enregistré de minimum, alors que
      * la carte installée contient ses propres dalles pour 50 NM et 100 NM (zooms 6 et 5) : fond perdu à ces échelles. */
     SOURCES.fondMin = Math.max(0, Math.min(13, f.min));
@@ -416,6 +416,8 @@ function lirePreferences(donnees) {
     PREFS.fl115 = prefs[cleFl] === true;
     PREFS.zones = lireLocal(r.cleZonesVisibles || 'npfSiaMapAirspacesVisible_v1') !== 'false';
     PREFS.vrp = lireLocal(r.cleVrpVisibles || 'npfSiaMapVrpVisible_v1') !== 'false';
+    /* v18.35 — vent ou foudre allumé : zones et points VFR masqués par l'app, réglages du pilote inchangés. */
+    if (pont && pont.siaMasque()) { PREFS.zones = false; PREFS.vrp = false; PREFS.cles = PREFS.cles.filter(k => k !== 'dpn:OTHER'); }
     const ensemble = cle => { const v = lireJson(cle, []); return Array.isArray(v) ? v.map(x => String(x || '').trim().toUpperCase()).filter(Boolean) : []; };
     PREFS.desactives = ensemble('disabled_airports');
     PREFS.eau = ensemble('water_airports');
@@ -1279,22 +1281,25 @@ function couchesMeteo(couches, sources) {
     couches.push({ id: 'x-vent', type: 'symbol', source: 'x-vent', layout: { 'icon-image': ['get', 'i'], 'icon-rotate': ['get', 'a'], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
     couchesTraces(couches, sources, ['foudre']);
 }
-/* Codes des départements et noms des communes : texte et tailles de l'app, coin haut gauche sur le point comme chez elle. */
+/* Codes des départements : texte et tailles de l'app, coin haut gauche sur le point comme chez elle.
+ * v18.35 — noms des communes : centrés sur la place calculée (src/253), jamais l'un sur l'autre (les plus peuplées d'abord, rang k), et jamais dessinés
+ * sous le seuil du calque Communes, même avant que l'app ait relu la vue. */
 function couchesNoms(couches, sources) {
-    [['departementsNoms', ['get', 'b'], ['step', ['zoom'], ['literal', [2, 5, 2, 5]], 6, ['literal', [3, 6, 3, 6]], 8, ['literal', [4, 8, 4, 8]], 10, ['literal', [5, 10, 5, 10]]], '#000000'],
-        ['communesNoms', 'boite-commune', [1, 4, 1, 4], '#050505']].forEach(([id, boite, marges, couleur]) => {
+    const poser = (id, minzoom, layout, couleur) => {
         const source = 'x-' + id;
         sources[source] = { type: 'geojson', data: TRACES[id], maxzoom: 12, buffer: 64 };
         couches.push({
-            id: source, type: 'symbol', source,
-            layout: {
-                'text-field': ['get', 't'], 'text-font': POLICE_TEXTE, 'text-size': ['get', 's'], 'text-anchor': 'top-left', 'text-offset': ['get', 'e'], 'text-line-height': 1.05, 'text-max-width': 60,
-                'icon-image': boite, 'icon-text-fit': 'both', 'icon-text-fit-padding': marges, 'symbol-sort-key': ['get', 'k'], 'symbol-z-order': 'source',
-                'text-allow-overlap': true, 'text-ignore-placement': true, 'icon-allow-overlap': true, 'icon-ignore-placement': true
-            },
+            id: source, type: 'symbol', source, minzoom,
+            layout: { 'text-field': ['get', 't'], 'text-font': POLICE_TEXTE, 'text-line-height': 1.05, 'text-max-width': 60, 'icon-text-fit': 'both', 'symbol-sort-key': ['get', 'k'], 'symbol-z-order': 'source', ...layout },
             paint: { 'text-color': couleur }
         });
-    });
+    };
+    poser('departementsNoms', 0, {
+        'text-size': ['get', 's'], 'text-anchor': 'top-left', 'text-offset': ['get', 'e'], 'icon-image': ['get', 'b'],
+        'icon-text-fit-padding': ['step', ['zoom'], ['literal', [2, 5, 2, 5]], 6, ['literal', [3, 6, 3, 6]], 8, ['literal', [4, 8, 4, 8]], 10, ['literal', [5, 10, 5, 10]]],
+        'text-allow-overlap': true, 'text-ignore-placement': true, 'icon-allow-overlap': true, 'icon-ignore-placement': true
+    }, '#000000');
+    poser('communesNoms', 9.5, { 'text-size': ['step', ['zoom'], 10, 12, 11, 14, 12], 'text-anchor': 'center', 'text-padding': 1, 'icon-padding': 1, 'icon-image': 'boite-commune', 'icon-text-fit-padding': [1, 4, 1, 4] }, '#050505');
 }
 export function majCalque(id, donnees) {
     TRACES[id] = donnees || VIDE;

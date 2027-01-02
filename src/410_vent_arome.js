@@ -49,6 +49,12 @@
  * légende en dégradé continu (kt) ; DIAG : version et état du voile.
  * v18.23 (enquête du 07/12/2026 : Météo-France n'a plus publié AROME après le réseau 06Z) : réseau de plus de 12 h ->
  * le bloc de la barre dit « Réseau AROME trop ancien (14 h) » au lieu de « Pas de donnée » (limite de 12 h inchangée).
+ *
+ * v18.35 — jusqu'à +7 JOURS : AROME heure par heure jusqu'à +24 h, puis ECMWF automatiquement (données ouvertes, CC BY 4.0, sans compte ; service
+ * VPS séparé npf-meteo-vent-ecmwf, dossier meteo-vent-ecmwf, mêmes formats de fichiers). Pas de 3 h jusqu'à +6 jours environ, puis 6 h. Maille réelle
+ * 0,25° (28 km nord-sud, 20 km est-ouest), ramenée par le VPS sur la grille AROME. Niveaux : 10 m, FL50 (850 hPa) et FL100 (700 hPa) identiques ;
+ * 2000 ft sol n'existe pas : 925 hPa (environ 2500 ft d'altitude). La barre va de position en position (npfVentPositions) ; sans liste ECMWF (service
+ * pas installé, hors ligne sans copie) elle s'arrête à +24 h, sans erreur.
  */
 const NPF_VENT_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-';
 const NPF_VENT_NIVEAUX = [
@@ -70,7 +76,11 @@ const NPF_VENT_RESEAUX_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/vent-r
 const NPF_VENT_RESEAUX_KEY = 'npfVentReseauxV1';
 /* v18.20 : prévision heure par heure (service VPS npf-meteo-vent 1.1.0) et garde GPS. */
 const NPF_VENT_BASE_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent/';
-const NPF_VENT_PREVISION_MAX_H = 24;
+const NPF_VENT_PREVISION_MAX_H = 24;              // AROME ; au-delà : ECMWF (v18.35)
+const NPF_VENT_ECMWF_URL = 'https://vps-3c305ff2.vps.ovh.net/meteo-vent-ecmwf/';
+const NPF_VENT_ECMWF_MAX_H = 168;
+const NPF_VENT_ECMWF_MAX_AGE_H = 36;              // réseaux 00Z et 12Z, publiés environ 8 h après
+const NPF_VENT_ECMWF_LISTES_KEY = 'npfVentEcmwfListesV1';
 const NPF_VENT_LISTE_AGE_MS = 5 * 60 * 1000;      // liste des heures relue au plus toutes les 5 min
 const NPF_VENT_HEURES_DB = 'NpfVentHeuresDB';     // base séparée : NpfVentDB (v18.16 à v18.19) n'est pas modifiée
 const NPF_VENT_GRILLES_MAX = 30;                  // heures gardées en mémoire (~40 Ko chacune)
@@ -312,7 +322,7 @@ function npfVentBlocEtat(etat = npfVentEtatNiveau()) {
     let message = '', messageClasse = '';
     if (npfVent.injoignable) { message = 'Serveur météo injoignable'; messageClasse = 'erreur'; }
     else if (etat.raison === 'vieux' && Number.isFinite(etat.ageReseauH)) {   // v18.23 : au lieu de « Pas de donnée » (panne Météo-France du 07/12)
-        message = `Réseau AROME trop ancien (${Math.round(etat.ageReseauH)} h)`; messageClasse = 'erreur';
+        message = `Réseau ${etat.modele || 'AROME'} trop ancien (${Math.round(etat.ageReseauH)} h)`; messageClasse = 'erreur';
     }
     else if (prevision && !etat.heure) {   // v18.20
         const charge = etat.raison === 'chargement';
@@ -334,20 +344,22 @@ function npfVentBlocEtat(etat = npfVentEtatNiveau()) {
     npfVent.etatTexte = texte;
     const reseauTxt = etat.reseau ? npfVentHhZ(etat.reseau) + (etat.reseau.getUTCDate() !== new Date().getUTCDate() ? ` (le ${String(etat.reseau.getUTCDate()).padStart(2, '0')})` : '') : '--Z';
     const lignes = [
-        { texte: `Valable ${etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) + (prevision ? ` (prévision +${npfVent.decalageH} h)` : '') : '--Z'} · réseau AROME ${reseauTxt}${etat.reseau ? ' (' + Math.round(etat.ageReseauH) + ' h)' : ''}`, classe: etat.reseau ? (aJour ? 'ok' : 'vieux') : '' },
+        { texte: `Valable ${etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) + (prevision ? ` (prévision +${npfVent.decalageH} h)` : '') : '--Z'} · réseau ${etat.modele || 'AROME'} ${reseauTxt}${etat.reseau ? ' (' + Math.round(etat.ageReseauH) + ' h)' : ''}`, classe: etat.reseau ? (aJour ? 'ok' : 'vieux') : '' },
         { texte: `${etat.doc ? etat.doc.niveauArome : info.titre}` },
-        { texte: `Réseau en vert jusqu'à ${NPF_VENT_RESEAU_FRAIS_H} h, en rouge au-delà ; rien au-delà de ${NPF_VENT_RESEAU_MAX_H} h` }
+        etat.modele === 'ECMWF'
+            ? { texte: `Maille réelle : environ 25 km (AROME : 2,5 km) ; rien au-delà d'un réseau de ${NPF_VENT_ECMWF_MAX_AGE_H} h` }
+            : { texte: `Réseau en vert jusqu'à ${NPF_VENT_RESEAU_FRAIS_H} h, en rouge au-delà ; rien au-delà de ${NPF_VENT_RESEAU_MAX_H} h` }
     ];
     const anime = typeof npfVentAnimActive === 'function' && npfVentAnimActive();
     if (anime) lignes.push({ texte: 'Animation : voile coloré selon la force du vent, particules blanches dans le sens du vent ; au sol seulement' });   // v18.22
     const degrade = anime && typeof npfVentVoileDegrade === 'function' ? npfVentVoileDegrade() : null;   // v18.22 : légende continue
     const heureBloc = etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : (prevision ? npfVentHhZ(new Date(etat.cible)) : '--Z');
     return {
-        visible: npfVent.visible, nom: `Vent ${info.bouton}`, heure: prevision ? `${heureBloc} +${npfVent.decalageH} h` : heureBloc,
+        visible: npfVent.visible, nom: prevision ? info.bouton : `Vent ${info.bouton}`, heure: prevision ? (etat.modele === 'ECMWF' ? `${npfVentJour(etat.cible)}${heureBloc} ECMWF` : `${heureBloc} +${npfVent.decalageH} h AROME`) : heureBloc, large: prevision,      // v18.35 : nom du modèle
         etatHeure: prevision && etat.heure ? 'prevision' : (aJour ? 'ok' : 'vieux'), reseau: reseauTxt,
         echelle: NPF_VENT_CLASSES.map(c => ({ couleur: c.couleur, libelle: c.libelle })), degrade, message, messageClasse, injoignable: npfVent.injoignable,
         lecture: anime, lecturePossible: npfVent.visible && !npfVent.gpsRapide && (anime || !!etat.heure),   // v18.20 : ▶ / ❚❚
-        detail: { titre: `Vent ${info.bouton}`, unite: 'kt', lignes, message: texte, source: 'Météo-France AROME', curseur: npfVentCurseurEtat(etat) }
+        detail: { titre: `Vent ${info.bouton}`, unite: 'kt', lignes, message: texte, source: etat.modele === 'ECMWF' ? 'ECMWF, données ouvertes (CC BY 4.0), modifiées' : 'Météo-France AROME', curseur: npfVentCurseurEtat(etat) }
     };
 }
 
@@ -362,25 +374,69 @@ function npfVentHeureLocale(ms) {
     return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 }
 
+/* ---------- v18.35 : AROME puis ECMWF ---------- */
+function npfVentModele(h = npfVent.decalageH) { return h > NPF_VENT_PREVISION_MAX_H ? 'ECMWF' : 'AROME'; }
+function npfVentAgeMaxH(h) { return npfVentModele(h) === 'ECMWF' ? NPF_VENT_ECMWF_MAX_AGE_H : NPF_VENT_RESEAU_MAX_H; }
+/* Clé des listes et des grilles : une même heure peut exister dans les deux modèles. */
+function npfVentCleListe(niveau, modele) { return modele === 'ECMWF' ? niveau + '|ECMWF' : niveau; }
+/* Positions de la barre de temps, en heures à partir de maintenant. */
+function npfVentPositions() {
+    const p = Array.from({ length: NPF_VENT_PREVISION_MAX_H + 1 }, (_, i) => i), liste = npfVent.prev[npfVentCleListe(npfVent.niveau, 'ECMWF')], h0 = npfVentHeureEnCours();
+    const trop = Date.now() - NPF_VENT_ECMWF_MAX_AGE_H * 3600000;
+    (liste ? liste.heures : []).forEach(h => {
+        const d = (Date.parse(h.valide) - h0) / 3600000;
+        if (d > NPF_VENT_PREVISION_MAX_H && d <= NPF_VENT_ECMWF_MAX_H && Date.parse(h.reseau) >= trop) p.push(d);
+    });
+    return p;
+}
+/* Liste ECMWF du niveau : VPS, sinon dernière copie. Absente ou en échec : AROME seul, sans message (DIAG seulement). */
+async function npfVentPreparerEcmwf(niveau) {
+    const cle = npfVentCleListe(niveau, 'ECMWF');
+    if (npfVent.ecmwfEnCours || npfVent.prevRecuA[cle] && Date.now() - npfVent.prevRecuA[cle] < NPF_VENT_LISTE_AGE_MS) return;
+    npfVent.ecmwfEnCours = true;
+    let gardees = {};
+    try { gardees = JSON.parse(localStorage.getItem(NPF_VENT_ECMWF_LISTES_KEY) || '{}') || {}; } catch (_) {}
+    if (!npfVent.prev[cle] && gardees[niveau] && Array.isArray(gardees[niveau].heures)) npfVent.prev[cle] = gardees[niveau];
+    try {
+        if (navigator.onLine === false) return;
+        const liste = await npfVentRequestListe(niveau, 'ECMWF');
+        npfVent.ecmwfErreur = '';
+        if (!liste) { npfVent.prevRecuA[cle] = Date.now(); return; }
+        gardees[niveau] = liste;
+        try { localStorage.setItem(NPF_VENT_ECMWF_LISTES_KEY, JSON.stringify(gardees)); } catch (_) {}
+    } catch (e) {
+        npfVent.ecmwfErreur = npfMeteoClasserEchec(e).raison;
+    } finally {
+        npfVent.ecmwfEnCours = false;
+        npfVentMajLegende();
+    }
+}
+/* Jour de la semaine devant l'heure quand ce n'est plus aujourd'hui. */
+function npfVentJour(ms) {
+    const d = new Date(ms);
+    return d.toDateString() === new Date().toDateString() ? '' : ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'][d.getDay()] + ' ' + d.getDate() + ' ';
+}
+
 /* État d'une heure de prévision : grille téléchargée (liste 1.1.0), sinon heure du fichier 1.0.1 (jusqu'à +6 h). L'heure
  * visée est TOUJOURS recalculée depuis maintenant (jamais une heure passée présentée comme actuelle). */
 function npfVentEtatPrevision(nowMs = Date.now()) {
     const cible = npfVentHeureEnCours(nowMs) + npfVent.decalageH * 3600000;
     const valide = npfVentIsoHeure(cible);
-    const cle = npfVent.niveau + '|' + valide;
-    const base = { prevision: true, cible, valide, cle };
+    const modele = npfVentModele();
+    const cle = npfVentCleListe(npfVent.niveau, modele) + '|' + valide;
+    const base = { prevision: true, cible, valide, cle, modele };
     let doc = null, heure = null, source = '';
     const g = npfVent.grilles.get(cle);
     if (g) { doc = g.doc; heure = g.heure; source = g.deMemoire ? 'iPad' : 'VPS'; }
     else {
-        const leg = npfVent.docs[npfVent.niveau];
+        const leg = modele === 'AROME' ? npfVent.docs[npfVent.niveau] : null;
         const h = leg && (leg.heures || []).find(x => Date.parse(x.valide) === cible);
         if (h) { doc = leg; heure = h; source = '1.0.1'; }
     }
     if (!heure) return Object.assign(base, { doc: null, heure: null, raison: npfVent.grilleEnCours === cle ? 'chargement' : 'prevision' });
     const reseau = new Date(heure.reseau || doc.reseau);
     const ageReseauH = (nowMs - reseau.getTime()) / 3600000;
-    if (!Number.isFinite(ageReseauH) || ageReseauH > NPF_VENT_RESEAU_MAX_H) return Object.assign(base, { doc, heure: null, reseau, ageReseauH, raison: 'vieux', source });
+    if (!Number.isFinite(ageReseauH) || ageReseauH > npfVentAgeMaxH()) return Object.assign(base, { doc, heure: null, reseau, ageReseauH, raison: 'vieux', source });
     return Object.assign(base, { doc, heure, reseau, ageReseauH, raison: '', source });
 }
 
@@ -388,29 +444,36 @@ function npfVentTextePrevision(etat) {
     const horsLigne = typeof navigator !== 'undefined' && navigator.onLine === false;
     if (etat.heure) return etat.source === 'iPad' ? 'Prévision gardée dans l\'iPad' : '';
     if (etat.raison === 'chargement') return 'Chargement de l\'heure choisie…';
-    if (etat.raison === 'vieux') return `Réseau AROME trop ancien (${Math.round(etat.ageReseauH)} h) : rien affiché`;
+    if (etat.raison === 'vieux') return `Réseau ${etat.modele} trop ancien (${Math.round(etat.ageReseauH)} h) : rien affiché`;
     if (horsLigne) return 'Hors ligne : cette heure n\'a pas été téléchargée, rien affiché';
-    if (npfVent.prevAbsent[npfVent.niveau]) return 'Le serveur ne publie pas encore la prévision au-delà de +6 h : rien affiché';
+    if (etat.modele === 'AROME' && npfVent.prevAbsent[npfVent.niveau]) return 'Le serveur ne publie pas encore la prévision au-delà de +6 h : rien affiché';
     return `Heure non disponible${npfVent.grilleErreur ? ' (' + npfVent.grilleErreur + ')' : ''} : rien affiché`;
 }
 
+function npfVentPositionProche(h, positions = npfVentPositions()) {
+    let k = 0;
+    positions.forEach((p, i) => { if (Math.abs(p - h) < Math.abs(positions[k] - h)) k = i; });
+    return k;
+}
 function npfVentCurseurEtat(etat) {
     const cible = etat.prevision ? etat.cible : npfVentHeureEnCours();
     const n = npfVent.decalageH;
-    const libelle = (n === 0 ? 'Maintenant' : `+${n} h`) + ` · ${npfVentHhZ(new Date(cible))} (${npfVentHeureLocale(cible)} heure locale)`;
+    const positions = npfVentPositions(), loin = positions[positions.length - 1] > NPF_VENT_PREVISION_MAX_H;
+    const libelle = (n === 0 ? 'Maintenant' : `+${n} h`) + ` · ${npfVentJour(cible)}${npfVentHhZ(new Date(cible))} (${npfVentHeureLocale(cible)} heure locale) · ${npfVentModele()}`;
     let etatTexte = '';
     if (npfVent.gpsRapide) etatTexte = `Bloqué en vol (vitesse GPS > ${NPF_VENT_GPS_COUPURE_KT} kt)`;
     else if (etat.prevision && etat.raison === 'chargement') etatTexte = 'Chargement…';
     else if (etat.prevision && !etat.heure) etatTexte = 'Heure non disponible';
-    return { id: 'npf-vent-curseur', valeur: n, max: NPF_VENT_PREVISION_MAX_H, libelle, etat: etatTexte, bloque: npfVent.gpsRapide,
-        aria: 'Heure du vent affichée, de maintenant à +24 h' };
+    return { id: 'npf-vent-curseur', valeur: npfVentPositionProche(n, positions), max: positions.length - 1, fin: loin ? `+${Math.round(positions[positions.length - 1] / 24)} jours (ECMWF après +24 h)` : `+${NPF_VENT_PREVISION_MAX_H} h`, libelle, etat: etatTexte, bloque: npfVent.gpsRapide,
+        aria: 'Heure du vent affichée, de maintenant à ' + (loin ? '+7 jours' : '+24 h') };
 }
 
 /* Curseur bougé : l'affichage suit tout de suite si l'heure est déjà là ; le téléchargement attend que le doigt lâche le
  * curseur (événement « change »), ou 0,8 s sans mouvement. */
-function npfVentChoisirDecalage(n, lache) {
+function npfVentChoisirDecalage(n, lache) {      // n : numéro de la position sur la barre (v18.35)
     if (npfVent.gpsRapide) return;
-    n = Math.max(0, Math.min(NPF_VENT_PREVISION_MAX_H, Math.round(Number(n) || 0)));
+    const positions = npfVentPositions();
+    n = positions[Math.max(0, Math.min(positions.length - 1, Math.round(Number(n) || 0)))];
     if (n === npfVent.decalageH && !lache) return;
     npfVent.decalageH = n;
     npfVent.grilleErreur = '';
@@ -437,25 +500,26 @@ async function npfVentChargerPrevision(raison) {
     if (npfVent.decalageH <= 0 || !npfVent.visible) return false;
     const niveau = npfVent.niveau;
     const valide = npfVentIsoHeure(npfVentHeureEnCours() + npfVent.decalageH * 3600000);
-    const cle = niveau + '|' + valide;
+    const modele = npfVentModele(), cleListe = npfVentCleListe(niveau, modele);
+    const cle = cleListe + '|' + valide;
     if (npfVent.grilleEnCours === cle) return false;
     /* Heure déjà dans le fichier 1.0.1 du niveau (jusqu'à +6 h, même réseau, relu toutes les 10 min) : rien à télécharger. */
     const leg = npfVent.docs[niveau];
-    if (leg && !npfVent.grilles.has(cle) && (leg.heures || []).some(h => h.valide === valide)) return true;
+    if (modele === 'AROME' && leg && !npfVent.grilles.has(cle) && (leg.heures || []).some(h => h.valide === valide)) return true;
     npfVent.grilleEnCours = cle;
     npfVentMajLegende();
     try {
         if (!npfVent.grilles.has(cle)) await npfVentLireHeureMemoire(cle);
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return npfVent.grilles.has(cle);
-        let liste = npfVent.prev[niveau];
-        const age = npfVent.prevRecuA[niveau] ? Date.now() - npfVent.prevRecuA[niveau] : Infinity;
-        if (!liste || age > NPF_VENT_LISTE_AGE_MS || !liste.heures.some(h => h.valide === valide)) liste = await npfVentRequestListe(niveau);
+        let liste = npfVent.prev[cleListe];
+        const age = npfVent.prevRecuA[cleListe] ? Date.now() - npfVent.prevRecuA[cleListe] : Infinity;
+        if (!liste || age > NPF_VENT_LISTE_AGE_MS || !liste.heures.some(h => h.valide === valide)) liste = await npfVentRequestListe(niveau, modele);
         if (!liste) return npfVent.grilles.has(cle);
         const entree = liste.heures.find(h => h.valide === valide);
         if (!entree) { npfVent.grilleErreur = 'pas encore publiée par le serveur'; return npfVent.grilles.has(cle); }
         const g = npfVent.grilles.get(cle);
         if (g && g.heure.reseau === entree.reseau) return true;
-        await npfVentRequestHeure(niveau, entree, liste);
+        await npfVentRequestHeure(niveau, entree, liste, modele);
         npfMeteoNoterSucces(npfVent);
         return true;
     } catch (error) {
@@ -480,23 +544,24 @@ function npfVentFetch(url, cache) {
 }
 
 /* Liste des heures publiées (quelques Ko). HTTP 404 : VPS encore en 1.0.1 (pas une panne). */
-async function npfVentRequestListe(niveau) {
-    const response = await npfVentFetch(`${NPF_VENT_BASE_URL}vent-${encodeURIComponent(niveau)}-heures.json`, 'no-cache');
-    if (response.status === 404) { npfVent.prevAbsent[niveau] = true; npfVent.grilleErreur = ''; return null; }
+async function npfVentRequestListe(niveau, modele = 'AROME') {
+    const cle = npfVentCleListe(niveau, modele);
+    const response = await npfVentFetch(`${modele === 'ECMWF' ? NPF_VENT_ECMWF_URL : NPF_VENT_BASE_URL}vent-${encodeURIComponent(niveau)}-heures.json`, 'no-cache');
+    if (response.status === 404) { npfVent.prevAbsent[cle] = true; npfVent.grilleErreur = ''; return null; }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     let doc;
     try { doc = await response.json(); } catch (_) { throw new Error('réponse non JSON'); }
     if (!doc || doc.version !== 1 || doc.type !== 'vent-heures' || doc.niveau !== niveau || !Array.isArray(doc.heures)) throw new Error('liste des heures non reconnue');
-    npfVent.prev[niveau] = doc;
-    npfVent.prevRecuA[niveau] = Date.now();
-    npfVent.prevAbsent[niveau] = false;
+    npfVent.prev[cle] = doc;
+    npfVent.prevRecuA[cle] = Date.now();
+    npfVent.prevAbsent[cle] = false;
     return doc;
 }
 
 /* Une heure d'un niveau (~33 Ko) : nom de fichier figé (heure + réseau), jamais réécrit par le VPS. */
-async function npfVentRequestHeure(niveau, entree, liste) {
+async function npfVentRequestHeure(niveau, entree, liste, modele = 'AROME') {
     if (!/^vent-[A-Za-z0-9]+-h-\d{10}-r\d{10}\.json$/.test(String(entree.fichier || ''))) throw new Error('nom de fichier non reconnu');
-    const response = await npfVentFetch(NPF_VENT_BASE_URL + entree.fichier, 'default');
+    const response = await npfVentFetch((modele === 'ECMWF' ? NPF_VENT_ECMWF_URL : NPF_VENT_BASE_URL) + entree.fichier, 'default');
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     let a;
     try { a = await response.json(); } catch (_) { throw new Error('réponse non JSON'); }
@@ -504,7 +569,7 @@ async function npfVentRequestHeure(niveau, entree, liste) {
     const n = a.grille.nj * a.grille.ni;
     const [d, f] = await Promise.all([npfVentOctetsZ(a.d), npfVentOctetsZ(a.f)]);
     if (d.length !== n || f.length !== n) throw new Error('grille incomplète');
-    const g = npfVentGrille(niveau, a, liste.niveauArome, d, f, false);
+    const g = npfVentGrille(npfVentCleListe(niveau, modele), a, liste.niveauArome, d, f, false);
     npfVentGarderGrille(g);
     npfVentEnregistrerHeure(g);
     npfVent.prevChargements += 1;
@@ -647,13 +712,10 @@ function npfVentMajBouton(etat = npfVentEtatNiveau()) {
     });
 }
 
-/* Appelé par le modèle du panneau (src/340, créé une seule fois) : niveau choisi marqué dès la première ouverture. */
-function npfVentClasseNiveau(id) {
-    return id === npfVent.niveau ? 'active' : '';
-}
 
 function npfVentToggle() {
     npfVent.visible = !npfVent.visible;
+    majNpfSiaMasqueMeteo();      // v18.35 (src/445)
     if (npfVent.visible) { npfVentChargerMemoire(npfVent.niveau).finally(() => npfVentDessiner()); npfVentRefresh('allumage'); }
     else {
         npfMeteoAnnulerEssai(npfVent);
@@ -670,6 +732,7 @@ function npfVentChoisirNiveau(id) {
     try { localStorage.setItem(NPF_VENT_NIVEAU_KEY, id); } catch (_) {}
     /* Choisir un niveau allume le calque. */
     npfVent.visible = true;
+    majNpfSiaMasqueMeteo();      // v18.35
     npfVent.lastRequestAt = 0;
     npfVentChargerMemoire(id).finally(() => { npfVentDessiner(); if (npfVent.decalageH > 0) npfVentChargerPrevision('niveau ' + id); });
     npfVentRefresh('niveau ' + id);
@@ -723,12 +786,13 @@ function npfVentRefresh(reason, force) {
     if (npfVent.inFlight) return npfVent.inFlight;
     const now = Date.now();
     if (!force && now - npfVent.lastRequestAt < NPF_VENT_MIN_INTERVAL_MS) return Promise.resolve(false);
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) { npfVentDessiner(); return Promise.resolve(false); }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { npfVentPreparerEcmwf(npfVent.niveau); npfVentDessiner(); return Promise.resolve(false); }
     npfVent.lastRequestAt = now;
     const niveau = npfVent.niveau;
     npfVent.inFlight = Promise.all([npfVentRequest(niveau, reason), npfVentRequestReseaux()])
         .then(r => {
             /* v18.18 : après un échec, nouvel essai 30 s / 60 s / 2 min (src/420). */
+            npfVentPreparerEcmwf(npfVent.niveau);      // v18.35
             if (r[0]) npfMeteoNoterSucces(npfVent); else npfMeteoPlanifierEssai(npfVent, () => npfVentRefresh('nouvel essai après échec', true));
             return r[0];
         }).finally(() => {
@@ -803,11 +867,11 @@ function installNpfVent() {
     /* v18.20 : curseur d'heure (détail du bloc Vent, src/420) et garde GPS (au sol seulement). */
     document.addEventListener('input', event => {
         const c = event.target;
-        if (c && (c.id === 'npf-vent-curseur' || c.id === 'npf-vent-curseur-barre')) npfVentChoisirDecalage(c.value);   // v18.21 : + barre de temps
+        if (c && (c.id === 'npf-vent-curseur' || c.id === 'npf-vent-curseur-barre' || c.id === 'npf-vent-curseur-wx')) npfVentChoisirDecalage(c.value);   // v18.21 : + barre de temps
     });
     document.addEventListener('change', event => {
         const c = event.target;
-        if (c && (c.id === 'npf-vent-curseur' || c.id === 'npf-vent-curseur-barre')) npfVentChoisirDecalage(c.value, true);   // doigt levé : téléchargement
+        if (c && (c.id === 'npf-vent-curseur' || c.id === 'npf-vent-curseur-barre' || c.id === 'npf-vent-curseur-wx')) npfVentChoisirDecalage(c.value, true);   // doigt levé : téléchargement
     });
     setInterval(() => { try { npfVentSurveillerGps(); } catch (_) {} }, 1000);
     document.addEventListener('visibilitychange', () => {
@@ -823,7 +887,10 @@ function installNpfVent() {
     let derniereHeure = npfVentHeureEnCours();
     setInterval(() => {
         const h = npfVentHeureEnCours();
-        if (h !== derniereHeure) { derniereHeure = h; if (npfVent.visible) { npfVentDessiner(); if (npfVent.decalageH > 0) npfVentChargerPrevision('heure suivante'); } }
+        if (h !== derniereHeure) {
+            /* v18.35 : ECMWF n'a pas toutes les heures : l'heure choisie reste la même, elle se rapproche. */
+            if (npfVent.decalageH > NPF_VENT_PREVISION_MAX_H) npfVent.decalageH = Math.max(0, npfVent.decalageH - Math.round((h - derniereHeure) / 3600000));
+            derniereHeure = h; if (npfVent.visible) { npfVentDessiner(); if (npfVent.decalageH > 0) npfVentChargerPrevision('heure suivante'); } }
         else if (npfVent.visible) { npfVentMajLegende(); npfVentMajBouton(); }
     }, 60000);
     return true;
@@ -885,8 +952,8 @@ function getNpfVentDiagLine() {
     const reseaux = npfVentReseauxNiveaux().map(r => r.niveau + ' ' + (r.reseau
         ? npfVentHhZ(new Date(r.reseau)) + ' (' + Math.round(r.ageH) + ' h, ' + (r.aJour ? 'à jour' : 'VIEUX') + (r.source === 'iPad' ? ', iPad' : '') + ')'
         : '—')).join(' · ');
-    const A = typeof npfVentAnim !== 'undefined' ? npfVentAnim : null;
-    return 'VENT (v18.23) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
+    const A = typeof npfVentAnim !== 'undefined' ? npfVentAnim : null, E = npfVent.prev[npfVentCleListe(npfVent.niveau, 'ECMWF')];
+    return 'VENT (v18.35) : ' + (npfVent.visible ? 'ON' : 'OFF') + ' | niveau ' + npfVent.niveau
         + (doc ? ' (' + doc.niveauArome + ')' : '')
         + ' | réseau ' + (etat.reseau ? npfVentHhZ(etat.reseau) + ' (' + Math.round(etat.ageReseauH) + ' h)' : '—')
         + ' | heure affichée ' + (etat.heure ? npfVentHhZ(new Date(etat.heure.valide)) : 'aucune' + (etat.raison ? ' (' + etat.raison + ')' : ''))
@@ -901,6 +968,7 @@ function getNpfVentDiagLine() {
         + ' | prévision : ' + (npfVent.prevAbsent[npfVent.niveau] ? 'non publiée par le VPS (1.0.1)' : (npfVent.prev[npfVent.niveau] ? npfVent.prev[npfVent.niveau].heures.length + ' h publiées' : 'liste non lue'))
         + ', ' + npfVent.prevChargements + ' heure(s) téléchargée(s) (' + Math.round(npfVent.prevOctets / 1024) + ' Ko), ' + npfVent.grilles.size + ' en mémoire'
         + (npfVent.grilleErreur ? ' (dernier : ' + npfVent.grilleErreur + ')' : '')
+        + ' | ECMWF : ' + (E ? E.heures.length + ' h listées, réseau ' + String(E.reseau).slice(8, 13) + 'Z' : npfVent.ecmwfErreur ? 'liste non lue (' + npfVent.ecmwfErreur + ')' : npfVent.prevAbsent[npfVentCleListe(npfVent.niveau, 'ECMWF')] ? 'pas installé sur le VPS (AROME seul)' : 'liste non lue')
         + (npfVent.deMemoire[npfVent.niveau] ? ' | grille gardée dans l\'iPad' : '')
         + ' | barbules ' + npfVent.barbules + ' (1 sur ' + npfVent.pas + ') | dessin ' + npfVent.drawMs + ' ms'
         + ' | téléchargements ' + npfVent.downloads + ' (inchangés ' + npfVent.notModified + ') | échecs ' + npfVent.failures

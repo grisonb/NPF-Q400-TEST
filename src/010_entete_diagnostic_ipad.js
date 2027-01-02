@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.34';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.35';
 
 
 /*
@@ -2242,7 +2242,7 @@ function appendNpfDiagV1746HeaderLines(lines) {
     /* v17.65 — téléchargement de la carte NPF-Q400 depuis le serveur ; v17.66 : toutes les sections. */
     const serverSections = typeof NPF_SERVER_MAPS !== 'undefined'
         ? Object.keys(NPF_SERVER_MAPS).map(id => ({ id, ...NPF_SERVER_MAPS[id] }))
-        : [{ id: 'npf-q400', nom: 'Carte NPF-Q400', stateKey: 'npfServerMapDownloadV1', logKey: 'npfServerMapDownloadLogV1' }];
+        : [{ id: 'npf-q400', nom: 'Carte NPF-Q400 NG v1', stateKey: 'npfServerMapDownloadV1', logKey: 'npfServerMapDownloadLogV1' }];
     serverSections.forEach(section => {
         let serverMapLog = null;
         let serverMapState = null;
@@ -2260,7 +2260,7 @@ function appendNpfDiagV1746HeaderLines(lines) {
             try { memorise = !!localStorage.getItem('npfDocFdfCodeV1'); } catch (_) {}
             codeText = ' · code mémorisé : ' + (memorise ? 'oui' : 'non');
         }
-        lines.push('Téléchargement ' + (section.id === 'npf-q400' ? 'carte NPF-Q400' : section.nom) + ' (serveur) : ' + stateText
+        lines.push('Téléchargement ' + (section.id === 'npf-q400' ? 'carte NPF-Q400 NG v1' : section.nom) + ' (serveur) : ' + stateText
             + ' · commencé ' + formatNpfDiagClock(serverMapLog.startedAt)
             + ' · ' + (section.type === 'fichier' ? 'version ' : 'carte ') + (serverMapLog.versionCarte || '?')
             + ' · écran allumé : ' + (serverMapLog.wakeLock || '—') + codeText);

@@ -3275,9 +3275,13 @@ function refreshTrafficButtonState(count = null) {
     );
     button.classList.toggle('traffic-state-idle', !showTrafficLayer);
     button.disabled = false;
-    button.title = isTrafficLoading
-        ? `Chargement SafeSky… — ${getTrafficSettingsSummary()}`
-        : `SafeSky — afficher/masquer le trafic indicatif — appui long : filtres — ${getTrafficSettingsSummary()}`;
+    button.title = `Trafic : Moyens Nationaux et SafeSky — SafeSky ${showTrafficLayer ? 'affiché' : 'masqué'} — ${getTrafficSettingsSummary()}`;
+    const bascule = document.getElementById('npf-safesky-bascule');      // v18.35 : fenêtre « Trafic »
+    if (bascule) {
+        bascule.textContent = showTrafficLayer ? 'Désactiver' : 'Activer';
+        bascule.classList.toggle('active', showTrafficLayer);
+        document.getElementById('npf-safesky-etat').textContent = !showTrafficLayer ? 'masqué' : lastTrafficError ? 'pas de réponse' : hasSuccessfulTrafficConnection ? 'affiché' : 'chargement…';
+    }
 
     if (countEl) {
         const nonTrackedCount = Math.max(

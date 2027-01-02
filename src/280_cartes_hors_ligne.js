@@ -1173,14 +1173,14 @@ function getOfflineMapGroupDisplayName(groupName) {
     }
     if (!name || !isNpfOfflinePackSelection([name])) return name;
     if (getOfflineGroupTileFormat(name) !== NPF_OFFLINE_TILE_FORMAT_RAW) {
-        return 'Carte NPF-Q400 (ancienne, lente)';
+        return NPF_CARTE_NOM + ' (ancienne, lente)';
     }
     const rawNpfGroups = groupInstalledMapPacks(getInstalledMapPacksSafe())
         .map(group => String(group.name))
         .filter(groupNameItem => isNpfOfflinePackSelection([groupNameItem])
             && getOfflineGroupTileFormat(groupNameItem) === NPF_OFFLINE_TILE_FORMAT_RAW);
-    if (rawNpfGroups.length > 1 && /_B$/.test(name)) return 'Carte NPF-Q400 (B)';
-    return 'Carte NPF-Q400';
+    if (rawNpfGroups.length > 1 && /_B$/.test(name)) return NPF_CARTE_NOM + ' (B)';
+    return NPF_CARTE_NOM;
 }
 
 function formatNpfStorageSizeForUser(bytes) {
@@ -3424,7 +3424,7 @@ const NPF_SERVER_MAPS = {
     'npf-q400': {
         type: 'tuiles',
         avecNoms: true,
-        nom: 'Carte NPF-Q400',
+        nom: 'Carte NPF-Q400 NG v1',
         manifestUrl: `${NPF_SERVER_BASE_URL}npf-q400-v11/manifest.json`,
         format: 'npf-q400-carte-v2',
         groupName: 'NPF_France',
@@ -3432,9 +3432,9 @@ const NPF_SERVER_MAPS = {
         stateKey: 'npfServerMapDownloadV1',
         logKey: 'npfServerMapDownloadLogV1',
         ui: 'npf-map-download',
-        libelle: 'Télécharger la carte NPF-Q400',
-        libelleReprise: 'Reprendre le téléchargement de la carte NPF-Q400',
-        ancienne: 'l\'ancienne carte NPF-Q400',
+        libelle: 'Télécharger la carte NPF-Q400 NG v1',
+        libelleReprise: 'Reprendre le téléchargement de la carte NPF-Q400 NG v1',
+        ancienne: 'l\'ancienne carte NPF-Q400 NG v1',
         /* ‑ : trait d'union insécable, « NPF-Q400 » jamais coupé en fin de ligne.
          * v17.80 — taille réelle lue dans le manifeste (avant : « 2,7 Go » figé). */
         confirmation: manifest => getNpfCarteSuperposee(manifest)
@@ -3699,7 +3699,7 @@ function refreshNpfServerMapDownloadButton(mapId = null) {
             : `${cfg.nom} : la version déjà installée reste utilisée tant qu'il n'est pas terminé.`;
         showNpfServerMapProgress(
             cfg.id === 'npf-q400'
-                ? `Téléchargement interrompu au morceau ${next} sur ${total} (${percent} %). Pas de carte NPF-Q400 hors ligne tant qu'il n'est pas terminé.`
+                ? `Téléchargement interrompu au morceau ${next} sur ${total} (${percent} %). Pas de carte NPF-Q400 NG v1 hors ligne tant qu'il n'est pas terminé.`
                 : `Téléchargement interrompu au morceau ${next} sur ${total} (${percent} %). ${absent}`,
             percent,
             { advice: false, error: true },
@@ -4810,7 +4810,7 @@ async function runNpfCarteMaj() {
     const cfg = getNpfServerSection('npf-q400');
     if (npfServerMapDownloadRunning) return;
     if (isZipImportRunning) {
-        alert('Un import est déjà en cours. Attends la fin avant de mettre à jour la carte NPF-Q400.');
+        alert('Un import est déjà en cours. Attends la fin avant de mettre à jour la carte NPF-Q400 NG v1.');
         return;
     }
     let manifest;
@@ -4825,7 +4825,7 @@ async function runNpfCarteMaj() {
     const plan = onNpfCarteManifestRead(manifest) || { etat: 'complet', raison: 'manifeste illisible' };
     if (plan.etat === 'à jour') {
         writeNpfCarteMajState(null);
-        showNpfServerMapProgress('La carte NPF-Q400 est déjà à jour.', 100, { advice: false, error: false }, cfg);
+        showNpfServerMapProgress('La carte NPF-Q400 NG v1 est déjà à jour.', 100, { advice: false, error: false }, cfg);
         refreshNpfServerMapDownloadButton('npf-q400');
         return;
     }
@@ -4914,11 +4914,11 @@ async function runNpfCarteMaj() {
         const minutes = Math.max(1, Math.round((Date.now() - Number(state.startedAt || Date.now())) / 60000));
         addNpfServerMapLogEvent(`mise à jour terminée et vérifiée : ${count} tuiles + ${countNoms} tuiles de noms, ${minutes} min`, {}, cfg);
         releaseNpfServerMapWakeLock();
-        showNpfServerMapProgress(`100 % — carte NPF-Q400 mise à jour et vérifiée (${order.length} morceau${order.length > 1 ? 'x' : ''}).`, 100, { advice: false }, cfg);
+        showNpfServerMapProgress(`100 % — carte NPF-Q400 NG v1 mise à jour et vérifiée (${order.length} morceau${order.length > 1 ? 'x' : ''}).`, 100, { advice: false }, cfg);
         npfServerMapDownloadRunning = false;
         npfServerSectionRunningId = '';
         isZipImportRunning = false;
-        reloadAfterOfflinePackChange('Carte NPF-Q400 mise à jour. Rechargement de la carte…');
+        reloadAfterOfflinePackChange('Carte NPF-Q400 NG v1 mise à jour. Rechargement de la carte…');
     } catch (error) {
         const message = error && error.message ? error.message : String(error);
         addNpfServerMapLogEvent(`mise à jour arrêtée : ${message}`, {}, cfg);

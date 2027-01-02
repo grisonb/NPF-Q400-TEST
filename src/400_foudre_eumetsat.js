@@ -201,6 +201,7 @@ function npfFoudreUpdateButton() {
 
 function npfFoudreToggle() {
     npfFoudre.visible = !npfFoudre.visible;
+    majNpfSiaMasqueMeteo();      // v18.35 (src/445)
     if (!npfFoudre.visible) npfMeteoAnnulerEssai(npfFoudre);
     npfFoudreApply();
     if (npfFoudre.visible) npfFoudreRefresh('allumage');

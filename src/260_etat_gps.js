@@ -1864,6 +1864,9 @@ function updateNearestCommuneDisplay(lat, lon) {
         nearestDisplay.style.display = 'flex';
         nearestDisplay.className = extraClass ? `nearest-commune-display ${extraClass}` : 'nearest-commune-display';
         nearestDisplay.innerHTML = html;
+        /* v18.35 — nom long : texte plus petit, la poignée avec l'échelle reste au milieu (style.css). */
+        const n = (nearestDisplay.querySelector('b')?.textContent || '').length;
+        nearestDisplay.dataset.long = n > 30 ? '2' : n > 20 ? '1' : '0';
     };
 
     const enrichCommuneForDisplay = (commune) => {

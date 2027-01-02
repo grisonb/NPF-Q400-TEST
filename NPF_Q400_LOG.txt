@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 02/01/2027
-Version de travail actuelle : TEST v18.34
+Version de travail actuelle : TEST v18.35
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -691,8 +691,13 @@ NON IMPLÉMENTÉ / OUVERT :
   plus de rendu du trafic à chaque commune ; mode allégé après une ouverture ratée et trace de chaque ouverture (src/025) ; données SIA de la carte
   GPU jamais fabriquées pendant l'ouverture. POUSSÉE le 01/01/2027 (42d5881) ; VALIDÉE sur iPad le 02/01/2027 (DIAG 09:30).
 - v18.34 : ÉTAPE 8, « Carte NPF-Q400 NG v1 » seule carte de l'app, Leaflet retiré ; échelle NM dans la poignée du bas, toucher de la poignée = boutons
-  masqués ; bandeau BINGO entier sur PC ; contours des communes détaillés (IGN ADMIN EXPRESS, src/252), un seul nom par commune. COMMIT LOCAL,
-  NON POUSSÉE ; À MESURER sur iPad. Fichier des communes : PRÊT, NON INSTALLÉ sur le VPS.
+  masqués ; bandeau BINGO entier sur PC ; contours des communes détaillés (IGN ADMIN EXPRESS, src/252), un seul nom par commune. POUSSÉE
+  le 02/01/2027 (3ad066a) ; essayée sur iPad le 02/01/2027 (12:20 à 12:46) : carte et contours détaillés en marche. Fichier des communes INSTALLÉ
+  sur le VPS le 02/01/2027.
+- v18.35 : noms des communes dans leur contour, sans chevauchement, effacés au dézoom (src/253, data/noms-communes.bin) ; nom « Carte NPF-Q400 NG v1 »
+  partout ; poignée et échelle au milieu ; SafeSky et Moyens Nationaux dans une fenêtre « Trafic » ; bouton « Wx » et fenêtre « Météo » (src/445) ;
+  zones et points VFR masqués quand vent ou foudre allumé ; vent ECMWF jusqu'à +7 jours (src/410). COMMIT LOCAL, NON POUSSÉE ; À MESURER sur iPad.
+  Service VPS npf-meteo-vent-ecmwf 1.0.0 : PRÊT, NON INSTALLÉ. TEMSI et WINTEM : « bientôt », NON IMPLÉMENTÉ.
 - v18.02 : bouton Moyens Nationaux : contour VERT dès que la session est connectée (même sans appareil détecté, même calque
   masqué OFF) ; ROUGE sans session, ou calque affiché quand la dernière demande de positions a échoué (réseau, hors ligne,
   « service indisponible »), puis vert dès la demande suivante réussie (demande de Bastien du 19/11). À MESURER sur iPad ;
@@ -2593,6 +2598,58 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
+================================================================================
+VERSION TEST v18.35 — NOMS DES COMMUNES ; FENÊTRE « MÉTÉO » (Wx) ; FENÊTRE « TRAFIC » ; VENT SUR 7 JOURS ; POIGNÉE AU MILIEU
+================================================================================
+Base fonctionnelle : v18.34 (commit 3ad066a, poussée le 02/01/2027). Seule la TEST change. sia.js, formules et calculs : INCHANGÉS. Moteur de tuiles :
+lecture inchangée (un seul message renommé dans src/100). Service worker : sw-v18-35_meteo-wx-noms-communes.
+
+0. CONTEXTE
+- v18.34 poussée le 02/01/2027 (3ad066a) ; GitHub Pages vérifié (11 fichiers identiques au dépôt). Contours des communes installés sur le VPS le
+  02/01/2027 (18 morceaux, 33 Mo, édition du 15/12/2026) et bien téléchargés sur l'iPad.
+- Essai iPad du 02/01/2027 (12:20 à 12:46) : la carte NG v1 fonctionne. Défauts vus : noms des communes (dézoom, chevauchement, absents ou sur une
+  limite), ancien nom « NPF Q400 » de la carte, poignée décalée à gauche par un nom long dans « Survolée ».
+- Toujours ouverts : essai long AVANT v2027.1 (NON FAIT) ; plafond d'avions (150) À DÉCIDER ; trois VRP de Valence et fréquences CTR À REVOIR (eAIP).
+
+1. NOMS DES COMMUNES (src/253 nouveau, data/noms-communes.bin nouveau, carte-gpu.js)
+- Cause au dézoom : sous l'échelle des communes, l'app vidait sa propre liste sans le dire à la carte NG, et ce calque n'avait pas d'échelle minimale :
+  les derniers noms restaient. Corrigé aux deux endroits.
+- Cause des chevauchements : calque réglé pour tout dessiner, même l'un sur l'autre. Désormais aucun chevauchement entre noms, plus peuplée d'abord.
+- Cause des noms absents ou sur une limite : point pris au centre du RECTANGLE de la commune, texte écrit vers la droite à partir de ce point, communes au
+  centre hors écran ignorées, liste plafonnée. Désormais : bourg principal si le nom y tient dans le contour, sinon meilleur point intérieur (calculé
+  une fois, 957 Ko, gardé hors ligne) ; commune coupée par le bord : nom dans la partie visible si la place suffit. Noms entiers.
+- Fond V11 seulement, échelle d'affichage inchangée (environ 4,5 NM et moins). Paris, Lyon, Marseille : un seul nom (plus d'arrondissement).
+- Un nom serré contre un voisin plus peuplé peut manquer de 2 à 5 NM ; il revient en zoomant. Les noms des terrains restent sous ceux des communes, comme avant.
+2. NOM DE LA CARTE : « Carte NPF-Q400 NG v1 » dans Cartes Offline (liste, téléchargement, reprise, mise à jour, suppression), choix du fond, messages
+   (carte absente, réveil hors ligne) et DIAG (src/010, 100, 280, 285, index.html, carte-gpu.js). Le nom de l'app reste « NPF-Q400 TEST ».
+3. POIGNÉE : toujours au milieu, trait de 110 px inchangé. « Survolée » se limite à la place à droite : texte plus petit puis 2 lignes. Cause trouvée aux
+   essais en portrait : ancienne largeur minimale de 360 px, retirée. Téléphone : « Survolée » passe au-dessus de la poignée.
+4. FENÊTRE « TRAFIC » (src/130, 140, 180) : le bouton SafeSky l'ouvre ; Moyens Nationaux en haut, SafeSky dessous. Bouton et menu Moyens Nationaux de la
+   colonne retirés ; compteurs sur le bouton SafeSky. Code du jour, session jusqu'à minuit, OFF masque sans déconnecter : INCHANGÉS.
+5. BOUTON « Wx » ET FENÊTRE « MÉTÉO » (src/445 nouveau) : radar, foudre, vent, nuages en 2 × 2, heure des données verte ou orange, cartes Météo-France.
+   La météo sort du panneau des zones ; la RTBA y reste. Barre du bas, prévisions et messages gardés.
+6. VENT OU FOUDRE ALLUMÉ : zones SIA et points VFR masqués, sauf case « Afficher zones et points VFR » (décochée par défaut, état gardé). Les réglages du
+   pilote ne sont pas modifiés ; tout revient à l'extinction. La RTBA, les terrains, les PÉLIC, le feu et le trafic restent. Les points SIA classés
+   « autres » (11 en France, ex. NH-NE à Carpentras) sont masqués avec les points VFR ; les points de terrains (ADHP) restent.
+7. TEMSI FRANCE ET WINTEM — NON IMPLÉMENTÉ, boutons grisés « bientôt ». La source de la BFG passe par un robot connecté à un compte AEROWEB : interdit
+   par la règle de Bastien. Aucune source ouverte trouvée (data.gouv.fr, aviationweather.gov). Piste : autorisation écrite de Météo-France. À DÉCIDER.
+8. VENT SUR 7 JOURS : AROME jusqu'à +24 h, puis ECMWF (données ouvertes CC-BY-4.0, sans compte) jusqu'à +168 h, modèle écrit à côté de l'heure. Maille
+   0,25° (environ 28 km nord-sud, 20 km est-ouest). Sol = 10 m ; 2000 ft = 925 hPa (environ 2 500 ft d'altitude, pas au-dessus du sol) ;
+   FL50 = 850 hPa ; FL100 = 700 hPa. VPS : environ 450 à 500 Mo lus par jour. iPad : environ 22 Ko par heure affichée.
+   Service npf-meteo-vent-ecmwf 1.0.0 : PRÊT, NON INSTALLÉ ; d'ici là l'app reste sur AROME seul, sans erreur.
+
+ESSAIS (PC, faux serveurs locaux ; aucun appel au vrai VPS, NAS, SafeSky ni Météo-France)
+- essais-rapides.sh (v135), complété pour les points 1 à 8 : 356/356 OK, 34 parties, 11 min (Chrome et WebKit, paysage et portrait). FdS / GAAR, code
+  Trafic Moyens Nationaux, AIRAC 13/26 inclus. Mise à jour v18.34 -> v18.35 par le vrai service worker puis ouverture hors ligne : 12/12.
+- Défaut trouvé par cet essai et corrigé avant livraison : trois fichiers de la carte portaient encore « v18.34 » en tête, le service worker refusait donc
+  la mise à jour. La suite contrôle désormais ces en-têtes avant de commencer.
+- Captures avant / après sur la vraie carte V11 (Lagnieu, Die, Lyon ; 0,8, 2, 3, 5, 11 et 56 NM).
+- Service ECMWF contre une fausse source : 12/12 ; lu une seule fois sur une vraie échéance publique pour vérifier le format.
+
+À MESURER sur iPad : noms des communes à 0,8, 2, 3, 5, 11 et 56 NM ; poignée en paysage et portrait ; fenêtres Trafic et Météo ; masquage avec le vent ;
+vent au-delà de +24 h (après installation du service).
+
+
 ================================================================================
 
 VERSION TEST v18.34 — ÉTAPE 8 : « CARTE NPF-Q400 NG v1 » SEULE CARTE ; ÉCHELLE DANS LA POIGNÉE ; CONTOURS DES COMMUNES DÉTAILLÉS ; ESSAIS EN UNE COMMANDE

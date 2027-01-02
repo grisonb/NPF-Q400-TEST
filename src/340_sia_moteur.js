@@ -90,6 +90,7 @@ function updateQuickSiaVrpToggleButton() {
 }
 
 function setSiaMapVrpVisible(visible) {
+    if (refuserNpfSiaBascule()) return;      // v18.35 : masqués par le vent ou la foudre (src/445)
     const next = visible !== false;
     saveSiaMapVrpVisiblePreference(next);
     if (siaMapVrpVisible === next) {
@@ -549,6 +550,7 @@ function updateSiaProfileMapZonesToggleButton() {
 }
 
 function setSiaMapAirspacesVisible(visible) {
+    if (refuserNpfSiaBascule()) return;      // v18.35 : masqués par le vent ou la foudre (src/445)
     const next = visible !== false;
     saveSiaMapAirspacesVisiblePreference(next);
     if (siaMapAirspacesVisible === next) {
@@ -1023,50 +1025,17 @@ function ensureSiaFilterModal() {
                         title="Afficher ou masquer la coupe verticale des espaces devant l'avion">
                     PROFIL ESPACES
                 </button>
-                <!-- v18.14 — calque foudre EUMETSAT (src/400) : à gauche du RADAR, éteint au lancement. -->
-                <button type="button" id="sia-filter-foudre" aria-pressed="false" title="Afficher les éclairs des 30 dernières minutes (EUMETSAT)">
-                    <span class="sia-filter-foudre-titre">FOUDRE OFF</span>
-                    <span class="sia-filter-foudre-heure">EUMETSAT</span>
-                </button>
-                <!-- v18.12 — calque radar Météo-France (src/390) : à gauche du RTBA, éteint au lancement. -->
-                <button type="button" id="sia-filter-radar" aria-pressed="false" title="Afficher le radar de pluie (Météo-France)">
-                    <span class="sia-filter-radar-titre">RADAR OFF</span>
-                    <span class="sia-filter-radar-heure">Météo-France</span>
-                </button>
                 <!-- v18.08 — réseau RTBA (src/370) : tout à droite de la 1re ligne (la case FL115 prend toute la ligne suivante), piloté seulement par ce bouton (ni « Tout afficher »
                      ni « Tout masquer ») ; allumé à chaque lancement. -->
                 <button type="button" id="sia-filter-rtba" class="active" aria-pressed="true" title="Masquer le réseau RTBA">
                     <span class="sia-filter-rtba-titre">RTBA ON</span>
                     <span class="sia-filter-rtba-heure">—</span>
                 </button>
-                <!-- v18.16 — calque vent AROME (src/410) : la 1re ligne est pleine, VENT et son sélecteur de niveau ouvrent la
-                     2e ligne, à gauche de la case FL115 (boutons existants inchangés) ; éteint au lancement. -->
-                <span class="sia-filter-saut-ligne" aria-hidden="true"></span>
-                <div id="sia-filter-vent-groupe" class="sia-filter-vent-groupe">
-                    <button type="button" id="sia-filter-vent" aria-pressed="false" title="Afficher le vent AROME (Météo-France) pour l'heure en cours">
-                        <span class="sia-filter-vent-titre">VENT OFF</span>
-                        <span class="sia-filter-vent-heure">AROME</span>
-                    </button>
-                    <div id="sia-filter-vent-niveaux" class="sia-filter-vent-niveaux" role="group" aria-label="Niveau du vent">
-                        ${(typeof NPF_VENT_NIVEAUX !== 'undefined' ? NPF_VENT_NIVEAUX : []).map(n => `<button type="button" class="sia-vent-niveau ${typeof npfVentClasseNiveau === 'function' ? npfVentClasseNiveau(n.id) : ''}" data-niveau="${n.id}" title="${n.titre}">${n.bouton}</button>`).join('')}
-                    </div>
-                </div>
                 <label class="sia-filter-altitude-option"
                        title="Masquer les zones dont le plancher est au FL115 / 11 500 ft ou au-dessus">
                     <input type="checkbox" id="sia-filter-hide-above-fl115">
                     <span>Masquer zones &gt; FL115</span>
                 </label>
-                <!-- v18.19 — calque nuages (src/430) : NUAGES et son sélecteur ouvrent une 3e ligne (VENT et la case FL115 restent sur
-                     la 2e ligne, inchangés) ; éteint au lancement ; le dernier choix est gardé sur l'appareil. -->
-                <div id="sia-filter-nuages-groupe" class="sia-filter-nuages-groupe">
-                    <button type="button" id="sia-filter-nuages" aria-pressed="false" title="Afficher les nuages (AROME Météo-France, satellite MTG EUMETSAT) pour l'heure en cours">
-                        <span class="sia-filter-nuages-titre">NUAGES OFF</span>
-                        <span class="sia-filter-nuages-heure">AROME · MTG</span>
-                    </button>
-                    <div id="sia-filter-nuages-choix" class="sia-filter-nuages-choix" role="group" aria-label="Nuages affichés">
-                        ${(typeof NPF_NUAGES_CHOIX !== 'undefined' ? NPF_NUAGES_CHOIX : []).map(c => `<button type="button" class="sia-nuages-choix ${typeof npfNuagesClasseChoix === 'function' ? npfNuagesClasseChoix(c.id) : ''}" data-choix="${c.id}" title="${c.titre}">${c.bouton}</button>`).join('')}
-                    </div>
-                </div>
             </div>
             <div id="sia-filter-sections" class="sia-filter-sections">
                 <div class="sia-filter-loading">Chargement des données SIA…</div>

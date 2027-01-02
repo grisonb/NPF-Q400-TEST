@@ -128,11 +128,11 @@ async function refreshNpfMapInstalledStatus({ checkServer = false } = {}) {
     const latest = readNpfJsonStorage(NPF_SERVER_MAP_LATEST_KEY, null);
     const lignes = [];
     if (!carte) {
-        lignes.push('Carte NPF-Q400 installée : aucune.');
+        lignes.push('Carte NPF-Q400 NG v1 installée : aucune.');
     } else {
         const version = carte.version || (carte.origine === 'import' ? 'import manuel (ZIP)' : 'version inconnue');
         const taille = carte.sizeBytes > 0 ? `, ${formatNpfStorageSizeForUser(carte.sizeBytes)}` : '';
-        lignes.push(`Carte NPF-Q400 — ${version}${taille}${carte.avecNoms ? '' : ' (noms des communes imprimés dans la carte)'}.`);
+        lignes.push(`Carte NPF-Q400 NG v1 — ${version}${taille}${carte.avecNoms ? '' : ' (noms des communes imprimés dans la carte)'}.`);
     }
     let nouvelle = '';
     if (latest && latest.versionCarte && (!carte || carte.version !== latest.versionCarte)) {
@@ -177,7 +177,7 @@ function appendNpfCalqueNomsDiagLines(lines) {
     const carte = getNpfInstalledMapDescription();
     lines.push('');
     lines.push('CALQUE NOMS DES COMMUNES (v17.80)');
-    lines.push('Carte NPF-Q400 installée : ' + (carte
+    lines.push('Carte NPF-Q400 NG v1 installée : ' + (carte
         ? (carte.version || carte.origine) + ' · ' + (carte.avecNoms ? 'avec calque des noms' : 'noms imprimés dans la carte (calque non affiché)') + ' · ' + formatNpfStorageSizeForUser(carte.sizeBytes)
         : 'aucune') + ' | carte avec noms affichée : ' + (isNpfCarteAvecNomsActive() ? 'oui' : 'non'));
     /* v17.88 — morceaux V11 installés / à jour / à mettre à jour. */

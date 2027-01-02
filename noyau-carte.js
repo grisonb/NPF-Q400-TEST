@@ -1,5 +1,5 @@
 /* ==========================================================================
-   NPF-Q400 TEST v18.34 — noyau de la « Carte NPF-Q400 NG v1 ». Remplace la bibliothèque Leaflet.
+   NPF-Q400 TEST v18.35 — noyau de la « Carte NPF-Q400 NG v1 ». Remplace la bibliothèque Leaflet.
    Il ne dessine PAS la carte : MapLibre (carte-gpu.js) le fait. Il garde ce que l'app utilise partout :
    - la vue (centre, échelle) et les conversions position <-> écran (Mercator, mêmes formules et mêmes arrondis qu'avant) ;
    - les groupes, marqueurs, traits et cercles posés par l'app (src/450 et src/451 les relisent pour la carte NG v1) ;

@@ -1267,11 +1267,32 @@ function ensureTrafficSettingsModal() {
         <div class="traffic-settings-card" role="dialog" aria-modal="true" aria-labelledby="traffic-settings-title">
             <div class="traffic-settings-header">
                 <div>
-                    <div id="traffic-settings-title" class="traffic-settings-title">Filtres trafic</div>
+                    <div id="traffic-settings-title" class="traffic-settings-title">Trafic</div>
                 </div>
                 <button type="button" id="traffic-settings-close" class="traffic-settings-close" aria-label="Fermer">×</button>
             </div>
 
+            <!-- v18.35 — Trafic Moyens Nationaux (src/180) : son bouton de la colonne de gauche est ici. -->
+            <section class="npf-trafic-partie" id="npf-trafic-moyens">
+                <div class="npf-trafic-partie-tete">
+                    <h3>Moyens Nationaux</h3>
+                    <span id="npf-moyens-etat" class="npf-trafic-etat"></span>
+                    <button type="button" id="global-link-layer-button" class="npf-trafic-bascule">Activer</button>
+                </div>
+                <div class="npf-trafic-ligne">
+                    <label class="global-link-options-check-row">
+                        <input id="global-link-show-off-input" type="checkbox">
+                        <span>Afficher trafics non actifs</span>
+                    </label>
+                    <button type="button" id="global-link-logout-button" class="global-link-logout-button" title="Efface la session Moyens Nationaux et redemande le code">Déconnexion</button>
+                </div>
+            </section>
+
+            <div class="npf-trafic-partie-tete">
+                <h3>SafeSky</h3>
+                <span id="npf-safesky-etat" class="npf-trafic-etat"></span>
+                <button type="button" id="npf-safesky-bascule" class="npf-trafic-bascule">Activer</button>
+            </div>
             <div class="traffic-settings-grid">
                 <label class="traffic-settings-field traffic-settings-relative-line traffic-settings-radius-field">
                     <div class="traffic-settings-check-row traffic-settings-radius-inline-row">
@@ -1440,6 +1461,8 @@ function ensureTrafficSettingsModal() {
     `;
 
     document.body.appendChild(modal);
+    installGlobalLinkButtonInteractions(modal);
+    modal.querySelector('#npf-safesky-bascule').addEventListener('click', () => toggleTrafficLayer());
 
     const closeModal = () => {
         modal.classList.remove('open');
@@ -1737,11 +1760,9 @@ function openTrafficSettingsDialog() {
     modal.classList.add('open');
     modal.setAttribute('aria-hidden', 'false');
 
-    setTimeout(() => {
-        try {
-            modal.querySelector('#traffic-radius-input').focus({ preventScroll: true });
-        } catch (_) {}
-    }, 50);
+    modal.querySelector('#global-link-show-off-input').checked = npfGlobalLinkShowOffTraffic;
+    updateGlobalLinkButton();
+    refreshTrafficButtonState();
 }
 
 /*
@@ -1774,77 +1795,17 @@ function protectNpfLongPressControlFromIosSelection(element) {
     element.addEventListener('dragstart', event => event.preventDefault());
 }
 
+/* v18.35 — un toucher ouvre la fenêtre « Trafic » (Moyens Nationaux et SafeSky) ; la pastille verte garde sa propre commande. */
 function installTrafficButtonInteractions(button) {
     if (!button || button.dataset.trafficBound === '1') return;
     button.dataset.trafficBound = '1';
-
     protectNpfLongPressControlFromIosSelection(button);
-
-    let longPressTimer = null;
-    let longPressTriggered = false;
-
-    const isNonTrackedCounterTarget = event => (
-        !!event?.target?.closest?.('#traffic-button-count')
-    );
-
-    const clearLongPress = () => {
-        if (longPressTimer) {
-            clearTimeout(longPressTimer);
-            longPressTimer = null;
-        }
-    };
-
-    const startLongPress = (event) => {
-        /*
-         * v15.95 — la pastille verte est une commande indépendante. Son appui
-         * ne doit jamais démarrer le timer d'appui long du bouton principal.
-         */
-        if (isNonTrackedCounterTarget(event)) {
-            clearLongPress();
-            longPressTriggered = false;
-            return;
-        }
-        if (event && typeof event.preventDefault === 'function') event.preventDefault();
-        clearLongPress();
-        longPressTriggered = false;
-        longPressTimer = setTimeout(() => {
-            longPressTriggered = true;
-            openTrafficSettingsDialog();
-        }, 650);
-    };
-
-    button.addEventListener('selectstart', (event) => event.preventDefault());
-    button.addEventListener('dragstart', (event) => event.preventDefault());
-    button.addEventListener('pointerdown', startLongPress, { passive: false });
-    button.addEventListener('pointerup', clearLongPress);
-    button.addEventListener('pointerleave', clearLongPress);
-    button.addEventListener('pointercancel', clearLongPress);
-    button.addEventListener('contextmenu', (event) => {
+    button.addEventListener('contextmenu', event => event.preventDefault());
+    button.addEventListener('click', event => {
         event.preventDefault();
-        clearLongPress();
-        if (isNonTrackedCounterTarget(event)) {
-            event.stopPropagation();
-            longPressTriggered = false;
-            return;
-        }
-        longPressTriggered = true;
-        openTrafficSettingsDialog();
-    });
-    button.addEventListener('click', (event) => {
-        if (isNonTrackedCounterTarget(event)) {
-            event.preventDefault();
-            event.stopPropagation();
-            longPressTriggered = false;
-            toggleTrafficNonTrackedVisibility();
-            return;
-        }
-        if (longPressTriggered) {
-            event.preventDefault();
-            event.stopPropagation();
-            longPressTriggered = false;
-            return;
-        }
-        toggleTrafficLayer();
+        event.stopPropagation();
+        if (event.target?.closest?.('#traffic-button-count')) toggleTrafficNonTrackedVisibility();
+        else openTrafficSettingsDialog();
     });
 }
 

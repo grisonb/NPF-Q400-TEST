@@ -1,4 +1,4 @@
-/* NPF_STYLE_BUILD_VERSION: v18.34 */
+/* NPF_STYLE_BUILD_VERSION: v18.35 */
 /* ==== v18.34 — BASE DE LA CARTE (remplace leaflet.css) : niveaux, objets posés, fenêtres et étiquettes de noyau-carte.js ==== */
 .leaflet-pane, .leaflet-marker-icon, .leaflet-marker-shadow, .leaflet-pane > svg, .leaflet-pane > canvas, .leaflet-layer { position: absolute; left: 0; top: 0; }
 .leaflet-container {
@@ -13162,42 +13162,6 @@ body.gaar-point-search-open .gaar-editing-banner {
 /* ========================================================================== 
    v15.23 — Global Link Rescue : bouton, captcha et marqueurs
    ========================================================================== */
-.global-link-map-button {
-    background: #ffffff !important;
-    font-family: inherit;
-    font-size: 23px !important;
-    font-weight: 950;
-    letter-spacing: .02em;
-}
-.global-link-map-button .global-link-map-label { pointer-events: none; }
-.global-link-map-button.global-link-auth-needed,
-.global-link-map-button.global-link-auth-needed:hover,
-.global-link-map-button.global-link-auth-needed:focus-visible {
-    background: #ffffff !important;
-    border-color: #e67e22 !important;
-    color: #e67e22 !important;
-}
-.global-link-map-button.global-link-ready,
-.global-link-map-button.global-link-ready:hover,
-.global-link-map-button.global-link-ready:focus-visible {
-    background: #ffffff !important;
-    border-color: #198754 !important;
-    color: #198754 !important;
-}
-.global-link-map-button.global-link-active,
-.global-link-map-button.global-link-active:hover,
-.global-link-map-button.global-link-active:focus-visible {
-    background: #198754 !important;
-    border-color: #198754 !important;
-    color: #ffffff !important;
-}
-.global-link-map-button.global-link-stale,
-.global-link-map-button.global-link-stale:hover,
-.global-link-map-button.global-link-stale:focus-visible {
-    background: #fff7ed !important;
-    border-color: #e67e22 !important;
-    color: #c05a00 !important;
-}
 .global-link-button-count {
     position: absolute;
     right: -7px;
@@ -14037,45 +14001,7 @@ body.gaar-point-search-open .gaar-editing-banner {
 
 /* GLR : même convention visuelle que SafeSky.
    Rouge = arrêté / non autorisé / données non valides ; vert = actif et dernière position fraîche. */
-#global-link-layer-button.global-link-map-button {
-    display: flex !important;
-    padding: 3px !important;
-    overflow: visible !important;
-    background: #ffffff !important;
-    border: 4px solid #dc2626 !important;
-    color: var(--primary-color) !important;
-    box-sizing: border-box !important;
-    font-family: inherit !important;
-    font-size: 23px !important;
-    font-weight: 950 !important;
-    letter-spacing: .02em !important;
-    box-shadow:
-        0 0 0 2px rgba(255,255,255,.96),
-        0 2px 9px rgba(220,38,38,.38) !important;
-}
-#global-link-layer-button.global-link-auth-needed,
-#global-link-layer-button.global-link-ready,
-#global-link-layer-button.global-link-stale,
-#global-link-layer-button.loading {
-    background: #ffffff !important;
-    border-color: #dc2626 !important;
-    color: var(--primary-color) !important;
-    box-shadow:
-        0 0 0 2px rgba(255,255,255,.96),
-        0 2px 9px rgba(220,38,38,.38) !important;
-}
-#global-link-layer-button.global-link-active {
-    background: #ffffff !important;
-    border-color: #16a34a !important;
-    color: var(--primary-color) !important;
-    box-shadow:
-        0 0 0 2px rgba(255,255,255,.96),
-        0 2px 9px rgba(22,163,74,.42) !important;
-}
-#global-link-layer-button .global-link-map-label {
-    pointer-events: none !important;
-}
-#global-link-layer-button .global-link-button-count {
+#traffic-layer-button .global-link-button-count {
     top: -8px !important;
     right: -8px !important;
     z-index: 5 !important;
@@ -14141,7 +14067,7 @@ body.gaar-point-search-open .gaar-editing-banner {
 }
 
 /* Bulle verte : nombre de positions GLR affichées. */
-#global-link-layer-button .global-link-button-count {
+#traffic-layer-button .global-link-button-count {
     background: #16a34a !important;
 }
 
@@ -15793,13 +15719,24 @@ body.gaar-point-search-open .gaar-editing-banner {
     text-align: center;
     white-space: nowrap;
 }
-/* v18.34 — l'échelle n'est jamais couverte par « Survolée » (560 px au plus, à 18 px du bord droit), même avec un nom long :
-   en paysage la poignée s'arrête avant le bandeau ; en portrait, où la place manque, elle est au-dessus (nom sur 3 lignes au plus). */
-@media (orientation: landscape) and (min-width: 761px) {
-    .sia-profile-swipe-handle { left: min(50%, calc(100vw - 666px)); }
+/* v18.35 — la poignée reste au milieu : c'est « Survolée » qui se réduit (largeur jusqu'à la poignée, texte plus petit quand le nom est
+   long : data-long, src/260). Téléphone : pas la place côte à côte, le bandeau passe au-dessus de la poignée. */
+@media (min-width: 761px) {
+    #nearest-commune-display {
+        min-width: 0 !important;
+        max-width: min(560px, calc(50vw - env(safe-area-inset-right, 0px) - 104px)) !important;
+    }
+    #nearest-commune-display[data-long="1"] b { font-size: 21px !important; }
+    #nearest-commune-display[data-long="2"] b { font-size: 17px !important; }
 }
-@media (orientation: portrait) {
-    .sia-profile-swipe-handle { bottom: calc(var(--npf-zone-bas) + 150px); }
+@media (min-width: 761px) and (orientation: portrait) {
+    #nearest-commune-display { padding: 6px 8px !important; }
+    #nearest-commune-display b { font-size: 21px !important; }
+    #nearest-commune-display[data-long="1"] b { font-size: 17px !important; }
+    #nearest-commune-display[data-long="2"] b { font-size: 15px !important; }
+}
+@media (max-width: 760px) {
+    #nearest-commune-display { bottom: calc(var(--npf-zone-bas) + 42px) !important; }
 }
 /* v18.34 — boutons masqués par un toucher sur la poignée (src/340). */
 .npf-boutons-masques #main-action-buttons,
@@ -16659,27 +16596,11 @@ body.simulation-mode-active #ops-frequencies-pdf-button {
    ========================================================================== */
 
 /* Le bouton est vert dès qu'au moins un trafic GLR est détecté. */
-#global-link-layer-button.global-link-active {
-    background: #ffffff !important;
-    border-color: #16a34a !important;
-    color: var(--primary-color) !important;
-    box-shadow:
-        0 0 0 2px rgba(255,255,255,.96),
-        0 2px 9px rgba(22,163,74,.42) !important;
-}
 /* v18.02 — session Moyens Nationaux connectée (même sans appareil, même calque OFF) et positions qui arrivent : contour
    vert. Placé APRÈS les règles rouges (même spécificité) : l'emporte aussi pendant un chargement. */
-#global-link-layer-button.global-link-connected {
-    background: #ffffff !important;
-    border-color: #16a34a !important;
-    color: var(--primary-color) !important;
-    box-shadow:
-        0 0 0 2px rgba(255,255,255,.96),
-        0 2px 9px rgba(22,163,74,.42) !important;
-}
 
 /* Pastille droite : trafics GLR actifs, total national. */
-#global-link-layer-button .global-link-button-count {
+#traffic-layer-button .global-link-button-count {
     top: -8px !important;
     right: -8px !important;
     left: auto !important;
@@ -16693,7 +16614,7 @@ body.simulation-mode-active #ops-frequencies-pdf-button {
 }
 
 /* Pastille gauche : trafics GLR Off, total national. */
-#global-link-layer-button .global-link-off-button-count {
+#traffic-layer-button .global-link-off-button-count {
     position: absolute !important;
     top: -8px !important;
     left: -8px !important;
@@ -16719,7 +16640,7 @@ body.simulation-mode-active #ops-frequencies-pdf-button {
 }
 
 @media (max-width: 760px) {
-    #global-link-layer-button .global-link-off-button-count {
+    #traffic-layer-button .global-link-off-button-count {
         top: -6px !important;
         left: -6px !important;
         min-width: 24px !important;
@@ -18509,13 +18430,6 @@ body.npf-calculator-modal-open {
 /* v17.63 — bouton GLR : logo SVG « M2 » monochrome (#1565c0) à la place du texte « GLR »,
    même taille que le logo SafeSky dans son bouton (62 px ; 36 px sur petit écran).
    Bouton, bordure (rouge / verte selon l'état), pastilles et toucher inchangés. */
-#global-link-layer-button .global-link-map-icon {
-    display: block !important;
-    width: 62px !important;
-    height: 62px !important;
-    flex: 0 0 62px !important;
-    pointer-events: none !important;
-}
 @media (max-width: 760px) {
     #global-link-layer-button .global-link-map-icon {
         width: 36px !important;
@@ -18527,34 +18441,6 @@ body.npf-calculator-modal-open {
 /* v17.64 — bouton « Trafic Moyens Nationaux » : logo réduit + « Moyens » / « Nationaux » en gras
    #1565c0 dessous, centrés ensemble (comme le logo SafeSky au-dessus de « SafeSky »).
    Bouton, bordure par état, pastilles, toucher : inchangés. */
-#global-link-layer-button .global-link-map-content {
-    display: flex !important;
-    flex-direction: column !important;
-    align-items: center !important;
-    justify-content: center !important;
-    gap: 2px !important;
-    width: 100% !important;
-    height: 100% !important;
-    pointer-events: none !important;
-}
-#global-link-layer-button .global-link-map-content .global-link-map-icon {
-    width: 42px !important;
-    height: 42px !important;
-    flex: 0 0 42px !important;
-}
-#global-link-layer-button .global-link-map-text {
-    display: flex !important;
-    flex-direction: column !important;
-    align-items: center !important;
-    color: #1565c0 !important;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
-    font-weight: 800 !important;
-    font-size: 14px !important;
-    line-height: 1.02 !important;
-    letter-spacing: 0 !important;
-    white-space: nowrap !important;
-    pointer-events: none !important;
-}
 @media (max-width: 760px) {
     #global-link-layer-button .global-link-map-content { gap: 1px !important; }
     #global-link-layer-button .global-link-map-content .global-link-map-icon {
@@ -19610,41 +19496,7 @@ body.npf-meteo-modal-open {
 /* ==========================================================================
    v18.12 — CALQUE RADAR Météo-France (src/390) : bouton du panneau (à gauche du RTBA), image, légende mm/h + heure + animation
    ========================================================================== */
-.sia-filter-global-actions #sia-filter-radar {
-    margin-left: auto;
-    min-width: 116px;
-    min-height: 40px;
-    padding: 2px 12px;
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-    line-height: 1.05;
-    background: #ffffff;
-    color: #6b7280;
-    border: 2px solid #9ca3af;
-}
-.sia-filter-global-actions #sia-filter-radar.active {
-    background: #1565c0;
-    border-color: #1565c0;
-    color: #ffffff;
-}
-.sia-filter-global-actions #sia-filter-radar + #sia-filter-rtba {
-    margin-left: 0;
-}
-.sia-filter-radar-titre {
-    font-size: 15px;
-    font-weight: 900;
-    letter-spacing: .3px;
-}
-.sia-filter-radar-heure {
-    font-size: 12px;
-    font-weight: 700;
-}
-#sia-filter-radar.radar-sans-image .sia-filter-radar-heure {
-    color: #fde68a;
-}
+
 .leaflet-pane.leaflet-npfRadar-pane,
 .leaflet-pane.leaflet-npfRadar-pane img {
     pointer-events: none !important;
@@ -19738,45 +19590,9 @@ body.npf-meteo-modal-open {
 .npf-radar-message:empty {
     display: none;
 }
-
 /* ==========================================================================
    v18.14 — CALQUE FOUDRE EUMETSAT (src/400) : bouton du panneau (à gauche du RADAR), points (niveau 419), légende âge + heure
    ========================================================================== */
-.sia-filter-global-actions #sia-filter-foudre {
-    margin-left: auto;
-    min-width: 116px;
-    min-height: 40px;
-    padding: 2px 12px;
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-    line-height: 1.05;
-    background: #ffffff;
-    color: #6b7280;
-    border: 2px solid #9ca3af;
-}
-.sia-filter-global-actions #sia-filter-foudre.active {
-    background: #b45309;
-    border-color: #b45309;
-    color: #ffffff;
-}
-.sia-filter-global-actions #sia-filter-foudre + #sia-filter-radar {
-    margin-left: 0;
-}
-.sia-filter-foudre-titre {
-    font-size: 15px;
-    font-weight: 900;
-    letter-spacing: .3px;
-}
-.sia-filter-foudre-heure {
-    font-size: 12px;
-    font-weight: 700;
-}
-#sia-filter-foudre.foudre-sans-donnee .sia-filter-foudre-heure {
-    color: #fde68a;
-}
 .leaflet-pane.leaflet-npfFoudre-pane,
 .leaflet-pane.leaflet-npfFoudre-pane canvas {
     pointer-events: none !important;
@@ -19855,101 +19671,24 @@ body.npf-meteo-modal-open {
 .npf-foudre-message:empty {
     display: none;
 }
-/* v18.14 — FOUDRE, RADAR et RTBA tiennent sur la ligne « Tout afficher / Tout masquer / PROFIL ESPACES » : les trois
-   boutons de calque sont un peu resserrés (marges intérieures et texte), rien d'autre ne change. */
-.sia-filter-global-actions #sia-filter-foudre,
-.sia-filter-global-actions #sia-filter-radar,
 .sia-filter-global-actions #sia-filter-rtba {
     min-width: 0;
     padding: 2px 6px;
 }
-.sia-filter-global-actions #sia-filter-radar,
 .sia-filter-global-actions #sia-filter-rtba {
     margin-left: 0;
 }
-.sia-filter-foudre-titre,
-.sia-filter-radar-titre,
 .sia-filter-rtba-titre {
     font-size: 13px;
     letter-spacing: 0;
 }
-.sia-filter-foudre-heure,
-.sia-filter-radar-heure,
 .sia-filter-rtba-heure {
     font-size: 11px;
 }
-
 /* ==========================================================================
    v18.16 — CALQUE VENT AROME (src/410) : bouton VENT + sélecteur de niveau au début de la 2e ligne du panneau (la 1re ligne
    est pleine, les boutons existants ne sont pas réduits), canvas des barbules (niveau 418, après le radar), légende
    ========================================================================== */
-.sia-filter-global-actions .sia-filter-saut-ligne {
-    flex: 0 0 100%;
-    height: 0;
-}
-.sia-filter-vent-groupe {
-    display: flex;
-    align-items: stretch;
-    gap: 6px;
-}
-.sia-filter-global-actions #sia-filter-vent {
-    min-height: 40px;
-    padding: 2px 10px;
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-    line-height: 1.05;
-    background: #ffffff;
-    color: #6b7280;
-    border: 2px solid #9ca3af;
-}
-.sia-filter-global-actions #sia-filter-vent.active {
-    background: #0f766e;
-    border-color: #0f766e;
-    color: #ffffff;
-}
-.sia-filter-vent-titre {
-    font-size: 15px;
-    font-weight: 900;
-    letter-spacing: .3px;
-}
-.sia-filter-vent-heure {
-    font-size: 12px;
-    font-weight: 700;
-}
-#sia-filter-vent.vent-sans-donnee .sia-filter-vent-heure {
-    color: #fde68a;
-}
-.sia-filter-vent-niveaux {
-    display: flex;
-    border: 2px solid #9ca3af;
-    border-radius: 10px;
-    overflow: hidden;
-}
-.sia-filter-global-actions .sia-vent-niveau {
-    min-height: 36px;
-    padding: 2px 10px;
-    border: 0;
-    border-right: 1px solid #cbd5e1;
-    border-radius: 0;
-    background: #ffffff;
-    color: #334155;
-    font-size: 13px;
-    font-weight: 850;
-}
-.sia-filter-global-actions .sia-vent-niveau:last-child {
-    border-right: 0;
-}
-.sia-filter-global-actions .sia-vent-niveau.active {
-    background: #0f766e;
-    color: #ffffff;
-}
-/* La case FL115 partage maintenant la 2e ligne avec le vent (elle prend la place qui reste). */
-.sia-filter-vent-groupe + .sia-filter-altitude-option {
-    flex: 1 1 220px;
-}
 .leaflet-pane.leaflet-npfVent-pane,
 .leaflet-pane.leaflet-npfVent-pane canvas {
     pointer-events: none !important;
@@ -20223,71 +19962,10 @@ body.npf-meteo-modal-open {
     font-size: 11px;
     color: #40556c;
 }
-
 /* ==========================================================================
    v18.19 — CALQUE NUAGES (src/430) : bouton NUAGES + sélecteur Bas | Moyens | Hauts | Plafond | Satellite sur une 3e ligne du
    panneau « Calques aéronautiques » (VENT et la case FL115 restent sur la 2e ligne), image du calque (niveau 416).
    ========================================================================== */
-.sia-filter-nuages-groupe {
-    flex: 1 1 100%;
-    display: flex;
-    align-items: stretch;
-    gap: 6px;
-}
-.sia-filter-global-actions #sia-filter-nuages {
-    min-height: 40px;
-    padding: 2px 10px;
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-    line-height: 1.05;
-    background: #ffffff;
-    color: #6b7280;
-    border: 2px solid #9ca3af;
-}
-.sia-filter-global-actions #sia-filter-nuages.active {
-    background: #475569;
-    border-color: #475569;
-    color: #ffffff;
-}
-.sia-filter-nuages-titre {
-    font-size: 15px;
-    font-weight: 900;
-    letter-spacing: .3px;
-}
-.sia-filter-nuages-heure {
-    font-size: 12px;
-    font-weight: 700;
-}
-#sia-filter-nuages.nuages-sans-donnee .sia-filter-nuages-heure {
-    color: #fde68a;
-}
-.sia-filter-nuages-choix {
-    display: flex;
-    border: 2px solid #9ca3af;
-    border-radius: 10px;
-    overflow: hidden;
-}
-.sia-filter-global-actions .sia-nuages-choix {
-    min-height: 36px;
-    padding: 2px 10px;
-    border: 0;
-    border-right: 1px solid #cbd5e1;
-    border-radius: 0;
-    background: #ffffff;
-    color: #334155;
-    font-size: 13px;
-    font-weight: 850;
-}
-.sia-filter-global-actions .sia-nuages-choix:last-child {
-    border-right: 0;
-}
-.sia-filter-global-actions .sia-nuages-choix.active {
-    background: #475569;
-    color: #ffffff;
-}
 .leaflet-pane.leaflet-npfNuages-pane,
 .leaflet-pane.leaflet-npfNuages-pane img {
     pointer-events: none !important;
@@ -20422,3 +20100,80 @@ body.npf-meteo-modal-open {
 .npf-meteo-detail-graduations span:last-child {
     transform: translateX(-100%);
 }
+
+/* ==========================================================================
+   v18.35 — bouton « Wx », fenêtre « Météo » (src/445) et fenêtre « Trafic » (src/130)
+   ========================================================================== */
+.left-map-action-button.npf-wx-button { font: 900 34px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+
+.npf-wx-modal {
+    position: fixed; inset: 0; z-index: 5000;
+    display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+    padding: max(10px, var(--npf-barre-haut)) 12px max(10px, var(--npf-zone-bas));
+    background: rgba(9, 20, 36, .45);
+}
+.npf-wx-modal[hidden] { display: none; }
+.npf-wx-fenetre {
+    box-sizing: border-box; width: min(960px, 100%); max-height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 14px; border-radius: 18px; background: #eef2f6; color: #14283c; box-shadow: 0 12px 40px rgba(0, 0, 0, .4);
+}
+.npf-wx-barre { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.npf-wx-barre h2 { margin: 0; font-size: 26px; font-weight: 900; color: #003f6b; }
+.npf-wx-case { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-left: auto; font-size: 17px; font-weight: 700; }
+.npf-wx-case input { width: 28px; height: 28px; margin: 0; flex: none; }
+#npf-wx-fermer { flex: none; width: 52px; height: 52px; padding: 0 0 4px; border: 0; border-radius: 50%; background: #dc2626; color: #fff; font: 700 36px/1 Arial, sans-serif; }
+.npf-wx-grille { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.npf-wx-carte { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border-radius: 14px; background: #fff; }
+.npf-wx-cartes-mf { grid-column: 1 / -1; }
+.npf-wx-tete { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.npf-wx-tete h3 { margin: 0; font-size: 21px; font-weight: 900; }
+.npf-wx-tete small { font-size: 14px; color: #4b5f73; }
+.npf-wx-inter { position: relative; flex: none; width: 76px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: #94a3b8; }
+.npf-wx-inter i { position: absolute; top: 4px; left: 4px; width: 36px; height: 36px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); transition: left .15s; }
+.npf-wx-inter.active { background: #15803d; }
+.npf-wx-inter.active i { left: 36px; }
+.npf-wx-boutons { display: flex; flex-wrap: wrap; gap: 8px; }
+.npf-wx-boutons button { flex: 1 1 auto; min-height: 50px; padding: 4px 12px; border: 2px solid #b6c3d1; border-radius: 12px; background: #fff; color: #14283c; font-size: 17px; font-weight: 800; touch-action: manipulation; }
+.npf-wx-boutons button.active { border-color: #005a9c; background: #005a9c; color: #fff; }
+.npf-wx-boutons button:disabled { background: #e5e9ee; color: #64748b; }
+.npf-wx-boutons button small { display: block; font-size: 13px; font-weight: 600; }
+.npf-wx-compte { min-height: 24px; font-size: 20px; font-weight: 800; }
+.npf-wx-heure { margin-top: auto; font-size: 16px; font-weight: 800; color: #64748b; }
+.npf-wx-heure.npf-wx-ok { color: #15803d; }
+.npf-wx-heure.npf-wx-vieux { color: #c2410c; }
+.npf-wx-modal .npf-meteo-curseur { width: 100%; height: 44px; margin: 0; }
+.npf-wx-modal .npf-meteo-curseur-libelle { font-size: 16px; }
+@media (max-width: 620px) {
+    .npf-wx-grille { grid-template-columns: 1fr; }
+    .npf-wx-barre { flex-wrap: wrap; }
+    .npf-wx-case { order: 3; width: 100%; margin: 0; }
+    #npf-wx-fermer { margin-left: auto; }
+}
+
+/* Fenêtre « Trafic ». */
+.npf-trafic-partie { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 2px solid #cbd5e1; }
+.npf-trafic-partie-tete { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.npf-trafic-partie-tete h3 { margin: 0; font-size: 21px; font-weight: 900; }
+.npf-trafic-etat { flex: 1; font-size: 15px; font-weight: 700; color: #475569; }
+.npf-trafic-etat.npf-trafic-etat-alerte { color: #c2410c; }
+.npf-trafic-bascule { flex: none; min-width: 130px; min-height: 48px; border: 2px solid #15803d; border-radius: 12px; background: #15803d; color: #fff; font-size: 17px; font-weight: 800; touch-action: manipulation; }
+.npf-trafic-bascule.active { border-color: #b6c3d1; background: #fff; color: #14283c; }
+.npf-trafic-bascule.loading { opacity: .7; }
+.npf-trafic-ligne { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.npf-trafic-ligne .global-link-logout-button { width: auto; margin: 0; }
+.npf-trafic-ligne .global-link-logout-button[hidden] { display: none; }
+
+/* Barre météo : place pour le jour et le nom du modèle quand le vent affiché est une prévision. */
+.npf-meteo-bloc.npf-meteo-bloc-large { flex: 0 0 268px; }
+.npf-meteo-bloc-large .npf-meteo-bloc-nom { flex-shrink: 0; }
+
+/* Moyens Nationaux : compteurs en BAS du bouton (ceux de SafeSky restent en haut). Bleu à droite : actifs ; marron à gauche : non actifs. */
+#traffic-layer-button .global-link-button-count,
+#traffic-layer-button .global-link-off-button-count {
+    position: absolute !important; top: auto !important; bottom: -8px !important;
+    display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box !important;
+    min-width: 26px !important; height: 26px !important; padding: 0 5px !important; border: 2px solid #fff !important; border-radius: 999px !important;
+    color: #fff !important; font: 900 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important; pointer-events: none !important;
+}
+#traffic-layer-button .global-link-button-count { right: -8px !important; left: auto !important; background: #1565c0 !important; }
+#traffic-layer-button .global-link-off-button-count { left: -8px !important; right: auto !important; background: #8b5a2b !important; }

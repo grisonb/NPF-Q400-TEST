@@ -139,8 +139,6 @@ async function resetGlobalLinkSessionAndAskCode(source = 'bouton') {
 async function confirmGlobalLinkLogout() {
     const ok = await npfConfirmInApp('Déconnecter le Trafic Moyens Nationaux ? La session Moyens Nationaux sera effacée et le code de sécurité redemandé. FdS / GAAR, BFG et les réglages ne changent pas.');
     if (!ok) return false;
-    const modal = document.getElementById('global-link-options-modal');
-    if (modal) { modal.style.display = 'none'; modal.setAttribute('aria-hidden', 'true'); }
     await resetGlobalLinkSessionAndAskCode('bouton');
     return true;
 }
@@ -1087,45 +1085,20 @@ function isGlobalLinkOffTraffic(item, ageSeconds = null) {
 }
 
 function updateGlobalLinkButton(options = {}) {
-    const button = document.getElementById('global-link-layer-button');
+    const button = document.getElementById('global-link-layer-button');      // fenêtre « Trafic » (src/130), créée à sa première ouverture
     const activeCountEl = document.getElementById('global-link-button-count');
     const offCountEl = document.getElementById('global-link-off-button-count');
-    if (!button) return;
 
-    const hasSession = !!getStoredGlobalLinkSession();
-    const positions = Array.isArray(npfGlobalLinkLastPositions) ? npfGlobalLinkLastPositions : [];
-    const detected = positions.filter(item => (
-        Number.isFinite(Number(item.lat)) && Number.isFinite(Number(item.lon))
-    ));
-
-    button.classList.remove('global-link-auth-needed','global-link-ready','global-link-active','global-link-stale','global-link-connected','loading');
-    if (options.loading) button.classList.add('loading');
-
-    /*
-     * v18.02 — contour VERT dès que la session Moyens Nationaux est connectée, même sans appareil détecté et même calque
-     * masqué (OFF) ; ROUGE sans session, ou calque affiché quand les positions n'arrivent pas (dernière demande en échec :
-     * réseau coupé, « service Moyens Nationaux indisponible »…), puis vert dès la demande suivante réussie. Classes,
-     * compteurs et titres inchangés ; seule la classe « global-link-connected » (style.css) porte le contour vert.
-     */
-    let globalLinkPositionsFailing = false;
-    try { globalLinkPositionsFailing = npfGlobalLinkConsecutiveFailures > 0 || navigator.onLine === false; } catch (_) {}
-    if (hasSession && (!npfGlobalLinkEnabled || !globalLinkPositionsFailing)) button.classList.add('global-link-connected');
-
-    /*
-     * v15.92 — le contour est national : vert dès qu'au moins un trafic GLR
-     * valide est reçu, indépendamment du viewport et de son état Actif/Off.
-     */
-    if (!hasSession) {
-        button.classList.add('global-link-auth-needed');
-        button.title = 'Trafic Moyens Nationaux — connexion requise';
-    } else if (npfGlobalLinkEnabled && detected.length) {
-        button.classList.add('global-link-active');
-        button.title = `Trafic Moyens Nationaux — ${detected.length} appareil(s) détecté(s) — appuyer pour masquer · appui long : options`;
-    } else {
-        button.classList.add('global-link-ready');
-        button.title = npfGlobalLinkEnabled
-            ? 'Trafic Moyens Nationaux — aucun appareil détecté · appui long : options'
-            : 'Trafic Moyens Nationaux — appuyer pour afficher · appui long : options';
+    if (button) {
+        /* v18.02 — rouge : pas de session, ou positions qui n'arrivent pas alors que le trafic est affiché. */
+        const session = !!getStoredGlobalLinkSession(), etat = document.getElementById('npf-moyens-etat');
+        const panne = npfGlobalLinkEnabled && (npfGlobalLinkConsecutiveFailures > 0 || navigator.onLine === false);
+        button.textContent = npfGlobalLinkEnabled ? 'Désactiver' : 'Activer';
+        button.classList.toggle('active', npfGlobalLinkEnabled);
+        button.classList.toggle('loading', !!options.loading);
+        etat.textContent = !session ? 'code du jour à saisir' : options.loading ? 'chargement…' : panne ? 'positions indisponibles' : npfGlobalLinkEnabled ? 'affiché' : 'masqué, connexion gardée';
+        etat.classList.toggle('npf-trafic-etat-alerte', !session || panne);
+        document.getElementById('global-link-logout-button').hidden = !session;
     }
 
     const activeCount = Math.max(0, Math.round(Number(npfGlobalLinkActiveTotalCount) || 0));
@@ -1800,114 +1773,15 @@ async function handleGlobalLinkButtonClick() {
     setGlobalLinkEnabled(true, { refresh: true, silent: false });
 }
 
-/*
- * v15.94 — menu GLR accessible par appui long sur le bouton de carte.
- * Il ne contient pour l'instant que le filtre des trafics non actifs.
- */
-function ensureGlobalLinkOptionsMenu() {
-    let modal = document.getElementById('global-link-options-modal');
-    if (modal) return modal;
-
-    modal = document.createElement('div');
-    modal.id = 'global-link-options-modal';
-    modal.className = 'global-link-options-modal';
-    modal.setAttribute('aria-hidden', 'true');
-    modal.innerHTML = `
-        <div class="global-link-options-card" role="dialog" aria-modal="true" aria-labelledby="global-link-options-title">
-            <div class="global-link-options-header">
-                <strong id="global-link-options-title">Trafic Moyens Nationaux</strong>
-                <button type="button" class="global-link-options-close" aria-label="Fermer">×</button>
-            </div>
-            <label class="global-link-options-check-row">
-                <input id="global-link-show-off-input" type="checkbox">
-                <span>Afficher trafics non actifs</span>
-            </label>
-            <button type="button" id="global-link-logout-button" class="global-link-logout-button">Déconnexion</button>
-            <div class="global-link-logout-note">Efface la session Moyens Nationaux et redemande le code.</div>
-        </div>
-    `;
-    document.body.appendChild(modal);
-
-    const closeButton = modal.querySelector('.global-link-options-close');
-    const checkbox = modal.querySelector('#global-link-show-off-input');
-
-    const close = () => {
-        modal.style.display = 'none';
-        modal.setAttribute('aria-hidden', 'true');
-    };
-
-    closeButton?.addEventListener('click', close);
-    modal.addEventListener('click', event => {
-        if (event.target === modal) close();
-    });
-    checkbox?.addEventListener('change', () => {
-        setGlobalLinkShowOffTraffic(checkbox.checked);
-    });
-    /* v18.00 — Déconnexion Moyens Nationaux (avec confirmation). */
-    modal.querySelector('#global-link-logout-button')?.addEventListener('click', event => {
+/* v18.35 — Moyens Nationaux dans la fenêtre « Trafic » (src/130) : Activer / Désactiver, trafics non actifs, Déconnexion. */
+function installGlobalLinkButtonInteractions(modal) {
+    modal.querySelector('#global-link-show-off-input').addEventListener('change', event => setGlobalLinkShowOffTraffic(event.target.checked));
+    modal.querySelector('#global-link-logout-button').addEventListener('click', event => {
         event.preventDefault();
-        event.stopPropagation();
         confirmGlobalLinkLogout().catch(error => console.warn('[Global Link] déconnexion', error));
     });
-    document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && modal.style.display === 'flex') close();
-    });
-
-    return modal;
-}
-
-function openGlobalLinkOptionsMenu() {
-    const modal = ensureGlobalLinkOptionsMenu();
-    const checkbox = modal.querySelector('#global-link-show-off-input');
-    if (checkbox) checkbox.checked = npfGlobalLinkShowOffTraffic;
-    modal.style.display = 'flex';
-    modal.setAttribute('aria-hidden', 'false');
-}
-
-function installGlobalLinkButtonInteractions(button) {
-    if (!button || button.dataset.globalLinkBound === '1') return;
-    button.dataset.globalLinkBound = '1';
-
-    protectNpfLongPressControlFromIosSelection(button);
-
-    let longPressTimer = null;
-    let longPressTriggered = false;
-
-    const clearLongPress = () => {
-        if (longPressTimer) {
-            clearTimeout(longPressTimer);
-            longPressTimer = null;
-        }
-    };
-
-    const startLongPress = event => {
-        if (event && event.button !== undefined && event.button !== 0) return;
-        if (event && typeof event.preventDefault === 'function') event.preventDefault();
-        clearLongPress();
-        longPressTriggered = false;
-        longPressTimer = setTimeout(() => {
-            longPressTriggered = true;
-            openGlobalLinkOptionsMenu();
-        }, 650);
-    };
-
-    button.addEventListener('pointerdown', startLongPress, { passive: false });
-    button.addEventListener('pointerup', clearLongPress);
-    button.addEventListener('pointerleave', clearLongPress);
-    button.addEventListener('pointercancel', clearLongPress);
-    button.addEventListener('contextmenu', event => {
+    modal.querySelector('#global-link-layer-button').addEventListener('click', event => {
         event.preventDefault();
-        clearLongPress();
-        longPressTriggered = true;
-        openGlobalLinkOptionsMenu();
-    });
-    button.addEventListener('click', event => {
-        if (longPressTriggered) {
-            event.preventDefault();
-            event.stopPropagation();
-            longPressTriggered = false;
-            return;
-        }
         handleGlobalLinkButtonClick().catch(error => {
             console.warn('[Global Link]', error);
             if (
@@ -1923,8 +1797,6 @@ function installGlobalLinkButtonInteractions(button) {
 }
 
 function initializeGlobalLinkUi() {
-    const button = document.getElementById('global-link-layer-button');
-
     if (!NPF_GLOBAL_LINK_UI_ENABLED) {
         npfGlobalLinkEnabled = false;
         stopGlobalLinkRefreshTimer();
@@ -1943,7 +1815,6 @@ function initializeGlobalLinkUi() {
     const submitButton = document.getElementById('global-link-auth-submit');
     const captchaInput = document.getElementById('global-link-captcha-input');
 
-    installGlobalLinkButtonInteractions(button);
     if (closeButton && closeButton.dataset.bound !== '1') {
         closeButton.dataset.bound = '1';
         closeButton.addEventListener('click', closeGlobalLinkAuthModal);

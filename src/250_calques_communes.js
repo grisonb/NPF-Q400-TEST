@@ -192,58 +192,6 @@ function getCommunesBoundaryStyle() {
 }
 
 
-function buildCommuneNameIcon(communeName) {
-    const zoom = map && Number.isFinite(map.getZoom()) ? map.getZoom() : 12;
-
-    /*
-     * Tailles strictement inchangées :
-     * 10 px, 11 px à partir du zoom 13, 12 px à partir du zoom 15.
-     */
-    let fontSize = 10;
-    let maxWidth = 120;
-
-    if (zoom >= 13) {
-        fontSize = 11;
-        maxWidth = 150;
-    }
-
-    if (zoom >= 15) {
-        fontSize = 12;
-        maxWidth = 180;
-    }
-
-    return L.divIcon({
-        className: 'commune-name-label',
-        html: `<span style="
-            display:inline-block;
-            max-width:${maxWidth}px;
-            overflow:hidden;
-            text-overflow:ellipsis;
-            padding:1px 4px;
-            border-radius:6px;
-            background:rgba(255,255,255,.90);
-            color:#050505;
-            font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',Arial,sans-serif;
-            font-size:${fontSize}px;
-            font-weight:700;
-            font-synthesis:none;
-            font-kerning:normal;
-            letter-spacing:0;
-            line-height:1.05;
-            text-align:center;
-            text-rendering:optimizeLegibility;
-            -webkit-font-smoothing:auto;
-            -webkit-text-stroke:0 transparent;
-            text-shadow:none;
-            box-shadow:
-                inset 0 0 0 1px rgba(255,255,255,.95),
-                0 1px 2px rgba(0,0,0,.22);
-            white-space:nowrap;
-        ">${escapeHtml(communeName)}</span>`,
-        iconSize: [1, 1],
-        iconAnchor: [0, 0]
-    });
-}
 
 let communesLayerAppearanceRefreshTimer = null;
 
@@ -269,13 +217,9 @@ function updateCommunesLayerAppearance() {
      * - à partir du seuil : contours + noms.
      */
     if (!shouldDrawCommunes) {
-        communesLabelsLayer.clearLayers();
+        renderVisibleCommuneLabels();      // v18.35 : sous le seuil, les noms sont aussi retirés de la carte NG
         try { communesLayerGroup.clearLayers(); } catch (_) {}
         releaseCommuneBoundaryLayers();
-
-        if (map.hasLayer(communesLabelsLayer)) {
-            map.removeLayer(communesLabelsLayer);
-        }
 
         if (map.hasLayer(communesLayerGroup)) {
             map.removeLayer(communesLayerGroup);
@@ -450,56 +394,7 @@ function isCurrentCommuneLabel(item) {
     return normalizeCommuneLabelKey(item.name) === normalizeCommuneLabelKey(currentName);
 }
 
-function getCommuneLabelDistanceToCenter(item, center) {
-    if (!item?.latLng || !center) return Number.POSITIVE_INFINITY;
-    const latDiff = Number(item.latLng.lat) - Number(center.lat);
-    const lngDiff = Number(item.latLng.lng) - Number(center.lng);
-    return (latDiff * latDiff) + (lngDiff * lngDiff);
-}
 
-function renderVisibleCommuneLabels() {
-    if (!map || !communesLabelsLayer || !areCommunesVisible || !hasLoadedCommunes) return;
-
-    communesLabelsLayer.clearLayers();
-
-    const zoom = map.getZoom();
-    if (zoom < COMMUNES_DISPLAY_MIN_ZOOM) return;
-    if (!doitNpfEcrireNomsCommunes()) { prevoirNpfCarteGpuCalque('communesNoms'); return; }      // v18.34 : un seul nom par commune (src/252)
-
-    const bounds = map.getBounds().pad(0.05);
-    const center = map.getCenter();
-    const maxLabels = zoom >= 14 ? 450 : 220;
-
-    /*
-     * Priorité :
-     * 1. commune sélectionnée ;
-     * 2. population décroissante ;
-     * 3. proximité du centre à population égale ou inconnue.
-     */
-    const visibleItems = communesLabelData
-        .filter(item => item?.latLng && bounds.contains(item.latLng))
-        .sort((a, b) => {
-            const selectedDifference = Number(isCurrentCommuneLabel(b)) - Number(isCurrentCommuneLabel(a));
-            if (selectedDifference) return selectedDifference;
-
-            const populationA = Number.isFinite(Number(a.population)) ? Number(a.population) : 0;
-            const populationB = Number.isFinite(Number(b.population)) ? Number(b.population) : 0;
-            if (populationA !== populationB) return populationB - populationA;
-
-            return getCommuneLabelDistanceToCenter(a, center)
-                - getCommuneLabelDistanceToCenter(b, center);
-        })
-        .slice(0, maxLabels);
-
-    for (const item of visibleItems) {
-        communesLabelsLayer.addLayer(L.marker(item.latLng, {
-            icon: buildCommuneNameIcon(item.name),
-            interactive: false,
-            keyboard: false
-        }));
-    }
-    prevoirNpfCarteGpuCalque('communesNoms');      // v18.30
-}
 
 
 
@@ -860,7 +755,7 @@ async function loadCommunesLayerData() {
     communesLabelData = [];
     communesViewportLayerData = [];
     communesLayerGroup.clearLayers();
-    communesLabelsLayer.clearLayers();
+    renderVisibleCommuneLabels();
 
     /*
      * v17.57 — B : plus de calque Leaflet créé d'avance pour les ≈ 35 000
@@ -931,7 +826,7 @@ async function toggleCommunesLayer(shouldShow) {
         updateCommunesLayerAppearance();
     } else {
         if (map.hasLayer(communesLayerGroup)) map.removeLayer(communesLayerGroup);
-        if (map.hasLayer(communesLabelsLayer)) map.removeLayer(communesLabelsLayer);
+        renderVisibleCommuneLabels();
     }
 
     localStorage.setItem(SHOW_COMMUNES_LAYER_KEY, String(areCommunesVisible));
