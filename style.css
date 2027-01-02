@@ -1,4 +1,4 @@
-/* NPF_STYLE_BUILD_VERSION: v18.36 */
+/* NPF_STYLE_BUILD_VERSION: v18.37 */
 /* ==== v18.34 — BASE DE LA CARTE (remplace leaflet.css) : niveaux, objets posés, fenêtres et étiquettes de noyau-carte.js ==== */
 .leaflet-pane, .leaflet-marker-icon, .leaflet-marker-shadow, .leaflet-pane > svg, .leaflet-pane > canvas, .leaflet-layer { position: absolute; left: 0; top: 0; }
 .leaflet-container {
@@ -15719,6 +15719,20 @@ body.gaar-point-search-open .gaar-editing-banner {
     text-align: center;
     white-space: nowrap;
 }
+/* v18.37 — mention obligatoire quand la Carte IGN est affichée : à droite de l'échelle. */
+.sia-profile-swipe-handle .npf-mention-ign {
+    position: absolute;
+    left: 100%;
+    bottom: 3px;
+    margin-left: 4px;
+    padding: 1px 3px;
+    border-radius: 3px;
+    background: rgba(255,255,255,.78);
+    color: #222;
+    font: 700 10px/1.2 Arial, Helvetica, sans-serif;
+    white-space: nowrap;
+}
+.sia-profile-swipe-handle .npf-mention-ign[hidden] { display: none; }
 /* v18.35 — la poignée reste au milieu : c'est « Survolée » qui se réduit (largeur jusqu'à la poignée, texte plus petit quand le nom est
    long : data-long, src/260). Téléphone : pas la place côte à côte, le bandeau passe au-dessus de la poignée. */
 @media (min-width: 761px) {
@@ -20210,6 +20224,10 @@ body.npf-meteo-modal-open {
 .npf-temsi-echeances { display: flex; gap: 8px; }
 .npf-temsi-echeances button { min-height: 48px; padding: 4px 10px; border: 2px solid #7a3fb0; border-radius: 12px; background: #f1e9f8; color: #4d2570; font-family: inherit; font-size: 16px; font-weight: 800; white-space: nowrap; touch-action: manipulation; }
 .npf-temsi-echeances button.active { background: #7a3fb0; color: #fff; }
+.npf-temsi-echeances:empty { display: none; }
+/* v18.37 — WINTEM : niveaux à côté du titre, heures (huit au plus) sur leur propre ligne. */
+.npf-temsi[data-carte="wintem"] .npf-temsi-barre { flex-wrap: wrap; }
+.npf-temsi[data-carte="wintem"] #npf-temsi-echeances { order: 3; width: 100%; flex-wrap: wrap; }
 .npf-temsi-zone { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
 .npf-temsi-zone img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: 50% 50%; pointer-events: none; -webkit-touch-callout: none; }
 .npf-temsi-zone img[hidden] { display: none; }

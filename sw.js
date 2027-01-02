@@ -1,5 +1,5 @@
-const SW_VERSION = 'sw-v18-36_cadres-temsi-zoom';
-const APP_VERSION = 'v18.36';
+const SW_VERSION = 'sw-v18-37_carte-ign-wintem';
+const APP_VERSION = 'v18.37';
 const SIA_DATA_REVISION = 'sia-2026-12-24-v01-g15';
 const SIA_DATA_URL = './sia.js';
 /*

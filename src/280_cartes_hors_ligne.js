@@ -3481,6 +3481,25 @@ const NPF_SERVER_MAPS = {
          * large au zoom 10 (l'OACI 1/500 000 : zoom 11, 2 160 au zoom 10). */
         controleContenu: { zoomMax: 10, tuiles: 3347, ecartTuiles: 0.15, z10: 2478, ecartZ10: 0.08, largeurZ10Min: 55 }
     },
+    /* v18.37 — Carte IGN (fond séparé), protégée par le même code que la Doc FdF. Le fond choisi avant le téléchargement est gardé. */
+    'carte-ign': {
+        type: 'tuiles',
+        protege: true,
+        gardeFond: true,
+        nom: 'Carte IGN',
+        manifestUrl: `${NPF_SERVER_BASE_URL}carte-ign/manifest.json`,
+        format: 'npf-q400-tiles-v1',
+        groupName: NPF_CARTE_IGN_GROUPE,
+        packName: NPF_CARTE_IGN_GROUPE,
+        stateKey: 'npfServerSectionDownloadV1:carte-ign',
+        logKey: 'npfServerSectionLogV1:carte-ign',
+        ui: 'ign-download',
+        libelle: 'Télécharger la Carte IGN (1,5 Go)',
+        libelleReprise: 'Reprendre le téléchargement de la Carte IGN',
+        ancienne: 'l\'ancienne Carte IGN',
+        confirmation: 'Carte IGN de 1,5 Go : utilise le Wi-Fi. Il faut un peu plus de 2 Go libres sur l\'iPad. Les autres cartes ne changent pas. Si une Carte IGN est déjà installée, elle sera d\'abord effacée. Le code demandé est celui de la Doc FdF.',
+        estAncienGroupe: name => name === NPF_CARTE_IGN_GROUPE
+    },
     'calque-routier': {
         type: 'fichier',
         nom: 'Calque Routier',
@@ -4387,6 +4406,8 @@ async function runNpfServerMapDownload(mapId) {
                     continue;
                 }
                 message = error && error.message ? error.message : String(error);
+                /* v18.37 — section absente du serveur : sa réponse est refusée par Safari (« Load failed »), message clair. */
+                if (cfg.id === 'carte-ign' && error instanceof TypeError && await repondNpfCarteMf(cfg.manifestUrl)) message = 'la Carte IGN n\'est pas encore sur le serveur';
                 break;
             }
         }
@@ -4591,7 +4612,9 @@ async function runNpfServerMapDownload(mapId) {
         if (cfg.avecNoms) recordNpfCalqueNomsInstalled(manifest, countNoms);
         /* v17.88 — liste des morceaux installés (empreintes) : base des mises à jour partielles. */
         if (cfg.avecNoms) writeNpfCarteMorceaux(buildNpfCarteMorceauxFromManifest(manifest, 'téléchargement complet'));
-        await persistSimpleActiveOfflinePacks([cfg.packName]);
+        /* v18.37 — Carte IGN : le fond déjà choisi (carte NPF-Q400 NG v1 en général) reste affiché. */
+        const fondGarde = cfg.gardeFond ? activeOfflinePacks.filter(name => installed.some(pack => pack && pack.name === name)) : [];
+        await persistSimpleActiveOfflinePacks(fondGarde.length ? fondGarde : [cfg.packName]);
         mapSourceMode = state.previousOffline ? 'offline' : 'online';
         localStorage.setItem(MAP_SOURCE_MODE_KEY, mapSourceMode);
         await setOfflineTilesEnabled(!!state.previousOffline);

@@ -638,16 +638,18 @@ function preparerNpfCarteGpuBanc() {
 function appendNpfCarteGpuDiagLines(lines) {
     const S = npfCarteGpu;
     lines.push('');
-    lines.push('################ CARTE NPF-Q400 NG v1 (v18.36) ################');
+    lines.push('################ CARTE NPF-Q400 NG v1 (v18.37) ################');
     lines.push('Carte : ' + NPF_CARTE_NOM + ' (seule carte de l’app) | état : ' + S.etat + ' | ouvertures : ' + S.ouvertures + (S.abandon ? ' | ⚠ ARRÊTÉE après ' + NPF_CARTE_GPU_RELANCES_MAX + ' rechargements' : ''));
     try { lines.push('Mémoire estimée : ' + (S.module && S.etat === 'active' ? S.module.memoire().texte : 'carte pas encore affichée')); } catch (_) {}
     lines.push('Contexte graphique : ' + S.pertes + ' perte(s), ' + S.reprises + ' reprise(s)');
     lines.push('Rechargements après une panne : ' + S.relances.length + (S.relances.length ? ' | ' + S.relances.map(r => new Date(r.a).toLocaleTimeString('fr-FR') + ' ' + r.raison).join(' ; ') : '') + ' | erreurs de dessin : ' + S.erreurs + (S.derniereErreur ? ' (dernière : ' + S.derniereErreur + ')' : ''));
     if (S.etat === 'active') lines.push('Fond : ' + fondNpfCarteGpu().nom + ' | calques : ' + (texteNpfCarteGpuCalques() || 'aucun'));
+    lines.push(getNpfCarteIgnDiagLine());
     lines.push(getNpfContoursDiagLine());
     lines.push(getNpfNomsCommunesDiagLine());
     lines.push(getNpfWxDiagLine());
     lines.push(getNpfTemsiDiagLine());
+    lines.push(getNpfTemsiDiagLine(npfWintem));
     try { appendNpfCarteGpuTraficLines(lines); } catch (_) {}
     try {
         const m = S.module;

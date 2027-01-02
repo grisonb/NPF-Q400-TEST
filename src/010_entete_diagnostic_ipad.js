@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.36';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.37';
 
 
 /*

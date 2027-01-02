@@ -1,5 +1,5 @@
 /*
- * NPF-Q400 TEST v18.36 — CARTE NPF-Q400 NG v1 : dessin de la carte (MapLibre, processeur graphique).
+ * NPF-Q400 TEST v18.37 — CARTE NPF-Q400 NG v1 : dessin de la carte (MapLibre, processeur graphique).
  * - Chargée au lancement par src/450_carte_gpu.js. La vue, l'échelle, le suivi et les calculs restent dans l'app (noyau-carte.js) ;
  *   ce module ne fait que DESSINER et rendre les gestes du pilote. Aucune règle de vol n'est ici.
  * - Lectures, images et couches reprises telles quelles des essais validés (v18.04 à v18.33) ;
@@ -9,7 +9,7 @@
  * - PÉLIC, feu, traits, ligne rouge, Feu -> BASE (v18.25) : tracés, étiquettes et états RELUS dans la carte de l'app par
  *   src/450 (mêmes points, mêmes couleurs, mêmes étiquettes) ; ici, seulement leur dessin.
  */
-const APPV = 'v18.36';
+const APPV = 'v18.37';
 const MAPLIBRE_VERSION = '6.17.0';
 const MAPLIBRE_DOSSIER = 'maplibre-6.17.0';
 const MAX_DALLES_CACHE = 100;
@@ -472,9 +472,9 @@ function rectArrondi(g, x, y, w, h, r) {
     g.closePath();
 }
 /* Boîte étirable (fond + bordure arrondie) pour icon-text-fit : étiquettes des points, terrains, routes, noms de terrains. */
-/* marge : espace entre la bordure et le texte, compris dans l'image (v18.31, étiquettes du trafic). */
+/* marge : espace entre la bordure et le texte, compris dans l'image (v18.31, étiquettes du trafic) : côtés, haut, bas (v18.37). */
 function ajouterBoite(id, fond, bordure, epaisseur, rayon, ombre = null, marge = [0, 0]) {
-    const m = Math.ceil(Math.max(rayon + epaisseur + 2, 1.5 + epaisseur + Math.max(...marge)));
+    const m = Math.ceil(Math.max(rayon + epaisseur + 2, Math.ceil(1.5 + epaisseur) + Math.max(...marge)));
     const w = m * 2 + 4, h = m * 2 + 4;
     const t = toile(w, h);
     if (ombre) { t.g.shadowColor = ombre; t.g.shadowBlur = 3; t.g.shadowOffsetY = 1; }
@@ -484,12 +484,12 @@ function ajouterBoite(id, fond, bordure, epaisseur, rayon, ombre = null, marge =
     t.g.shadowColor = 'transparent';
     if (epaisseur > 0) { t.g.lineWidth = epaisseur; t.g.strokeStyle = bordure; t.g.stroke(); }
     /* Contenu = tout l'intérieur de la bordure : la boîte entoure le texte comme dans l'app (padding CSS seulement). */
-    const c = Math.ceil(1.5 + epaisseur), [mx, my] = marge;
+    const c = Math.ceil(1.5 + epaisseur), [mx, mh, mb = mh] = marge;
     map.addImage(id, imageDe(t), {
         pixelRatio: DPR,
         stretchX: [[m * DPR, (w - m) * DPR]],
         stretchY: [[m * DPR, (h - m) * DPR]],
-        content: [(c + mx) * DPR, (c + my) * DPR, (w - c - mx) * DPR, (h - c - my) * DPR]
+        content: [(c + mx) * DPR, (c + mh) * DPR, (w - c - mx) * DPR, (h - c - mb) * DPR]
     });
 }
 /* Icônes AER / VOL / PJE (copie du dessin de l'app, src/350 getSiaDotherRadioSprite / getSiaDotherEmojiSprite). */
@@ -1073,8 +1073,8 @@ function rangerImagesTrafic() {
 function fournirImage(nom) {
     if (map.hasImage(nom)) return;
     if (/^tb\|/.test(nom)) {
-        const [, fond, bord, ep, rayon, px, py] = nom.split('|');
-        ajouterBoite(nom, fond, bord, Number(ep), Number(rayon), 'rgba(15,23,42,.28)', [Number(px), Number(py)]);
+        const [, fond, bord, ep, rayon, px, haut, bas] = nom.split('|');
+        ajouterBoite(nom, fond, bord, Number(ep), Number(rayon), 'rgba(15,23,42,.28)', [Number(px), Number(haut), Number(bas)]);
         imagesTrafic.set(nom, 4096);
         return;
     }

@@ -86,6 +86,11 @@ function isOaci500000PackName(packName) {
     return /oaci/.test(simplified) && /1\s*[-_/:]\s*500[\s_.]*000/.test(simplified);
 }
 
+/* v18.37 — « Carte IGN » téléchargée depuis le serveur (jamais un ancien import IGN_xxx) : zoom 13 natif. */
+function isNpfCarteIgn(packName) {
+    return getOfflinePackGroupName(packName) === NPF_CARTE_IGN_GROUPE;
+}
+
 function isOaciOfflinePackName(packName) {
     const simplified = String(packName || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, '');
     return /\boaci\b|carte\s*oaci/.test(simplified);
@@ -108,6 +113,7 @@ function getOfflinePackMaxNativeZoomLimitForPacks(packs = activeOfflinePacks) {
     if (hasOaciOrIgnPack) {
         /* v17.66 — limite propre à chaque carte : zoom 11 natif seulement si la
          * carte affichée est la Carte OACI 1/500 000. */
+        if (packList.every(name => isNpfCarteIgn(name))) return Math.min(OFFLINE_HARD_MAX_NATIVE_ZOOM, NPF_CARTE_IGN_MAX_NATIVE_ZOOM);
         const onlyOaci500000 = packList.length > 0 && packList.every(name => isOaci500000PackName(name));
         return Math.min(
             OFFLINE_HARD_MAX_NATIVE_ZOOM,
@@ -2050,6 +2056,7 @@ function setupBaseTileLayer() {
     applyMapNoBackgroundStyle();
     scheduleOfflineTileWake('setupBaseTileLayer');
     syncNpfHeavyOverlaysWithBaseMap();
+    majNpfMentionIgn();
 }
 
 function clearCurrentSelection(options = {}) {

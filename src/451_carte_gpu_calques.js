@@ -289,7 +289,18 @@ function largeurNpfCarteGpuTexte(texte, taille) {
     return npfCarteGpuMesures.get(texte) * taille;
 }
 /* Textes et taille d'une étiquette. Trop courte pour la largeur voulue : complétée par des espaces insécables, comme la boîte de l'app. */
-function texteNpfCarteGpuEtiquette(s, un, deux, tendance, largeurVoulue, hauteurVoulue) {
+/* v18.37 — marges du haut et du bas (px) qui centrent le texte dans la boîte. MapLibre ne pose pas la ligne d'écriture au même
+ * endroit selon l'échelle du texte, la flèche et l'ancre : texte jusqu'à 4 px trop bas, bande vide au-dessus. Même calcul que lui :
+ * unité = 1/24 de la taille du texte, ligne de 1,05, ligne d'écriture à 27,5 unités, capitale de 0,72. lignes : [échelle, flèche px]. */
+function margesNpfCarteGpuTexte(lignes, h, ep, ancre) {
+    const a = 1.05 * 24, px = NPF_CARTE_GPU_TEXTE / 24, b = /^top/.test(ancre) ? 0 : /^bottom/.test(ancre) ? 1 : 0.5;
+    const plus = lignes.map(([k, fleche]) => Math.max(0, fleche / px - 24 * k)), hauts = lignes.map(([k], i) => a * k + plus[i]), total = hauts.reduce((x, y) => x + y, 0);
+    const base = Math.max(...hauts) === a ? 0.5 * a - 17 - b * (lignes.length * a - total) : 0, n = lignes.length - 1;
+    const haut = base + plus[0] + (27.5 - 0.72 * 24) * lignes[0][0], bas = base + total - hauts[n] + plus[n] + 27.5 * lignes[n][0];
+    const demi = v => Math.round(v * 2) / 2, marge = demi(h / 2 - ep - (haut + bas) / 2 * px);
+    return [Math.max(-ep, marge), Math.max(-ep, demi(h - 2 * ep - total * px - marge))];
+}
+function texteNpfCarteGpuEtiquette(s, un, deux, tendance, largeurVoulue, hauteurVoulue, ancre) {
     const large = Math.max(largeurNpfCarteGpuTexte(un, s.s1), largeurNpfCarteGpuTexte(deux, s.s2) + (tendance ? s.st + 6 : 0));
     const cote = 2 * (s.px + s.ep), w = Math.max(large + cote, largeurVoulue), espace = largeurNpfCarteGpuTexte('\u00a0', un ? s.s1 : s.s2);
     const n = Math.max(0, Math.round((w - cote - (un ? largeurNpfCarteGpuTexte(un, s.s1) : large)) / espace / 2)), marge = w > large + cote ? '\u00a0'.repeat(n) : '';
@@ -298,8 +309,9 @@ function texteNpfCarteGpuEtiquette(s, un, deux, tendance, largeurVoulue, hauteur
     p.l2 = deux + (tendance ? '\u00a0' : un ? '' : marge);
     if (tendance) p.tt = tendance;
     const texte = ((un ? s.s1 : 0) + (deux || tendance ? s.s2 : 0)) * 1.08, h = Math.max(hauteurVoulue, texte + 2 * (s.py + s.ep));
-    p.b = ['tb', s.fond, s.bord, s.ep, s.rayon, s.px, Math.max(1, Math.round((h - texte) / 2 - s.ep))].join('|');
-    return { p, w, h };
+    const seconde = [p.k2, tendance ? s.st : 0], [haut, bas] = margesNpfCarteGpuTexte(un ? (deux || tendance ? [[p.k1, 0], seconde] : [[p.k1, 0]]) : [seconde], h, s.ep, ancre);
+    p.b = ['tb', s.fond, s.bord, s.ep, s.rayon, s.px, haut, bas].join('|');
+    return { p, w, h, haut, bas };
 }
 const NPF_CARTE_GPU_ANCRES = { top: [0, 1], 'top-right': [-1, 1], right: [-1, 0], 'bottom-right': [-1, -1], bottom: [0, -1], 'bottom-left': [1, -1], left: [1, 0], 'top-left': [1, 1] };
 const pointNpfCarteGpu = (lng, lat, properties) => ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates: [lng, lat] } });
@@ -321,9 +333,10 @@ function decrireNpfCarteGpuAvion(entree) {
     let zone = null;
     if (d.avecEtiquette) {
         const tendance = d.verticalTrend.symbol ? ['tt', d.verticalTrend.className, s.st].join('|') : '';
-        const e = texteNpfCarteGpuEtiquette(s, d.firstLineParts.join('\u00a0\u00a0\u00a0'), d.permanentAltitude ? String(d.permanentAltitude) : '', tendance, d.isTrackedAircraft ? 0 : s.min, 0);
-        const ancre = d.labelAnchorClass.replace('traffic-label-anchor-', ''), [ax, ay] = NPF_CARTE_GPU_ANCRES[ancre], x = d.altitudeLabelLeft - 21, y = d.altitudeLabelTop - 21;
-        Object.assign(p, e.p, { a: ancre, o: [(x + ax * (s.px + s.ep)) / NPF_CARTE_GPU_TEXTE, (y + ay * (s.py + s.ep)) / NPF_CARTE_GPU_TEXTE] });
+        const ancre = d.labelAnchorClass.replace('traffic-label-anchor-', '');
+        const e = texteNpfCarteGpuEtiquette(s, d.firstLineParts.join('\u00a0\u00a0\u00a0'), d.permanentAltitude ? String(d.permanentAltitude) : '', tendance, d.isTrackedAircraft ? 0 : s.min, 0, ancre);
+        const [ax, ay] = NPF_CARTE_GPU_ANCRES[ancre], x = d.altitudeLabelLeft - 21, y = d.altitudeLabelTop - 21;
+        Object.assign(p, e.p, { a: ancre, o: [(x + ax * (s.px + s.ep)) / NPF_CARTE_GPU_TEXTE, (y + (ay > 0 ? e.haut + s.ep : ay < 0 ? -e.bas - s.ep : (e.haut - e.bas) / 2)) / NPF_CARTE_GPU_TEXTE] });
         const cx = x + ax * e.w / 2, cy = y + ay * e.h / 2;
         traitNpfCarteGpu(p, cx, cy, 4, couleurNpfCarteGpuSymbole(type, etat));
         zone = [cx, cy, e.w / 2, e.h / 2];
@@ -374,8 +387,8 @@ function majNpfCarteGpuMoyens(liste) {
             const s = lireNpfCarteGpuStyle(`m|${off}|${m.altSeule}|${m.altitude ? 1 : 0}`, `<div class="leaflet-marker-icon global-link-aircraft-label-marker"><div class="global-link-aircraft-label${m.altSeule ? ' glr-label-alt-seule' : ''}${off ? ' stale' : ''}${m.altitude ? ' glr-with-altitude' : ''}"><span class="glr-label-name">A</span><span class="glr-label-altitude">1</span></div></div>`,
                 b => boiteNpfCarteGpu(b.querySelector('.global-link-aircraft-label'), '.glr-label-name', '.glr-label-altitude', null));
             const sens = m.altSeule ? npfGlobalLinkAltitudeTrends.get(getGlobalLinkTrendKey(m.item))?.trend : '';
-            const e = texteNpfCarteGpuEtiquette({ ...s, st: 16.5 }, m.altSeule ? '' : m.item.name, m.altitude, sens === 'climb' || sens === 'descent' ? `tt|traffic-trend-${sens}|16.5` : '', m.etiquette.w, m.etiquette.h);
-            Object.assign(p, e.p, { a: 'center', o: [m.etiquette.dx / NPF_CARTE_GPU_TEXTE, m.etiquette.dy / NPF_CARTE_GPU_TEXTE] });
+            const e = texteNpfCarteGpuEtiquette({ ...s, st: 16.5 }, m.altSeule ? '' : m.item.name, m.altitude, sens === 'climb' || sens === 'descent' ? `tt|traffic-trend-${sens}|16.5` : '', m.etiquette.w, m.etiquette.h, 'center');
+            Object.assign(p, e.p, { a: 'center', o: [m.etiquette.dx / NPF_CARTE_GPU_TEXTE, (m.etiquette.dy + (e.haut - e.bas) / 2) / NPF_CARTE_GPU_TEXTE] });
             traitNpfCarteGpu(p, m.etiquette.dx, m.etiquette.dy, 5, off ? '#8b5a2b' : '#198754');       // couleurs du trait de l'app (src/180)
         }
         return pointNpfCarteGpu(m.item.lon, m.item.lat, p);
@@ -397,7 +410,8 @@ function majNpfCarteGpuEquipe() {
         lire.innerHTML = texte;
         const lignes = lire.value.split('\n').map(x => x.trim()), l = Math.max(44 - 14, ...lignes.map(x => largeurNpfCarteGpuTexte(x, 11))), dx = 16 + Number(t[1]), dy = Number(t[2]);
         m._npfGpuZone = [dx + l / 2 + 7, dy, l / 2 + 7, lignes.length * 6.4 + 4];
-        return pointNpfCarteGpu(q.lng, q.lat, { k, op: Number(b.firstElementChild.style.opacity) || 1, f: rond.style.background || rond.style.backgroundColor, l1: lignes.join('\n'), l2: '', k1: 11 / NPF_CARTE_GPU_TEXTE, k2: 11 / NPF_CARTE_GPU_TEXTE, c: '#111111', a: 'left', o: [(dx + 7) / NPF_CARTE_GPU_TEXTE, dy / NPF_CARTE_GPU_TEXTE], b: ['tb', '#ffffff', bulle.style.borderColor || '#2563eb', 1, 8, 6, 3].join('|') });
+        const [haut, bas] = margesNpfCarteGpuTexte(lignes.map(() => [11 / NPF_CARTE_GPU_TEXTE, 0]), lignes.length * 11 * 1.05 + 8, 1, 'left');
+        return pointNpfCarteGpu(q.lng, q.lat, { k, op: Number(b.firstElementChild.style.opacity) || 1, f: rond.style.background || rond.style.backgroundColor, l1: lignes.join('\n'), l2: '', k1: 11 / NPF_CARTE_GPU_TEXTE, k2: 11 / NPF_CARTE_GPU_TEXTE, c: '#111111', a: 'left', o: [(dx + 7) / NPF_CARTE_GPU_TEXTE, (dy + (haut - bas) / 2) / NPF_CARTE_GPU_TEXTE], b: ['tb', '#ffffff', bulle.style.borderColor || '#2563eb', 1, 8, 6, haut, bas].join('|') });
     });
     try { npfCarteGpu.module.majCalque('equipe', { type: 'FeatureCollection', features }); } catch (e) { erreurNpfCarteGpu(e); }
 }
@@ -576,8 +590,32 @@ function fondNpfCarteGpu() {
         cle: [offlineTilesMode, ...(offlineTilesMode ? activeOfflinePacks : []), min, max, map.getMinZoom(), map.getMaxZoom()].join('|')
     };
 }
+/* v18.37 — Carte IGN affichée : mention « © IGN » à côté de l'échelle, et compte des tuiles pour le DIAG. */
+const npfCarteIgn = { lues: 0, absentes: 0, erreurs: 0 };
+function estNpfFondIgn() { return !!offlineTilesMode && Array.isArray(activeOfflinePacks) && activeOfflinePacks.length > 0 && activeOfflinePacks.every(isNpfCarteIgn); }
+function majNpfMentionIgn() {
+    const mention = document.getElementById('npf-mention-ign');
+    if (mention) mention.hidden = !estNpfFondIgn();
+}
+function getNpfCarteIgnDiagLine() {
+    const pack = getInstalledMapPacksSafe().find(p => p && isNpfCarteIgn(p.name)), n = npfCarteIgn;
+    if (!pack) return 'Carte IGN : non installée';
+    return `Carte IGN : installée | ${formatNpfStorageSizeForUser(Number(pack.sizeBytes) || 0)} | version ${pack.versionCarte || '?'} | ${estNpfFondIgn() ? 'affichée' : 'pas affichée'}`
+        + ` | tuiles lues ${n.lues}, absentes (hors de France) ${n.absentes}, erreurs ${n.erreurs}`;
+}
 /* Mêmes lectures que la couche de dalles de la carte de l'app (src/100) : base de l'iPad, dalle parente pour l'OACI 1/500 000, ou réseau. */
 async function lireNpfCarteGpuDalle(z, x, y, signal) {
+    if (!estNpfFondIgn()) return lireNpfCarteGpuDalleSimple(z, x, y, signal);
+    try {
+        const image = await lireNpfCarteGpuDalleSimple(z, x, y, signal);
+        npfCarteIgn[image ? 'lues' : 'absentes'] += 1;
+        return image;
+    } catch (e) {
+        if (!e || e.name !== 'AbortError') npfCarteIgn.erreurs += 1;
+        throw e;
+    }
+}
+async function lireNpfCarteGpuDalleSimple(z, x, y, signal) {
     const coords = { z, x, y };
     if (offlineTilesMode) {
         for (let essai = 0; ; essai += 1) {

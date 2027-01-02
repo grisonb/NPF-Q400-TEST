@@ -61,7 +61,7 @@ function creerNpfWx() {
                 ${carte('foudre', 'Foudre', '30 dernières minutes', '<div class="npf-wx-compte" id="npf-wx-foudre-compte"></div>')}
                 <section class="npf-cadre npf-wx-carte npf-wx-cartes-mf">
                     <div class="npf-wx-tete"><div><h3>Cartes Météo-France</h3></div></div>
-                    <div class="npf-wx-boutons"><button type="button" id="npf-wx-temsi" class="npf-wx-action">TEMSI France<small></small></button><button type="button" disabled>WINTEM<small>bientôt</small></button></div>
+                    <div class="npf-wx-boutons"><button type="button" id="npf-wx-temsi" class="npf-wx-action">TEMSI France<small></small></button><button type="button" id="npf-wx-wintem" class="npf-wx-action">WINTEM<small></small></button></div>
                 </section>
             </div>
         </div>`;
@@ -69,6 +69,7 @@ function creerNpfWx() {
     f.addEventListener('click', e => {
         if (e.target === f || e.target.closest('#npf-wx-fermer')) { fermerNpfWx(); return; }
         if (e.target.closest('#npf-wx-temsi')) { ouvrirNpfTemsi(); return; }
+        if (e.target.closest('#npf-wx-wintem')) { ouvrirNpfTemsi(npfWintem); return; }
         if (e.target.closest('#npf-wx-radar-anim')) { animerNpfWxRadar(); return; }
         if (e.target.closest('#npf-wx-vent-anim')) { npfVentAnimToggle(); majNpfWx(); return; }
         setTimeout(majNpfWx, 0);      // interrupteurs, niveaux et choix : traités par chaque calque
@@ -102,7 +103,7 @@ function ouvrirNpfWx() {
     npfVentMajBouton();
     npfNuagesMajBouton();
     majNpfWx();
-    if (Date.now() - npfTemsi.essaiA > 5 * 60 * 1000) actualiserNpfTemsi(); else majNpfTemsiBouton();
+    [npfTemsi, npfWintem].forEach(s => { if (Date.now() - s.essaiA > 5 * 60 * 1000) actualiserNpfTemsi(s); else majNpfTemsiBouton(s); });
 }
 function fermerNpfWx() { const f = document.getElementById('npf-wx-modal'); if (f) f.hidden = true; }
 

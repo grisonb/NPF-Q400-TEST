@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 02/01/2027
-Version de travail actuelle : TEST v18.36
+Version de travail actuelle : TEST v18.37
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -2598,6 +2598,50 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
+================================================================================
+VERSION TEST v18.37 — CARTE IGN (FOND SÉPARÉ) ; BOUTON WINTEM ; ÉTIQUETTES DE TRAFIC CENTRÉES ; TEMSI : RELECTURE RATÉE CORRIGÉE
+================================================================================
+
+0. CONTEXTE (02/01/2027)
+- v18.36 poussée le 02/01/2027 (e0adaea) ; GitHub Pages vérifié (12 fichiers identiques au dépôt). Export du DIAG : VALIDÉ sur iPad.
+- Effacement des anciens réseaux ECMWF sur le VPS : À REVOIR. Essai long (essai-long.sh) : NON FAIT, à lancer avant v2027.1.
+  Plafond d'avions (150) : À DÉCIDER. Trois VRP de Valence et fréquences CTR : À REVOIR (eAIP).
+
+1. ÉTIQUETTES DE TRAFIC (carte-gpu.js, src/451)
+- Cause de la bande blanche : MapLibre pose le texte environ 3 points trop bas quand sa taille n'est pas 1 (Moyens Nationaux : 1,04) ou quand
+  une flèche est dans la ligne ; le cadre suivait, avec un vide en haut. Marges du haut et du bas maintenant calculées séparément.
+- Moyens Nationaux, avions suivis, SafeSky et équipe : centrés (captures avant / après sous WebKit). À MESURER sur iPad.
+
+2. TEMSI FRANCE (src/447)
+- Cause de « Load failed » : le NAS répond 404 pour les heures pas encore produites (18 et 21 h), par une page DSM sans en-tête CORS ; Safari
+  en fait une erreur réseau et l'app s'arrêtait à la première. L'app reconnaît maintenant « pas encore produite » et continue. NAS : inchangé.
+
+3. CARTE IGN (src/100, 030, 280, 450, 451, index.html, style.css)
+- Fond séparé « Carte IGN », carte NG v1 toujours par défaut (le téléchargement ne change pas le fond affiché). Zooms 3 à 13, agrandie jusqu'à
+  0,5 NM. Mention « © IGN » à droite de l'échelle. Calques comme sur l'OACI, zones SIA en plus ; HT et routes réservées à la carte NPF-Q400.
+- Téléchargement « Cartes Offline » depuis le VPS, 1,5 Go, reprise, place vérifiée, même code que la Doc FdF (pas redemandé s'il est connu).
+- Ligne « Carte IGN » dans le DIAG. Anciens imports IGN_xxx : inchangés (zoom 10).
+- Pack de Bastien (lu, pas modifié) : 93 113 tuiles gardées, 1 634 675 033 octets, 32 morceaux ; 54 412 écartées (zooms 14-15 et hors métropole).
+- Section du VPS et protection Caddy : PRÉPARÉES, NON INSTALLÉES (npf-cartes-vps/installer-carte-ign-vps.ps1).
+- Licence : zooms 11-12 = SCAN Régional (Licence Ouverte). Zoom 13 = SCAN 100 (comparé à la vignette officielle), PAS libre : licence IGN à
+  accepter avant partage, nouvelles conditions au 01/04/2027. À DÉCIDER : démarche auprès de l'IGN, ou s'arrêter au zoom 12.
+
+4. WINTEM (src/447, 445, 450)
+- Bouton actif, même fenêtre que la TEMSI : FL020, FL050, FL100 (découpés dans la carte unique AERO_FRANCE), heures, copie du jour, jamais celle
+  de la veille. FL180 : n'existe pas pour la France sur AEROWEB (seulement EUROC).
+- Méthode (même adresse AEROWEB que la TEMSI, type wintemp/fr/france, session de BFG) : VALIDÉE par Bastien le 02/01/2027. Droit d'un robot sur le
+  site AEROWEB : pas vérifié (même question pour la TEMSI) ; accès officiel possible : serveur de données AEROWEB, sur convention. À DÉCIDER.
+- Service VPS npf-meteo-wintem 1.0.0 : PRÉPARÉ, NON INSTALLÉ ; d'ici là « pas encore en service ». Il lit la session AEROWEB de BFG et passe après
+  la TEMSI, environ 38 demandes par jour en plus (simulation). Programme TEMSI de BFG inchangé.
+
+5. ESSAIS (PC, rien sur le vrai VPS, le vrai NAS, SafeSky, AEROWEB ni Météo-France)
+- Série rapide bloquante : 492/492, 50 parties sur 50 (Chrome, WebKit, paysage et portrait) ; trois essais attendaient encore WINTEM grisé : mis à
+  jour et relancés, 26/26 chacun. v18.36 -> v18.37 par le vrai service worker puis ouverture hors ligne : 12/12.
+- Carte IGN (faux VPS, morceau réel de la carte) : 13/13 sur Chrome et WebKit. Doc FdF : code de l'app non modifié, pas d'essai dédié.
+- Installateurs : Carte IGN essayé avec un vrai Caddy local, WINTEM avec un faux AEROWEB, retour arrière compris.
+- Fluidité (Chrome ralenti ×6 et WebKit, même endroit, mêmes calques) : Carte IGN équivalente à l'OACI 1/500 000, au plus 16 Mo de plus.
+  Avec les zones SIA, proche de la carte NG v1 (un passage sur deux 9 ms au-dessus de la limite fixée à 5 NM). À MESURER sur iPad.
+
 ================================================================================
 VERSION TEST v18.36 — FENÊTRES « MÉTÉO » ET « TRAFIC » EN CADRES DE COULEUR ; ÉCHELLE DE 0,5 À 100 NM ; TEMSI FRANCE ; EXPORT DU DIAG
 ================================================================================

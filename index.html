@@ -37,8 +37,8 @@
     </script>
     <!-- v17.94 — nom « NPF-Q400 TEST » (titre de la fenêtre sur PC, nom sous l'icône de l'iPad, manifest), pour ne pas confondre avec la pérenne. -->
     <title>NPF-Q400 TEST</title>
-    <link rel="stylesheet" href="style.css?appv=v18.36">
-    <link rel="manifest" href="manifest.json?appv=v18.36">
+    <link rel="stylesheet" href="style.css?appv=v18.37">
+    <link rel="manifest" href="manifest.json?appv=v18.37">
     <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192x192.png?appv=v13.92">
     <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512x512.png?appv=v13.92">
     <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?appv=v13.92">
@@ -99,7 +99,7 @@
     <div id="app-boot-screen" aria-live="polite">
         <div class="boot-card">
             <div>NPF-Q400 — démarrage…</div>
-            <div class="boot-version">TEST v18.36</div>
+            <div class="boot-version">TEST v18.37</div>
         </div>
     </div>
     <script>
@@ -245,6 +245,7 @@
             title="Toucher : masquer / remettre les boutons · Glisser vers le haut : PROFIL ESPACES">
         <span class="npf-echelle-trait" aria-hidden="true"></span>
         <span id="npf-echelle-valeur" class="npf-echelle-valeur">-- NM</span>
+        <span id="npf-mention-ign" class="npf-mention-ign" hidden>© IGN</span>
     </button>
 
     <div id="sia-profile-panel" class="sia-profile-panel" hidden aria-hidden="true">
@@ -682,7 +683,7 @@
             };
         } catch (_) {}
 
-        const APP_VERSION = 'v18.36';
+        const APP_VERSION = 'v18.37';
         const SERVICE_WORKER_URL = `./sw.js?appv=${encodeURIComponent(APP_VERSION)}`;
         const APP_VERSION_STORAGE_KEY = 'appVersion';
         const SW_CONTROLLER_RELOAD_GUARD_KEY = 'swControllerReloadGuard';
@@ -1527,7 +1528,7 @@
     <script src="suncalc.js"></script>
     <script src="jszip.min.js"></script>
     <script src="sia.js?siav=sia-2026-12-24-v01-g15"></script>
-    <script src="script.js?appv=v18.36"></script>
+    <script src="script.js?appv=v18.37"></script>
     
     <div id="fuel-split-modal" class="fuel-split-modal" style="display: none;">
         <div class="fuel-split-modal-content">
@@ -1848,6 +1849,17 @@
                             <div id="oaci-download-progress-bar" class="vac-download-progress-bar"></div>
                         </div>
                         <div id="oaci-download-progress-text" class="vac-download-progress-text" aria-live="polite"></div>
+                    </div>
+                    <div class="import-help-row npf-map-download-row">
+                        <button type="button" id="ign-download-button" class="import-button">Télécharger la Carte IGN (1,5 Go)</button>
+                        <button type="button" class="import-help-button npf-map-download-help-spacer" tabindex="-1" aria-hidden="true">?</button>
+                    </div>
+                    <div id="ign-download-progress" class="vac-download-progress npf-map-download-progress" style="display: none;">
+                        <div id="ign-download-advice" class="npf-map-download-advice">Garde l'app ouverte au premier plan et l'écran allumé.</div>
+                        <div class="vac-download-progress-track">
+                            <div id="ign-download-progress-bar" class="vac-download-progress-bar"></div>
+                        </div>
+                        <div id="ign-download-progress-text" class="vac-download-progress-text" aria-live="polite"></div>
                     </div>
                     <div class="import-help-row">
                         <label for="zip-importer-input" class="import-button">Importer Cartes Offline</label>
