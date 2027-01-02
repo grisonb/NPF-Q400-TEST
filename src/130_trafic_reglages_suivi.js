@@ -1269,11 +1269,11 @@ function ensureTrafficSettingsModal() {
                 <div>
                     <div id="traffic-settings-title" class="traffic-settings-title">Trafic</div>
                 </div>
-                <button type="button" id="traffic-settings-close" class="traffic-settings-close" aria-label="Fermer">×</button>
+                <button type="button" id="traffic-settings-close" class="npf-croix-ronde" aria-label="Fermer">${NPF_CROIX_SVG}</button>
             </div>
 
             <!-- v18.35 — Trafic Moyens Nationaux (src/180) : son bouton de la colonne de gauche est ici. -->
-            <section class="npf-trafic-partie" id="npf-trafic-moyens">
+            <section class="npf-cadre npf-trafic-partie" id="npf-trafic-moyens">
                 <div class="npf-trafic-partie-tete">
                     <h3>Moyens Nationaux</h3>
                     <span id="npf-moyens-etat" class="npf-trafic-etat"></span>
@@ -1288,6 +1288,7 @@ function ensureTrafficSettingsModal() {
                 </div>
             </section>
 
+            <section class="npf-cadre npf-trafic-partie" id="npf-trafic-safesky">
             <div class="npf-trafic-partie-tete">
                 <h3>SafeSky</h3>
                 <span id="npf-safesky-etat" class="npf-trafic-etat"></span>
@@ -1448,15 +1449,15 @@ function ensureTrafficSettingsModal() {
                     <span id="traffic-tracked-count" class="traffic-tracked-count"></span>
                 </div>
                 <div class="traffic-tools-note">
-                    Les indicatifs permanents intégrés à NPF sont recréés automatiquement après une réinstallation.
-                    Tu peux continuer à ajouter et retirer librement les autres indicatifs. NPF mémorise l’identifiant SafeSky, pas seulement l’indicatif.
+                    Les indicatifs permanents intégrés à NPF-Q400 sont recréés automatiquement après une réinstallation.
+                    Tu peux continuer à ajouter et retirer librement les autres indicatifs. NPF-Q400 mémorise l’identifiant SafeSky, pas seulement l’indicatif.
                 </div>
                 <div id="traffic-tracked-list" class="traffic-tracked-list"></div>
             </div>
 
 
             <div class="traffic-settings-note">Altitude maxi vide = pas de limite haute. « Autour de mon altitude » affiche une tranche ±. « Du sol à + » ne fixe aucune limite basse. Les trafics sont recherchés dans le rayon choisi autour du centre de la carte. Les trafics au sol sont masqués par défaut et apparaissent uniquement lorsque « Afficher les trafics au sol » est coché. Rafraîchissement toutes les 5 secondes. Le déplacement intermédiaire est extrapolé localement. Les données SafeSky/ADS-B restent indicatives et non certifiées.</div>
-
+            </section>
         </div>
     `;
 

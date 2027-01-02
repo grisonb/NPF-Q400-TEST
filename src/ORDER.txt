@@ -55,6 +55,7 @@
 430_nuages.js
 440_vent_animation.js
 445_fenetre_meteo.js
+447_temsi.js
 450_carte_gpu.js
 451_carte_gpu_calques.js
 452_carte_gpu_sia.js

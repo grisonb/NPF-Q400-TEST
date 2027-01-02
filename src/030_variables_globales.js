@@ -1243,8 +1243,10 @@ const OACI_OFFLINE_MAX_NATIVE_ZOOM = 10;
 /* v17.66 — limite propre à chaque carte : la Carte OACI 1/500 000 a ses tuiles du
  * zoom 11 (affichées en natif) ; la Carte OACI reste au zoom 10 (agrandi au-delà). */
 const OACI_500000_OFFLINE_MAX_NATIVE_ZOOM = 11;
-/* v15.43 — OACI : un seul niveau de sur-zoom entier, sans nouvelle tuile. */
-const OACI_OFFLINE_MAX_DISPLAY_ZOOM = 11;
+/* v18.36 — échelle de 0,5 NM (le plus près) à 100 NM (le plus loin), trait de 110 points, pour toutes les cartes hors ligne. Au-delà du dernier niveau
+ * de tuiles, la carte NG agrandit les tuiles existantes. La valeur lue dépend un peu de la latitude : réglé sur le sud de la France. */
+const NPF_ZOOM_LE_PLUS_PRES = 13.65;
+const NPF_ZOOM_LE_PLUS_LOIN = 6.07;
 const OFFLINE_TILE_WAKE_DELAYS_MS = [250, 900, 1800, 3500, 6500, 10000];
 const OFFLINE_AUX_LAYER_START_DELAY_MS = 6500;
 const OFFLINE_DISABLE_STARTUP_FORCE_SCAN = true;

@@ -5,6 +5,8 @@
  * Vent ou foudre allumé : zones SIA et points VFR masqués sur la carte, sauf si « Afficher zones et points VFR » est coché (décoché au départ,
  * choix gardé). Les réglages de l'œil et du « N » ne sont pas modifiés : tout revient comme avant quand vent et foudre sont éteints.
  * ========================================================================== */
+/* v18.36 — croix dessinée : centrée dans le rond quel que soit l'appareil (un caractère « × » ne l'est pas sur iPad). */
+const NPF_CROIX_SVG = '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true"><path d="M3 3L19 19M19 3L3 19" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none"/></svg>';
 const NPF_WX_FORCER_KEY = 'npfWxAfficherZonesV1';
 const npfWx = { forcer: false, attenteAnimation: 0 };
 try { npfWx.forcer = localStorage.getItem(NPF_WX_FORCER_KEY) === '1'; } catch (_) {}
@@ -33,7 +35,7 @@ function creerNpfWx() {
     f.className = 'npf-wx-modal';
     f.hidden = true;
     const carte = (id, titre, sous, corps) => `
-        <section class="npf-wx-carte" data-calque="${id}">
+        <section class="npf-cadre npf-wx-carte" data-calque="${id}">
             <div class="npf-wx-tete">
                 <div><h3>${titre}</h3><small>${sous}</small></div>
                 <button type="button" id="sia-filter-${id}" class="npf-wx-inter" role="switch" aria-label="${titre}"><i></i></button>
@@ -46,26 +48,27 @@ function creerNpfWx() {
             <div class="npf-wx-barre">
                 <h2 id="npf-wx-titre">Météo</h2>
                 <label class="npf-wx-case"><input type="checkbox" id="npf-wx-zones"><span>Afficher zones et points VFR</span></label>
-                <button type="button" id="npf-wx-fermer" aria-label="Fermer">×</button>
+                <button type="button" id="npf-wx-fermer" class="npf-croix-ronde" aria-label="Fermer">${NPF_CROIX_SVG}</button>
             </div>
             <div class="npf-wx-grille">
-                ${carte('radar', 'Radar pluie', 'Météo-France', '<div class="npf-wx-boutons"><button type="button" id="npf-wx-radar-anim" class="npf-wx-action"></button></div>')}
-                ${carte('foudre', 'Foudre', '30 dernières minutes', '<div class="npf-wx-compte" id="npf-wx-foudre-compte"></div>')}
                 ${carte('vent', 'Vent', 'AROME', `
                     <div class="npf-wx-boutons" id="sia-filter-vent-niveaux" role="group" aria-label="Niveau du vent">${NPF_VENT_NIVEAUX.map(n => `<button type="button" class="sia-vent-niveau" data-niveau="${n.id}" title="${n.titre}">${n.id === '10m' ? 'Sol' : n.bouton}</button>`).join('')}</div>
                     <div class="npf-wx-boutons"><button type="button" id="npf-wx-vent-anim" class="npf-wx-action"></button></div>
                     <div class="npf-meteo-detail-controle" id="npf-wx-vent-heures" hidden></div>`)}
                 ${carte('nuages', 'Nuages', 'AROME, satellite MTG', `
                     <div class="npf-wx-boutons" id="sia-filter-nuages-choix" role="group" aria-label="Nuages affichés">${NPF_NUAGES_CHOIX.map(c => `<button type="button" class="sia-nuages-choix" data-choix="${c.id}" title="${c.titre}">${c.bouton}</button>`).join('')}</div>`)}
-                <section class="npf-wx-carte npf-wx-cartes-mf">
-                    <div class="npf-wx-tete"><div><h3>Cartes Météo-France</h3><small>Pas encore de source autorisée</small></div></div>
-                    <div class="npf-wx-boutons"><button type="button" disabled>TEMSI France<small>bientôt</small></button><button type="button" disabled>WINTEM<small>bientôt</small></button></div>
+                ${carte('radar', 'Radar pluie', 'Météo-France', '<div class="npf-wx-boutons"><button type="button" id="npf-wx-radar-anim" class="npf-wx-action"></button></div>')}
+                ${carte('foudre', 'Foudre', '30 dernières minutes', '<div class="npf-wx-compte" id="npf-wx-foudre-compte"></div>')}
+                <section class="npf-cadre npf-wx-carte npf-wx-cartes-mf">
+                    <div class="npf-wx-tete"><div><h3>Cartes Météo-France</h3></div></div>
+                    <div class="npf-wx-boutons"><button type="button" id="npf-wx-temsi" class="npf-wx-action">TEMSI France<small></small></button><button type="button" disabled>WINTEM<small>bientôt</small></button></div>
                 </section>
             </div>
         </div>`;
     document.body.appendChild(f);
     f.addEventListener('click', e => {
         if (e.target === f || e.target.closest('#npf-wx-fermer')) { fermerNpfWx(); return; }
+        if (e.target.closest('#npf-wx-temsi')) { ouvrirNpfTemsi(); return; }
         if (e.target.closest('#npf-wx-radar-anim')) { animerNpfWxRadar(); return; }
         if (e.target.closest('#npf-wx-vent-anim')) { npfVentAnimToggle(); majNpfWx(); return; }
         setTimeout(majNpfWx, 0);      // interrupteurs, niveaux et choix : traités par chaque calque
@@ -99,6 +102,7 @@ function ouvrirNpfWx() {
     npfVentMajBouton();
     npfNuagesMajBouton();
     majNpfWx();
+    if (Date.now() - npfTemsi.essaiA > 5 * 60 * 1000) actualiserNpfTemsi(); else majNpfTemsiBouton();
 }
 function fermerNpfWx() { const f = document.getElementById('npf-wx-modal'); if (f) f.hidden = true; }
 

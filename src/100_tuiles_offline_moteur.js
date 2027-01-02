@@ -125,27 +125,8 @@ function getOfflinePackMaxDisplayZoomForPacks(
         GLOBAL_MIN_ZOOM,
         Math.min(GLOBAL_MAX_ZOOM, Number(nativeMaxZoom))
     );
-    const packList = Array.isArray(packs) ? packs.filter(Boolean) : [];
-    const hasOaciPack = packList.some(name => {
-        const simplified = String(name || '')
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, '')
-            .toLowerCase();
-        return isOaciOfflinePackName(name)
-            || /\boaci\b|carte\s*oaci|scan\s*oaci|\bsia\b/.test(simplified);
-    });
-
-    if (!hasOaciPack) return safeNativeMax;
-
-    /*
-     * v15.43 — un seul niveau entier au-dessus de la dernière tuile native.
-     * Avec la carte OACI z10, l'affichage peut donc atteindre z11 (~2 NM).
-     */
-    return Math.min(
-        GLOBAL_MAX_ZOOM,
-        OACI_OFFLINE_MAX_DISPLAY_ZOOM,
-        safeNativeMax + 1
-    );
+    /* v18.36 — même limite pour toutes les cartes (0,5 NM) : les tuiles du dernier niveau sont agrandies par la carte NG. */
+    return Math.max(NPF_ZOOM_LE_PLUS_PRES, safeNativeMax);
 }
 
 function buildOfflineTileUrlForPack(tilePath, packName, isLargeZip = false) {
@@ -1970,7 +1951,7 @@ function setupBaseTileLayer() {
     /*
      * Mode offline ultra stable :
      * - pas de zoom fractionnaire ;
-     * - un seul sur-zoom entier autorisé pour OACI (z10 natif -> z11 affiché) ;
+     * - v18.36 : au plus près 0,5 NM, tuiles du dernier niveau agrandies ; au plus loin 100 NM ;
      * - pas de fallback parent hors mécanisme natif de sur-zoom Leaflet ;
      * - plafond natif strict pour éviter les lectures de tuiles inexistantes ;
      * - animations désactivées pour éviter le flash blanc pendant le rafraîchissement.
@@ -1985,9 +1966,10 @@ function setupBaseTileLayer() {
         )
     );
 
-    const effectiveMinZoom = offlineTilesMode
+    const nativeMinZoom = offlineTilesMode
         ? Math.max(GLOBAL_MIN_ZOOM, Math.min(baseTileMinNativeZoom, offlineNativeMaxZoom))
         : GLOBAL_MIN_ZOOM;
+    const effectiveMinZoom = NPF_ZOOM_LE_PLUS_LOIN;
 
     const offlineDisplayMaxZoom = offlineTilesMode
         ? getOfflinePackMaxDisplayZoomForPacks(
@@ -2007,7 +1989,7 @@ function setupBaseTileLayer() {
 
     if (map.getZoom() > effectiveMaxZoom) {
         map.setView(map.getCenter(), effectiveMaxZoom, { animate: false });
-    } else if (offlineTilesMode && map.getZoom() < effectiveMinZoom) {
+    } else if (map.getZoom() < effectiveMinZoom) {
         map.setView(map.getCenter(), effectiveMinZoom, { animate: false });
     }
 
@@ -2020,7 +2002,7 @@ function setupBaseTileLayer() {
         && isNpfOfflinePackSelection();
 
     const tileLayerOptions = {
-        minNativeZoom: effectiveMinZoom,
+        minNativeZoom: nativeMinZoom,
         maxNativeZoom: offlineTilesMode ? offlineNativeMaxZoom : effectiveMaxZoom,
         minZoom: effectiveMinZoom,
         maxZoom: effectiveMaxZoom,

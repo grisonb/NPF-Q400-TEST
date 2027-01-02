@@ -1,7 +1,7 @@
 ================================================================================
 NPF-Q400 — FICHE DE REPRISE / ÉTAT DE RÉFÉRENCE ACTUEL
 Mise à jour : 02/01/2027
-Version de travail actuelle : TEST v18.35
+Version de travail actuelle : TEST v18.36
 IMPORTANT : cette fiche synthétique complète l'historique cumulatif conservé
 intégralement plus bas. Elle doit être lue AVANT toute nouvelle modification.
 ================================================================================
@@ -2599,6 +2599,53 @@ site en ligne) — À DÉCIDER, NON MODIFIÉE
 ================================================================================
 HISTORIQUE CUMULATIF DES MODIFICATIONS — CONSERVÉ INTÉGRALEMENT CI-DESSOUS
 ================================================================================
+VERSION TEST v18.36 — FENÊTRES « MÉTÉO » ET « TRAFIC » EN CADRES DE COULEUR ; ÉCHELLE DE 0,5 À 100 NM ; TEMSI FRANCE ; EXPORT DU DIAG
+================================================================================
+Base fonctionnelle : v18.35 (commit 8e145e9, poussée le 02/01/2027). Seule la TEST change. sia.js, formules et calculs : INCHANGÉS. Moteur de tuiles :
+lectures, caches et files INCHANGÉS ; seules les limites de zoom changent (src/030, src/100, demande explicite). Service worker :
+sw-v18-36_cadres-temsi-zoom.
+
+0. CONTEXTE
+- v18.35 poussée le 02/01/2027 (8e145e9) ; GitHub Pages vérifié (12 fichiers identiques au dépôt). À MESURER sur iPad.
+- Service VPS npf-meteo-vent-ecmwf 1.0.0 INSTALLÉ le 02/01/2027 (« OK installe » de Bastien), retour arrière prêt.
+- Toujours ouverts : essai long AVANT v2027.1 (NON FAIT) ; plafond d'avions (150) À DÉCIDER ; trois VRP de Valence et fréquences CTR À REVOIR (eAIP).
+
+1. FENÊTRE « MÉTÉO » (src/445, style.css), selon la maquette maquette-fenetre-wx-v2 : Vent puis Nuages, Radar pluie puis Foudre, Cartes Météo-France en bas ;
+   un cadre de couleur par partie, boutons à la couleur du cadre, nuages sur deux lignes, croix dessinée (SVG) centrée dans le rond rouge. Un bouton ▶
+   dont le calque est éteint garde sa couleur, estompée. Fonctionnement des calques : INCHANGÉ.
+2. FENÊTRE « TRAFIC » (src/130, style.css) : Moyens Nationaux (orange) et SafeSky (vert) dans deux cadres séparés, même croix. Tous les boutons
+   « Désactiver » : fond rouge, texte blanc (Moyens Nationaux, SafeSky, fiches des pélicandromes). « Activer » inchangé. « Désact. GoTo » n'est pas concerné.
+3. ÉCHELLE DE 0,5 À 100 NM, toutes les cartes hors ligne.
+   - Cause : aucun zoom n'a été perdu. Le plus près a toujours été le niveau 13 (0,8 NM pour le trait de 110 points au sud de la France). Jusqu'à la v18.33
+     l'échelle écrivait une valeur ronde et raccourcissait le trait : « 0,5 NM ». La v18.34 a mis un trait fixe et la vraie valeur : « 0,8 NM ».
+   - Correction : zoom maximal 13,65 et minimal 6,07. Après le dernier niveau de tuiles, la carte NG agrandit les tuiles. La valeur varie un peu avec la
+     latitude (0,45 à 0,54 NM en France : « 0,5 » partout). Cartes OACI : même limite (avant : 1 niveau d'agrandissement) ; elles sont donc floues au plus près.
+   - Carte en ligne : au plus loin 100 NM aussi ; au plus près, inchangée. Cadrages automatiques : toujours une échelle entière.
+4. TEMSI FRANCE (src/447 nouveau) : plein écran, zoom à deux doigts, heure de validité, choix de l'échéance (06, 09, 12, 15, 18, 21 h UTC).
+   - Source : image déjà rangée sur le NAS pour la BFG, lue par sa page existante get-temsi-image.php (sans mot de passe). Aucune demande à Météo-France ni
+     AEROWEB, aucun nouveau robot, rien à installer sur le NAS ni le VPS. Remplace le « NON IMPLÉMENTÉ » du point 7 de la v18.35, sur décision de Bastien.
+   - Copies du jour UTC gardées sur l'iPad (cache npf-q400-test-temsi-v1), lues 25 s après l'ouverture puis toutes les 30 min ; celles d'un autre jour sont
+     effacées et jamais montrées. Entre 00 h UTC et la première carte (vers 04 h 10 UTC) : « Pas encore de TEMSI ». WINTEM : toujours « bientôt ».
+5. SERVICE ECMWF (lecture seule) : 168 fichiers, 3,7 Mo de données, environ 170 Mo avec le programme ; 46,2 Go libres sur 72 Go. Effacement des anciens réseaux
+   PROUVÉ en local contre une fausse source (réseau suivant complet : l'ancien disparaît dans le même passage) ; pas encore vu sur le VPS (un seul réseau reçu).
+6. EXPORT DU DIAG (src/010) : Gmail envoyait le mail mais sa fenêtre « Envoi… » ne se fermait pas.
+   - Le texte complet n'a jamais été mis dans le corps du mail (piste de départ écartée) : NPF-Q400 partageait le fichier, un titre et une ligne, depuis la
+     v16.22 (01/09/2026, première version avec « Exporter »). Cause SUPPOSÉE : ce texte donné à côté du fichier ; Photos ne donne que l'image.
+   - Correction : le fichier seul, sans titre ni texte. Le partage du texte complet, utilisé en secours, est retiré. Annulation sans message ; bouton jamais
+     bloqué ; si iOS n'a pas fini le partage précédent : copie dans le presse-papiers ou fichier. Le DIAG dit si iOS a signalé la fin du partage.
+
+ESSAIS (PC, faux serveurs locaux ; aucun appel au vrai VPS, NAS, SafeSky ni Météo-France)
+- essais-rapides.sh (v136), complété pour les points 1 à 4 et 6 : 434/434 OK, 42 parties, 14 min (Chrome et WebKit, paysage et portrait). Mise à jour
+  v18.35 -> v18.36 par le vrai service worker puis ouverture hors ligne : 12/12. En-têtes de version de tous les fichiers contrôlés.
+- Zoom : 0,5 et 100 NM sur la carte NPF-Q400, l'OACI et l'OACI 1/500 000, aucune case vide. TEMSI : fausse image, panne réseau, copie d'hier, matin sans carte.
+- DIAG : faux partage iOS (terminé, annulé, jamais fini, impossible). Le vrai Gmail n'existe pas sur PC : cause À CONFIRMER sur iPad.
+- Captures avant / après des fenêtres Météo et Trafic en paysage.
+
+À MESURER sur iPad : partage du DIAG vers Gmail, Mail et Fichiers ; TEMSI (zoom à deux doigts, copie hors ligne) ; 0,5 NM et 100 NM ; fenêtres Météo et Trafic.
+
+
+================================================================================
+
 VERSION TEST v18.35 — NOMS DES COMMUNES ; FENÊTRE « MÉTÉO » (Wx) ; FENÊTRE « TRAFIC » ; VENT SUR 7 JOURS ; POIGNÉE AU MILIEU
 ================================================================================
 Base fonctionnelle : v18.34 (commit 3ad066a, poussée le 02/01/2027). Seule la TEST change. sia.js, formules et calculs : INCHANGÉS. Moteur de tuiles :

@@ -1,4 +1,4 @@
-/* NPF_STYLE_BUILD_VERSION: v18.35 */
+/* NPF_STYLE_BUILD_VERSION: v18.36 */
 /* ==== v18.34 — BASE DE LA CARTE (remplace leaflet.css) : niveaux, objets posés, fenêtres et étiquettes de noyau-carte.js ==== */
 .leaflet-pane, .leaflet-marker-icon, .leaflet-marker-shadow, .leaflet-pane > svg, .leaflet-pane > canvas, .leaflet-layer { position: absolute; left: 0; top: 0; }
 .leaflet-container {
@@ -132,7 +132,7 @@ body.npf-main-search-open #ui-overlay {
 .airport-popup .water-btn { background-color: var(--water-color); }
 .airport-popup .water-btn-retardant { background-color: var(--retardant-color); }
 .airport-popup .enable-btn { background-color: var(--success-color); }
-.airport-popup .disable-btn { background-color: var(--secondary-color); }
+.airport-popup .disable-btn { background-color: #d8232a; }
 .airport-popup .base-btn { background-color: var(--base-color); }
 .airport-popup .base-btn-active { background-color: var(--success-color); }
 #bingo-map-display {
@@ -18648,7 +18648,6 @@ body.npf-calculator-modal-open {
 #close-import-help-modal,
 #npf-startup-diag-close,
 .npf-info-banner-close,
-#traffic-settings-close,
 .global-link-options-close,
 .pelic-notams-modal-close,
 #sia-filter-close,
@@ -18681,7 +18680,6 @@ body.npf-calculator-modal-open {
 #close-import-help-modal,
 #npf-startup-diag-close,
 .npf-info-banner-close,
-#traffic-settings-close,
 .global-link-options-close,
 .pelic-notams-modal-close,
 #sia-filter-close,
@@ -18695,7 +18693,6 @@ body.npf-calculator-modal-open {
 #sia-profile-close,
 #npf-startup-diag-close,
 .npf-info-banner-close,
-#traffic-settings-close,
 .global-link-options-close,
 .pelic-notams-modal-close,
 .gaar-point-search-close {
@@ -18714,7 +18711,6 @@ body.npf-calculator-modal-open {
 #close-import-help-modal::after,
 #npf-startup-diag-close::after,
 .npf-info-banner-close::after,
-#traffic-settings-close::after,
 .global-link-options-close::after,
 .pelic-notams-modal-close::after,
 #sia-filter-close::after,
@@ -20121,21 +20117,26 @@ body.npf-meteo-modal-open {
 .npf-wx-barre h2 { margin: 0; font-size: 26px; font-weight: 900; color: #003f6b; }
 .npf-wx-case { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-left: auto; font-size: 17px; font-weight: 700; }
 .npf-wx-case input { width: 28px; height: 28px; margin: 0; flex: none; }
-#npf-wx-fermer { flex: none; width: 52px; height: 52px; padding: 0 0 4px; border: 0; border-radius: 50%; background: #dc2626; color: #fff; font: 700 36px/1 Arial, sans-serif; }
 .npf-wx-grille { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.npf-wx-carte { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border-radius: 14px; background: #fff; }
+.npf-wx-carte { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .npf-wx-cartes-mf { grid-column: 1 / -1; }
 .npf-wx-tete { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .npf-wx-tete h3 { margin: 0; font-size: 21px; font-weight: 900; }
 .npf-wx-tete small { font-size: 14px; color: #4b5f73; }
 .npf-wx-inter { position: relative; flex: none; width: 76px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: #94a3b8; }
 .npf-wx-inter i { position: absolute; top: 4px; left: 4px; width: 36px; height: 36px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); transition: left .15s; }
-.npf-wx-inter.active { background: #15803d; }
+.npf-wx-inter.active { background: #2fa84f; }
 .npf-wx-inter.active i { left: 36px; }
 .npf-wx-boutons { display: flex; flex-wrap: wrap; gap: 8px; }
-.npf-wx-boutons button { flex: 1 1 auto; min-height: 50px; padding: 4px 12px; border: 2px solid #b6c3d1; border-radius: 12px; background: #fff; color: #14283c; font-size: 17px; font-weight: 800; touch-action: manipulation; }
-.npf-wx-boutons button.active { border-color: #005a9c; background: #005a9c; color: #fff; }
-.npf-wx-boutons button:disabled { background: #e5e9ee; color: #64748b; }
+.npf-wx-boutons button { flex: 1 1 0; min-height: 48px; padding: 4px 6px; border: 2px solid var(--c); border-radius: 12px; background: var(--t); color: var(--d); font-family: inherit; font-size: 17px; font-weight: 800; line-height: 1.15; touch-action: manipulation; }
+.npf-wx-boutons button.active, .npf-wx-boutons button.npf-wx-action { background: var(--c); color: #fff; }
+/* ▶ d'un calque éteint : même couleur pleine, estompée. */
+.npf-wx-boutons button.npf-wx-action:disabled { opacity: .5; }
+.npf-wx-boutons button:disabled:not(.npf-wx-action) { border-color: #cbd0d6; background: #e5e7eb; color: #6b7280; }
+#sia-filter-nuages-choix { display: grid; grid-template-columns: repeat(6, 1fr); }
+#sia-filter-nuages-choix button { grid-column: span 2; }
+#sia-filter-nuages-choix button:nth-child(n+4) { grid-column: span 3; }
+.npf-wx-cartes-mf .npf-wx-boutons button { min-height: 58px; font-size: 19px; }
 .npf-wx-boutons button small { display: block; font-size: 13px; font-weight: 600; }
 .npf-wx-compte { min-height: 24px; font-size: 20px; font-weight: 800; }
 .npf-wx-heure { margin-top: auto; font-size: 16px; font-weight: 800; color: #64748b; }
@@ -20147,17 +20148,21 @@ body.npf-meteo-modal-open {
     .npf-wx-grille { grid-template-columns: 1fr; }
     .npf-wx-barre { flex-wrap: wrap; }
     .npf-wx-case { order: 3; width: 100%; margin: 0; }
-    #npf-wx-fermer { margin-left: auto; }
+    .npf-wx-barre .npf-croix-ronde { margin-left: auto; }
 }
 
 /* Fenêtre « Trafic ». */
-.npf-trafic-partie { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 2px solid #cbd5e1; }
+#traffic-settings-modal .traffic-settings-card { background: #eef1f6; border: 0; }
+#traffic-settings-modal .traffic-settings-header { align-items: center; }
+#traffic-settings-modal input, #traffic-settings-modal button { font-family: inherit; }
+.npf-trafic-partie + .npf-trafic-partie { margin-top: 20px; }
 .npf-trafic-partie-tete { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .npf-trafic-partie-tete h3 { margin: 0; font-size: 21px; font-weight: 900; }
 .npf-trafic-etat { flex: 1; font-size: 15px; font-weight: 700; color: #475569; }
 .npf-trafic-etat.npf-trafic-etat-alerte { color: #c2410c; }
 .npf-trafic-bascule { flex: none; min-width: 130px; min-height: 48px; border: 2px solid #15803d; border-radius: 12px; background: #15803d; color: #fff; font-size: 17px; font-weight: 800; touch-action: manipulation; }
-.npf-trafic-bascule.active { border-color: #b6c3d1; background: #fff; color: #14283c; }
+.npf-trafic-bascule { font-family: inherit; }
+.npf-trafic-bascule.active { border-color: #d8232a; background: #d8232a; color: #fff; }
 .npf-trafic-bascule.loading { opacity: .7; }
 .npf-trafic-ligne { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .npf-trafic-ligne .global-link-logout-button { width: auto; margin: 0; }
@@ -20177,3 +20182,39 @@ body.npf-meteo-modal-open {
 }
 #traffic-layer-button .global-link-button-count { right: -8px !important; left: auto !important; background: #1565c0 !important; }
 #traffic-layer-button .global-link-off-button-count { left: -8px !important; right: auto !important; background: #8b5a2b !important; }
+
+/* ==========================================================================
+   v18.36 — cadres de couleur des fenêtres « Météo » et « Trafic », croix dessinée, TEMSI plein écran (src/447)
+   --c : couleur du cadre ; --t : teinte claire des boutons ; --d : texte sur teinte claire.
+   ========================================================================== */
+.npf-cadre { position: relative; box-sizing: border-box; padding: 12px 14px 12px 22px; border: 3px solid var(--c); border-radius: 16px; background: #fff; }
+.npf-cadre::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 10px; border-radius: 12px 0 0 12px; background: var(--c); }
+.npf-cadre[data-calque="vent"] { --c: #0f8b8d; --t: #e3f4f4; --d: #0b5e60; }
+.npf-cadre[data-calque="nuages"] { --c: #5b6b8c; --t: #eceff5; --d: #3b4660; }
+.npf-cadre[data-calque="radar"] { --c: #1d6fd8; --t: #e6f0fc; --d: #134a92; }
+.npf-cadre[data-calque="foudre"] { --c: #e0a100; --t: #fff6dc; --d: #8a6200; }
+.npf-wx-cartes-mf { --c: #7a3fb0; --t: #f1e9f8; --d: #4d2570; }
+#npf-trafic-moyens { --c: #d9541e; }
+#npf-trafic-safesky { --c: #1f8a3d; }
+.npf-wx-modal .npf-meteo-curseur { accent-color: var(--c); }
+
+.npf-croix-ronde { flex: none; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 50px; height: 50px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: #d8232a; -webkit-appearance: none; appearance: none; touch-action: manipulation; cursor: pointer; }
+.npf-croix-ronde svg { display: block; flex: none; }
+
+.npf-temsi { position: fixed; inset: 0; z-index: 5200; display: flex; flex-direction: column; box-sizing: border-box; padding-top: var(--npf-barre-haut); padding-bottom: var(--npf-zone-bas); background: #fff; color: #14283c; }
+.npf-temsi[hidden] { display: none; }
+.npf-temsi-barre { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 3px solid #7a3fb0; background: #eef1f6; }
+.npf-temsi-titre { flex: 1; min-width: 0; font-size: 17px; font-weight: 800; }
+.npf-temsi-titre b { margin-right: 10px; font-size: 21px; color: #4d2570; }
+.npf-temsi-titre small { display: block; font-size: 13px; font-weight: 600; color: #4b5563; }
+.npf-temsi-echeances { display: flex; gap: 8px; }
+.npf-temsi-echeances button { min-height: 48px; padding: 4px 10px; border: 2px solid #7a3fb0; border-radius: 12px; background: #f1e9f8; color: #4d2570; font-family: inherit; font-size: 16px; font-weight: 800; white-space: nowrap; touch-action: manipulation; }
+.npf-temsi-echeances button.active { background: #7a3fb0; color: #fff; }
+.npf-temsi-zone { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.npf-temsi-zone img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: 50% 50%; pointer-events: none; -webkit-touch-callout: none; }
+.npf-temsi-zone img[hidden] { display: none; }
+.npf-temsi-zone p { margin: 0; padding: 60px 24px; font-size: 20px; font-weight: 700; text-align: center; }
+@media (orientation: portrait) {
+    .npf-temsi-barre { flex-wrap: wrap; }
+    .npf-temsi-echeances { order: 3; width: 100%; flex-wrap: wrap; }
+}

@@ -1,5 +1,5 @@
 /*
- * NPF-Q400 TEST v18.35 — CARTE NPF-Q400 NG v1 : dessin de la carte (MapLibre, processeur graphique).
+ * NPF-Q400 TEST v18.36 — CARTE NPF-Q400 NG v1 : dessin de la carte (MapLibre, processeur graphique).
  * - Chargée au lancement par src/450_carte_gpu.js. La vue, l'échelle, le suivi et les calculs restent dans l'app (noyau-carte.js) ;
  *   ce module ne fait que DESSINER et rendre les gestes du pilote. Aucune règle de vol n'est ici.
  * - Lectures, images et couches reprises telles quelles des essais validés (v18.04 à v18.33) ;
@@ -9,7 +9,7 @@
  * - PÉLIC, feu, traits, ligne rouge, Feu -> BASE (v18.25) : tracés, étiquettes et états RELUS dans la carte de l'app par
  *   src/450 (mêmes points, mêmes couleurs, mêmes étiquettes) ; ici, seulement leur dessin.
  */
-const APPV = 'v18.35';
+const APPV = 'v18.36';
 const MAPLIBRE_VERSION = '6.17.0';
 const MAPLIBRE_DOSSIER = 'maplibre-6.17.0';
 const MAX_DALLES_CACHE = 100;

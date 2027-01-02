@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.35';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.36';
 
 
 /*
@@ -3979,35 +3979,42 @@ function buildNpfStartupDiagnosticExportText() {
     }
 
     lines.push('');
+    lines.push(getNpfDiagPartageLine());
     lines.push('################ FIN ################');
     lines.push('Mesures enregistrées automatiquement depuis l’ouverture de NPF-Q400.');
     return lines.join('\n');
 }
 
+/* v18.36 — le fichier est partagé SEUL, comme une photo depuis Photos : ni titre ni texte à côté (ils étaient donnés à Gmail en plus du fichier, et sa
+ * fenêtre « Envoi… » ne se fermait pas). Le texte complet du DIAG n'est jamais mis dans le corps d'un mail. */
+const npfDiagPartage = { etat: 'aucun', debut: 0, ms: 0 };
+function getNpfDiagPartageLine() {
+    const p = npfDiagPartage;
+    return 'Partage du DIAG précédent : ' + p.etat + (p.debut ? ' | ouvert à ' + new Date(p.debut).toLocaleTimeString('fr-FR') + (p.ms ? ', fin signalée par iOS après ' + Math.round(p.ms / 1000) + ' s' : ', fin jamais signalée par iOS') : '');
+}
 async function exportNpfStartupDiagnostic() {
     try { npfDiagPersist(); } catch (_) {}
     const text = buildNpfStartupDiagnosticExportText();
     const date = new Date();
     const pad = n => String(n).padStart(2, '0');
     const filename = `NPF_DIAG_${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}.txt`;
-    const title = 'NPF-Q400 — Diagnostic démarrage';
 
-    try {
-        if (typeof File === 'function' && navigator.share) {
-            const file = new File([text], filename, { type: 'text/plain;charset=utf-8' });
-            const shareData = { title, text: 'Diagnostic de démarrage NPF-Q400 en pièce jointe.', files: [file] };
-            if (!navigator.canShare || navigator.canShare({ files: [file] })) {
-                await navigator.share(shareData);
+    if (typeof File === 'function' && navigator.share) {
+        const debut = Date.now(), noter = etat => { if (npfDiagPartage.debut === debut) { npfDiagPartage.etat = etat; npfDiagPartage.ms = Math.max(1, Date.now() - debut); } };
+        try {
+            const files = [new File([text], filename, { type: 'text/plain' })];
+            if (!navigator.canShare || navigator.canShare({ files })) {
+                const partage = navigator.share({ files });
+                Object.assign(npfDiagPartage, { etat: 'en cours', debut, ms: 0 });
+                await partage;
+                noter('terminé');
                 return;
             }
+        } catch (error) {
+            noter(error && error.name === 'AbortError' ? 'annulé' : 'refusé (' + (error && error.name || 'erreur') + ')');
+            if (error && error.name === 'AbortError') return;
+            console.warn('[NPF DIAG] Partage direct indisponible :', error);
         }
-        if (navigator.share) {
-            await navigator.share({ title, text });
-            return;
-        }
-    } catch (error) {
-        if (error && error.name === 'AbortError') return;
-        console.warn('[NPF DIAG] Partage direct indisponible :', error);
     }
 
     try {

@@ -1,5 +1,5 @@
-const SW_VERSION = 'sw-v18-35_meteo-wx-noms-communes';
-const APP_VERSION = 'v18.35';
+const SW_VERSION = 'sw-v18-36_cadres-temsi-zoom';
+const APP_VERSION = 'v18.36';
 const SIA_DATA_REVISION = 'sia-2026-12-24-v01-g15';
 const SIA_DATA_URL = './sia.js';
 /*
@@ -664,11 +664,13 @@ function isBriefingDocsNasRequest(url) {
         // que npf-docs-api.php (pas de délai de 8 s, pas de cache du SW).
         // v18.07 — réseau RTBA (src/370) : même passage direct (délai de 25 s de l'app, jamais de copie du SW).
         // v18.10 — météo des pélics (src/380) : même passage direct.
+        // v18.36 — TEMSI France (src/447) : même passage direct, la copie du jour est gardée par l'app.
         return parsed.hostname === 'grisonb.synology.me'
             && (parsed.pathname === '/briefing-api/npf-docs-api.php'
                 || parsed.pathname === '/briefing-api/get-sofia-notams-all.php'
                 || parsed.pathname === '/briefing-api/get-sdvfr-temporary-airspaces.php'
-                || parsed.pathname === '/briefing-api/get-meteo-pelics.php');
+                || parsed.pathname === '/briefing-api/get-meteo-pelics.php'
+                || parsed.pathname === '/briefing-api/get-temsi-image.php');
     } catch (_) {
         return false;
     }

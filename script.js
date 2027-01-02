@@ -1,4 +1,4 @@
-const NPF_SCRIPT_BUILD_VERSION = 'v18.35';
+const NPF_SCRIPT_BUILD_VERSION = 'v18.36';
 
 
 /*
@@ -3979,35 +3979,42 @@ function buildNpfStartupDiagnosticExportText() {
     }
 
     lines.push('');
+    lines.push(getNpfDiagPartageLine());
     lines.push('################ FIN ################');
     lines.push('Mesures enregistrées automatiquement depuis l’ouverture de NPF-Q400.');
     return lines.join('\n');
 }
 
+/* v18.36 — le fichier est partagé SEUL, comme une photo depuis Photos : ni titre ni texte à côté (ils étaient donnés à Gmail en plus du fichier, et sa
+ * fenêtre « Envoi… » ne se fermait pas). Le texte complet du DIAG n'est jamais mis dans le corps d'un mail. */
+const npfDiagPartage = { etat: 'aucun', debut: 0, ms: 0 };
+function getNpfDiagPartageLine() {
+    const p = npfDiagPartage;
+    return 'Partage du DIAG précédent : ' + p.etat + (p.debut ? ' | ouvert à ' + new Date(p.debut).toLocaleTimeString('fr-FR') + (p.ms ? ', fin signalée par iOS après ' + Math.round(p.ms / 1000) + ' s' : ', fin jamais signalée par iOS') : '');
+}
 async function exportNpfStartupDiagnostic() {
     try { npfDiagPersist(); } catch (_) {}
     const text = buildNpfStartupDiagnosticExportText();
     const date = new Date();
     const pad = n => String(n).padStart(2, '0');
     const filename = `NPF_DIAG_${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}.txt`;
-    const title = 'NPF-Q400 — Diagnostic démarrage';
 
-    try {
-        if (typeof File === 'function' && navigator.share) {
-            const file = new File([text], filename, { type: 'text/plain;charset=utf-8' });
-            const shareData = { title, text: 'Diagnostic de démarrage NPF-Q400 en pièce jointe.', files: [file] };
-            if (!navigator.canShare || navigator.canShare({ files: [file] })) {
-                await navigator.share(shareData);
+    if (typeof File === 'function' && navigator.share) {
+        const debut = Date.now(), noter = etat => { if (npfDiagPartage.debut === debut) { npfDiagPartage.etat = etat; npfDiagPartage.ms = Math.max(1, Date.now() - debut); } };
+        try {
+            const files = [new File([text], filename, { type: 'text/plain' })];
+            if (!navigator.canShare || navigator.canShare({ files })) {
+                const partage = navigator.share({ files });
+                Object.assign(npfDiagPartage, { etat: 'en cours', debut, ms: 0 });
+                await partage;
+                noter('terminé');
                 return;
             }
+        } catch (error) {
+            noter(error && error.name === 'AbortError' ? 'annulé' : 'refusé (' + (error && error.name || 'erreur') + ')');
+            if (error && error.name === 'AbortError') return;
+            console.warn('[NPF DIAG] Partage direct indisponible :', error);
         }
-        if (navigator.share) {
-            await navigator.share({ title, text });
-            return;
-        }
-    } catch (error) {
-        if (error && error.name === 'AbortError') return;
-        console.warn('[NPF DIAG] Partage direct indisponible :', error);
     }
 
     try {
@@ -6289,8 +6296,10 @@ const OACI_OFFLINE_MAX_NATIVE_ZOOM = 10;
 /* v17.66 — limite propre à chaque carte : la Carte OACI 1/500 000 a ses tuiles du
  * zoom 11 (affichées en natif) ; la Carte OACI reste au zoom 10 (agrandi au-delà). */
 const OACI_500000_OFFLINE_MAX_NATIVE_ZOOM = 11;
-/* v15.43 — OACI : un seul niveau de sur-zoom entier, sans nouvelle tuile. */
-const OACI_OFFLINE_MAX_DISPLAY_ZOOM = 11;
+/* v18.36 — échelle de 0,5 NM (le plus près) à 100 NM (le plus loin), trait de 110 points, pour toutes les cartes hors ligne. Au-delà du dernier niveau
+ * de tuiles, la carte NG agrandit les tuiles existantes. La valeur lue dépend un peu de la latitude : réglé sur le sud de la France. */
+const NPF_ZOOM_LE_PLUS_PRES = 13.65;
+const NPF_ZOOM_LE_PLUS_LOIN = 6.07;
 const OFFLINE_TILE_WAKE_DELAYS_MS = [250, 900, 1800, 3500, 6500, 10000];
 const OFFLINE_AUX_LAYER_START_DELAY_MS = 6500;
 const OFFLINE_DISABLE_STARTUP_FORCE_SCAN = true;
@@ -11917,27 +11926,8 @@ function getOfflinePackMaxDisplayZoomForPacks(
         GLOBAL_MIN_ZOOM,
         Math.min(GLOBAL_MAX_ZOOM, Number(nativeMaxZoom))
     );
-    const packList = Array.isArray(packs) ? packs.filter(Boolean) : [];
-    const hasOaciPack = packList.some(name => {
-        const simplified = String(name || '')
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, '')
-            .toLowerCase();
-        return isOaciOfflinePackName(name)
-            || /\boaci\b|carte\s*oaci|scan\s*oaci|\bsia\b/.test(simplified);
-    });
-
-    if (!hasOaciPack) return safeNativeMax;
-
-    /*
-     * v15.43 — un seul niveau entier au-dessus de la dernière tuile native.
-     * Avec la carte OACI z10, l'affichage peut donc atteindre z11 (~2 NM).
-     */
-    return Math.min(
-        GLOBAL_MAX_ZOOM,
-        OACI_OFFLINE_MAX_DISPLAY_ZOOM,
-        safeNativeMax + 1
-    );
+    /* v18.36 — même limite pour toutes les cartes (0,5 NM) : les tuiles du dernier niveau sont agrandies par la carte NG. */
+    return Math.max(NPF_ZOOM_LE_PLUS_PRES, safeNativeMax);
 }
 
 function buildOfflineTileUrlForPack(tilePath, packName, isLargeZip = false) {
@@ -13762,7 +13752,7 @@ function setupBaseTileLayer() {
     /*
      * Mode offline ultra stable :
      * - pas de zoom fractionnaire ;
-     * - un seul sur-zoom entier autorisé pour OACI (z10 natif -> z11 affiché) ;
+     * - v18.36 : au plus près 0,5 NM, tuiles du dernier niveau agrandies ; au plus loin 100 NM ;
      * - pas de fallback parent hors mécanisme natif de sur-zoom Leaflet ;
      * - plafond natif strict pour éviter les lectures de tuiles inexistantes ;
      * - animations désactivées pour éviter le flash blanc pendant le rafraîchissement.
@@ -13777,9 +13767,10 @@ function setupBaseTileLayer() {
         )
     );
 
-    const effectiveMinZoom = offlineTilesMode
+    const nativeMinZoom = offlineTilesMode
         ? Math.max(GLOBAL_MIN_ZOOM, Math.min(baseTileMinNativeZoom, offlineNativeMaxZoom))
         : GLOBAL_MIN_ZOOM;
+    const effectiveMinZoom = NPF_ZOOM_LE_PLUS_LOIN;
 
     const offlineDisplayMaxZoom = offlineTilesMode
         ? getOfflinePackMaxDisplayZoomForPacks(
@@ -13799,7 +13790,7 @@ function setupBaseTileLayer() {
 
     if (map.getZoom() > effectiveMaxZoom) {
         map.setView(map.getCenter(), effectiveMaxZoom, { animate: false });
-    } else if (offlineTilesMode && map.getZoom() < effectiveMinZoom) {
+    } else if (map.getZoom() < effectiveMinZoom) {
         map.setView(map.getCenter(), effectiveMinZoom, { animate: false });
     }
 
@@ -13812,7 +13803,7 @@ function setupBaseTileLayer() {
         && isNpfOfflinePackSelection();
 
     const tileLayerOptions = {
-        minNativeZoom: effectiveMinZoom,
+        minNativeZoom: nativeMinZoom,
         maxNativeZoom: offlineTilesMode ? offlineNativeMaxZoom : effectiveMaxZoom,
         minZoom: effectiveMinZoom,
         maxZoom: effectiveMaxZoom,
@@ -18543,11 +18534,11 @@ function ensureTrafficSettingsModal() {
                 <div>
                     <div id="traffic-settings-title" class="traffic-settings-title">Trafic</div>
                 </div>
-                <button type="button" id="traffic-settings-close" class="traffic-settings-close" aria-label="Fermer">×</button>
+                <button type="button" id="traffic-settings-close" class="npf-croix-ronde" aria-label="Fermer">${NPF_CROIX_SVG}</button>
             </div>
 
             <!-- v18.35 — Trafic Moyens Nationaux (src/180) : son bouton de la colonne de gauche est ici. -->
-            <section class="npf-trafic-partie" id="npf-trafic-moyens">
+            <section class="npf-cadre npf-trafic-partie" id="npf-trafic-moyens">
                 <div class="npf-trafic-partie-tete">
                     <h3>Moyens Nationaux</h3>
                     <span id="npf-moyens-etat" class="npf-trafic-etat"></span>
@@ -18562,6 +18553,7 @@ function ensureTrafficSettingsModal() {
                 </div>
             </section>
 
+            <section class="npf-cadre npf-trafic-partie" id="npf-trafic-safesky">
             <div class="npf-trafic-partie-tete">
                 <h3>SafeSky</h3>
                 <span id="npf-safesky-etat" class="npf-trafic-etat"></span>
@@ -18722,15 +18714,15 @@ function ensureTrafficSettingsModal() {
                     <span id="traffic-tracked-count" class="traffic-tracked-count"></span>
                 </div>
                 <div class="traffic-tools-note">
-                    Les indicatifs permanents intégrés à NPF sont recréés automatiquement après une réinstallation.
-                    Tu peux continuer à ajouter et retirer librement les autres indicatifs. NPF mémorise l’identifiant SafeSky, pas seulement l’indicatif.
+                    Les indicatifs permanents intégrés à NPF-Q400 sont recréés automatiquement après une réinstallation.
+                    Tu peux continuer à ajouter et retirer librement les autres indicatifs. NPF-Q400 mémorise l’identifiant SafeSky, pas seulement l’indicatif.
                 </div>
                 <div id="traffic-tracked-list" class="traffic-tracked-list"></div>
             </div>
 
 
             <div class="traffic-settings-note">Altitude maxi vide = pas de limite haute. « Autour de mon altitude » affiche une tranche ±. « Du sol à + » ne fixe aucune limite basse. Les trafics sont recherchés dans le rayon choisi autour du centre de la carte. Les trafics au sol sont masqués par défaut et apparaissent uniquement lorsque « Afficher les trafics au sol » est coché. Rafraîchissement toutes les 5 secondes. Le déplacement intermédiaire est extrapolé localement. Les données SafeSky/ADS-B restent indicatives et non certifiées.</div>
-
+            </section>
         </div>
     `;
 
@@ -65291,6 +65283,8 @@ function getNpfVentAnimEtat() {
  * Vent ou foudre allumé : zones SIA et points VFR masqués sur la carte, sauf si « Afficher zones et points VFR » est coché (décoché au départ,
  * choix gardé). Les réglages de l'œil et du « N » ne sont pas modifiés : tout revient comme avant quand vent et foudre sont éteints.
  * ========================================================================== */
+/* v18.36 — croix dessinée : centrée dans le rond quel que soit l'appareil (un caractère « × » ne l'est pas sur iPad). */
+const NPF_CROIX_SVG = '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true"><path d="M3 3L19 19M19 3L3 19" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none"/></svg>';
 const NPF_WX_FORCER_KEY = 'npfWxAfficherZonesV1';
 const npfWx = { forcer: false, attenteAnimation: 0 };
 try { npfWx.forcer = localStorage.getItem(NPF_WX_FORCER_KEY) === '1'; } catch (_) {}
@@ -65319,7 +65313,7 @@ function creerNpfWx() {
     f.className = 'npf-wx-modal';
     f.hidden = true;
     const carte = (id, titre, sous, corps) => `
-        <section class="npf-wx-carte" data-calque="${id}">
+        <section class="npf-cadre npf-wx-carte" data-calque="${id}">
             <div class="npf-wx-tete">
                 <div><h3>${titre}</h3><small>${sous}</small></div>
                 <button type="button" id="sia-filter-${id}" class="npf-wx-inter" role="switch" aria-label="${titre}"><i></i></button>
@@ -65332,26 +65326,27 @@ function creerNpfWx() {
             <div class="npf-wx-barre">
                 <h2 id="npf-wx-titre">Météo</h2>
                 <label class="npf-wx-case"><input type="checkbox" id="npf-wx-zones"><span>Afficher zones et points VFR</span></label>
-                <button type="button" id="npf-wx-fermer" aria-label="Fermer">×</button>
+                <button type="button" id="npf-wx-fermer" class="npf-croix-ronde" aria-label="Fermer">${NPF_CROIX_SVG}</button>
             </div>
             <div class="npf-wx-grille">
-                ${carte('radar', 'Radar pluie', 'Météo-France', '<div class="npf-wx-boutons"><button type="button" id="npf-wx-radar-anim" class="npf-wx-action"></button></div>')}
-                ${carte('foudre', 'Foudre', '30 dernières minutes', '<div class="npf-wx-compte" id="npf-wx-foudre-compte"></div>')}
                 ${carte('vent', 'Vent', 'AROME', `
                     <div class="npf-wx-boutons" id="sia-filter-vent-niveaux" role="group" aria-label="Niveau du vent">${NPF_VENT_NIVEAUX.map(n => `<button type="button" class="sia-vent-niveau" data-niveau="${n.id}" title="${n.titre}">${n.id === '10m' ? 'Sol' : n.bouton}</button>`).join('')}</div>
                     <div class="npf-wx-boutons"><button type="button" id="npf-wx-vent-anim" class="npf-wx-action"></button></div>
                     <div class="npf-meteo-detail-controle" id="npf-wx-vent-heures" hidden></div>`)}
                 ${carte('nuages', 'Nuages', 'AROME, satellite MTG', `
                     <div class="npf-wx-boutons" id="sia-filter-nuages-choix" role="group" aria-label="Nuages affichés">${NPF_NUAGES_CHOIX.map(c => `<button type="button" class="sia-nuages-choix" data-choix="${c.id}" title="${c.titre}">${c.bouton}</button>`).join('')}</div>`)}
-                <section class="npf-wx-carte npf-wx-cartes-mf">
-                    <div class="npf-wx-tete"><div><h3>Cartes Météo-France</h3><small>Pas encore de source autorisée</small></div></div>
-                    <div class="npf-wx-boutons"><button type="button" disabled>TEMSI France<small>bientôt</small></button><button type="button" disabled>WINTEM<small>bientôt</small></button></div>
+                ${carte('radar', 'Radar pluie', 'Météo-France', '<div class="npf-wx-boutons"><button type="button" id="npf-wx-radar-anim" class="npf-wx-action"></button></div>')}
+                ${carte('foudre', 'Foudre', '30 dernières minutes', '<div class="npf-wx-compte" id="npf-wx-foudre-compte"></div>')}
+                <section class="npf-cadre npf-wx-carte npf-wx-cartes-mf">
+                    <div class="npf-wx-tete"><div><h3>Cartes Météo-France</h3></div></div>
+                    <div class="npf-wx-boutons"><button type="button" id="npf-wx-temsi" class="npf-wx-action">TEMSI France<small></small></button><button type="button" disabled>WINTEM<small>bientôt</small></button></div>
                 </section>
             </div>
         </div>`;
     document.body.appendChild(f);
     f.addEventListener('click', e => {
         if (e.target === f || e.target.closest('#npf-wx-fermer')) { fermerNpfWx(); return; }
+        if (e.target.closest('#npf-wx-temsi')) { ouvrirNpfTemsi(); return; }
         if (e.target.closest('#npf-wx-radar-anim')) { animerNpfWxRadar(); return; }
         if (e.target.closest('#npf-wx-vent-anim')) { npfVentAnimToggle(); majNpfWx(); return; }
         setTimeout(majNpfWx, 0);      // interrupteurs, niveaux et choix : traités par chaque calque
@@ -65385,6 +65380,7 @@ function ouvrirNpfWx() {
     npfVentMajBouton();
     npfNuagesMajBouton();
     majNpfWx();
+    if (Date.now() - npfTemsi.essaiA > 5 * 60 * 1000) actualiserNpfTemsi(); else majNpfTemsiBouton();
 }
 function fermerNpfWx() { const f = document.getElementById('npf-wx-modal'); if (f) f.hidden = true; }
 
@@ -65422,6 +65418,202 @@ function majNpfWx() {
 })();
 function getNpfWxDiagLine() {
     return 'Fenêtre Wx : zones et points VFR ' + (isNpfSiaMasqueParMeteo() ? 'MASQUÉS par le vent ou la foudre' : npfWx.forcer ? 'toujours affichés (case cochée)' : 'selon l’œil et le N');
+}
+/* ==========================================================================
+ * v18.36 — TEMSI FRANCE (fenêtre « Météo », cadre « Cartes Météo-France »)
+ * L'app lit l'image déjà rangée sur le NAS pour la BFG (get-temsi-image.php, sans mot de passe) : aucune demande à Météo-France ni à AEROWEB.
+ * Six échéances par jour (06, 09, 12, 15, 18 et 21 h UTC) ; l'échéance est l'heure de validité. Celles du jour UTC sont gardées sur l'iPad pour
+ * le vol hors ligne ; celles d'un autre jour sont effacées et jamais montrées.
+ * ========================================================================== */
+const NPF_TEMSI_URL = 'https://grisonb.synology.me/briefing-api/get-temsi-image.php?echeance=';
+const NPF_TEMSI_CACHE = 'npf-q400-test-temsi-v1';
+const NPF_TEMSI_HEURES = [6, 9, 12, 15, 18, 21];
+const NPF_TEMSI_RELIRE_MS = 60 * 60 * 1000;       // copie relue au plus une fois par heure (image parfois corrigée)
+const NPF_TEMSI_PASSAGE_MS = 30 * 60 * 1000;
+const npfTemsi = { copies: new Map(), encours: null, echec: '', essaiA: 0, choisie: '', url: '', vue: { z: 1, x: 0, y: 0 } };
+
+function getNpfTemsiJour(t = Date.now()) { return new Date(t).toISOString().slice(0, 10).replace(/-/g, ''); }
+function getNpfTemsiDate(ech) { return new Date(Date.UTC(+ech.slice(0, 4), +ech.slice(4, 6) - 1, +ech.slice(6, 8), +ech.slice(8, 10))); }
+function getNpfTemsiCle(ech) { return new URL('./temsi/' + ech, window.location.href).toString(); }
+/* Échéances du jour présentes sur l'iPad. */
+function getNpfTemsiDuJour() { const j = getNpfTemsiJour(); return [...npfTemsi.copies.keys()].filter(e => e.startsWith(j)).sort(); }
+/* La plus proche de maintenant ; à égalité, la suivante. */
+function getNpfTemsiProche(t = Date.now()) {
+    return getNpfTemsiDuJour().reduce((a, e) => (!a || Math.abs(getNpfTemsiDate(e) - t) <= Math.abs(getNpfTemsiDate(a) - t) ? e : a), '');
+}
+function getNpfTemsiHeureLocale(d) { return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }); }
+
+/* Copies gardées : relues, et celles d'un autre jour effacées. */
+async function lireNpfTemsiCopies() {
+    if (!('caches' in window)) return;
+    const c = await caches.open(NPF_TEMSI_CACHE), j = getNpfTemsiJour(), vues = new Map();
+    for (const q of await c.keys()) {
+        const ech = q.url.split('/').pop();
+        if (!/^\d{14}$/.test(ech) || !ech.startsWith(j)) { await c.delete(q); continue; }
+        const r = await c.match(q);
+        vues.set(ech, Number(r && r.headers.get('x-npf-recue')) || 0);
+    }
+    npfTemsi.copies = vues;
+}
+async function lireNpfTemsiImage(ech) {
+    if (!ech.startsWith(getNpfTemsiJour())) return null;
+    const r = await (await caches.open(NPF_TEMSI_CACHE)).match(getNpfTemsiCle(ech));
+    return r ? await r.blob() : null;
+}
+async function chargerNpfTemsiEcheance(ech) {
+    const arret = new AbortController(), minuterie = setTimeout(() => arret.abort(), 20000);
+    try {
+        const r = await fetch(NPF_TEMSI_URL + ech, { signal: arret.signal, cache: 'no-store', credentials: 'omit' });
+        if (r.status === 404) return false;                                      // pas encore produite
+        if (!r.ok) throw new Error('réponse ' + r.status);
+        const b = await r.arrayBuffer(), o = new Uint8Array(b);
+        if (o.length < 1000 || o[0] !== 0x89 || o[1] !== 0x50 || o[2] !== 0x4E || o[3] !== 0x47) throw new Error('image illisible');
+        const a = Date.now();
+        await (await caches.open(NPF_TEMSI_CACHE)).put(getNpfTemsiCle(ech), new Response(b, { headers: { 'Content-Type': 'image/png', 'x-npf-recue': String(a) } }));
+        npfTemsi.copies.set(ech, a);
+        return true;
+    } finally { clearTimeout(minuterie); }
+}
+/* Un seul passage à la fois. Sans réseau : les copies du jour restent. */
+function actualiserNpfTemsi() {
+    if (npfTemsi.encours) return npfTemsi.encours;
+    npfTemsi.encours = (async () => {
+        try {
+            await lireNpfTemsiCopies();
+            npfTemsi.essaiA = Date.now();
+            const j = getNpfTemsiJour();
+            for (const h of NPF_TEMSI_HEURES) {
+                const ech = j + String(h).padStart(2, '0') + '0000';
+                if (Date.now() - (npfTemsi.copies.get(ech) || 0) < NPF_TEMSI_RELIRE_MS) continue;
+                await chargerNpfTemsiEcheance(ech);
+            }
+            npfTemsi.echec = '';
+        } catch (e) {
+            npfTemsi.echec = navigator.onLine === false ? 'pas de réseau' : e && e.name === 'AbortError' ? 'délai dépassé' : String(e && e.message || e).slice(0, 80);
+        } finally {
+            npfTemsi.encours = null;
+            majNpfTemsiBouton();
+            majNpfTemsiVisionneuse();
+        }
+    })();
+    majNpfTemsiBouton();
+    return npfTemsi.encours;
+}
+function majNpfTemsiBouton() {
+    const s = document.querySelector('#npf-wx-temsi small');
+    if (!s) return;
+    const e = getNpfTemsiProche();
+    npfMeteoTexte(s, e ? `valide à ${e.slice(8, 10)} h UTC (${getNpfTemsiHeureLocale(getNpfTemsiDate(e))})` : npfTemsi.encours ? 'chargement…' : npfTemsi.echec ? 'pas de copie du jour, serveur injoignable' : 'pas encore de carte aujourd’hui');
+}
+
+/* ---------- Visionneuse plein écran : un doigt déplace, deux doigts agrandissent, double toucher = agrandir ou revenir ---------- */
+function creerNpfTemsiVisionneuse() {
+    let f = document.getElementById('npf-temsi');
+    if (f) return f;
+    f = document.createElement('div');
+    f.id = 'npf-temsi';
+    f.className = 'npf-temsi';
+    f.hidden = true;
+    f.innerHTML = `
+        <div class="npf-temsi-barre">
+            <div class="npf-temsi-titre"><b>TEMSI France</b><span id="npf-temsi-validite"></span><small id="npf-temsi-copie"></small></div>
+            <div class="npf-temsi-echeances" id="npf-temsi-echeances" role="group" aria-label="Heure de validité"></div>
+            <button type="button" id="npf-temsi-fermer" class="npf-croix-ronde" aria-label="Fermer">${NPF_CROIX_SVG}</button>
+        </div>
+        <div class="npf-temsi-zone"><img id="npf-temsi-image" alt="Carte TEMSI France" draggable="false"><p id="npf-temsi-message" hidden></p></div>`;
+    document.body.appendChild(f);
+    f.querySelector('#npf-temsi-fermer').addEventListener('click', fermerNpfTemsi);
+    f.querySelector('#npf-temsi-echeances').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { npfTemsi.choisie = b.dataset.echeance; majNpfTemsiVisionneuse(); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !f.hidden) { e.stopImmediatePropagation(); fermerNpfTemsi(); } }, true);
+    const zone = f.querySelector('.npf-temsi-zone'), doigts = new Map(), v = npfTemsi.vue;
+    let dernierToucher = 0, bouge = 0;
+    const centre = () => { const r = zone.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    const agrandir = (z, px, py) => { const [cx, cy] = centre(), n = Math.max(1, Math.min(8, z)), k = n / v.z; v.x = (px - cx) - ((px - cx) - v.x) * k; v.y = (py - cy) - ((py - cy) - v.y) * k; v.z = n; };
+    zone.addEventListener('pointerdown', e => { e.preventDefault(); try { zone.setPointerCapture(e.pointerId); } catch (_) {} doigts.set(e.pointerId, [e.clientX, e.clientY]); if (doigts.size === 1) bouge = 0; });
+    zone.addEventListener('pointermove', e => {
+        const a = doigts.get(e.pointerId);
+        if (!a) return;
+        const b = [e.clientX, e.clientY];
+        bouge += Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (doigts.size === 1) { v.x += b[0] - a[0]; v.y += b[1] - a[1]; } else if (doigts.size === 2) {
+            const o = [...doigts].find(([i]) => i !== e.pointerId)[1], d0 = Math.hypot(a[0] - o[0], a[1] - o[1]), d1 = Math.hypot(b[0] - o[0], b[1] - o[1]);
+            v.x += (b[0] - a[0]) / 2; v.y += (b[1] - a[1]) / 2;
+            if (d0 > 5) agrandir(v.z * d1 / d0, (b[0] + o[0]) / 2, (b[1] + o[1]) / 2);
+            dernierToucher = 0;
+        }
+        doigts.set(e.pointerId, b);
+        poserNpfTemsiVue();
+    });
+    const lever = e => {
+        const seul = doigts.size === 1;
+        if (!doigts.delete(e.pointerId) || e.type !== 'pointerup' || !seul || bouge > 12) return;
+        if (e.timeStamp - dernierToucher < 350) { agrandir(v.z > 1.05 ? 1 : 2.5, e.clientX, e.clientY); poserNpfTemsiVue(); dernierToucher = 0; } else dernierToucher = e.timeStamp;
+    };
+    zone.addEventListener('pointerup', lever);
+    zone.addEventListener('pointercancel', lever);
+    zone.addEventListener('wheel', e => { e.preventDefault(); agrandir(v.z * Math.exp(-e.deltaY / 400), e.clientX, e.clientY); poserNpfTemsiVue(); }, { passive: false });
+    f.querySelector('#npf-temsi-image').addEventListener('load', poserNpfTemsiVue);
+    window.addEventListener('resize', () => { if (!f.hidden) poserNpfTemsiVue(); });
+    return f;
+}
+/* L'image ne sort jamais de l'écran : au plus son bord au bord de la zone. */
+function poserNpfTemsiVue() {
+    const im = document.getElementById('npf-temsi-image'), zone = im && im.parentElement, v = npfTemsi.vue;
+    if (!zone || !im.naturalWidth) return;
+    const k = Math.min(zone.clientWidth / im.naturalWidth, zone.clientHeight / im.naturalHeight);
+    const mx = Math.max(0, (im.naturalWidth * k * v.z - zone.clientWidth) / 2), my = Math.max(0, (im.naturalHeight * k * v.z - zone.clientHeight) / 2);
+    v.x = Math.max(-mx, Math.min(mx, v.x));
+    v.y = Math.max(-my, Math.min(my, v.y));
+    im.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.z})`;
+}
+async function majNpfTemsiVisionneuse() {
+    const f = document.getElementById('npf-temsi');
+    if (!f || f.hidden) return;
+    const liste = getNpfTemsiDuJour();
+    if (!liste.includes(npfTemsi.choisie)) npfTemsi.choisie = getNpfTemsiProche();
+    const ech = npfTemsi.choisie, im = f.querySelector('#npf-temsi-image'), msg = f.querySelector('#npf-temsi-message');
+    f.querySelector('#npf-temsi-echeances').innerHTML = liste.map(e => `<button type="button" data-echeance="${e}" class="${e === ech ? 'active' : ''}">${e.slice(8, 10)} h UTC</button>`).join('');
+    let image = null;
+    try { image = ech ? await lireNpfTemsiImage(ech) : null; } catch (_) {}
+    if (f.hidden || ech !== npfTemsi.choisie) return;
+    if (npfTemsi.url) URL.revokeObjectURL(npfTemsi.url);
+    npfTemsi.url = image ? URL.createObjectURL(image) : '';
+    im.hidden = !image;
+    if (image) im.src = npfTemsi.url; else im.removeAttribute('src');
+    msg.hidden = !!image;
+    msg.textContent = image ? '' : npfTemsi.encours ? 'Chargement de la TEMSI…' : npfTemsi.echec ? 'Pas de TEMSI du jour sur l’iPad, et serveur injoignable (' + npfTemsi.echec + ').' : 'Pas encore de TEMSI pour aujourd’hui. La première arrive en général vers 04 h 10 UTC.';
+    const d = image && getNpfTemsiDate(ech);
+    f.querySelector('#npf-temsi-validite').textContent = d ? `valide le ${d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })} à ${ech.slice(8, 10)} h UTC (${getNpfTemsiHeureLocale(d)} heure locale)` : '';
+    f.querySelector('#npf-temsi-copie').textContent = image ? 'Copie reçue à ' + getNpfTemsiHeureLocale(new Date(npfTemsi.copies.get(ech))) + ' heure locale' + (npfTemsi.echec ? ' · serveur injoignable' : '') : '';
+}
+function ouvrirNpfTemsi() {
+    const f = creerNpfTemsiVisionneuse();
+    f.hidden = false;
+    npfTemsi.choisie = getNpfTemsiProche();
+    Object.assign(npfTemsi.vue, { z: 1, x: 0, y: 0 });
+    actualiserNpfTemsi();
+    majNpfTemsiVisionneuse();
+}
+function fermerNpfTemsi() {
+    const f = document.getElementById('npf-temsi');
+    if (!f) return;
+    f.hidden = true;
+    f.querySelector('#npf-temsi-image').removeAttribute('src');
+    if (npfTemsi.url) { URL.revokeObjectURL(npfTemsi.url); npfTemsi.url = ''; }
+}
+/* Copie prise sans rien toucher : 25 s après l'ouverture de l'app, puis toutes les 30 min quand elle est à l'écran. */
+(function installerNpfTemsi() {
+    setTimeout(actualiserNpfTemsi, 25000);
+    setInterval(() => {
+        if (document.hidden) return;
+        const f = document.getElementById('npf-temsi'), jour = getNpfTemsiJour();
+        if ([...npfTemsi.copies.keys()].some(e => !e.startsWith(jour)) || Date.now() - npfTemsi.essaiA >= NPF_TEMSI_PASSAGE_MS) actualiserNpfTemsi();
+        else if (f && f.hidden) majNpfTemsiBouton();
+    }, 60000);
+})();
+function getNpfTemsiDiagLine() {
+    const l = getNpfTemsiDuJour();
+    return 'TEMSI France : ' + (l.length ? l.length + ' du jour gardée(s), ' + l.map(e => e.slice(8, 10)).join(' ') + ' h UTC' : 'aucune du jour') + ' | dernier essai ' + (npfTemsi.essaiA ? new Date(npfTemsi.essaiA).toLocaleTimeString('fr-FR') : 'pas encore') + (npfTemsi.echec ? ' | échec : ' + npfTemsi.echec : '');
 }
 /* ==========================================================================
    v18.34 — CARTE NPF-Q400 NG v1 : la seule carte de l'app
@@ -66063,7 +66255,7 @@ function preparerNpfCarteGpuBanc() {
 function appendNpfCarteGpuDiagLines(lines) {
     const S = npfCarteGpu;
     lines.push('');
-    lines.push('################ CARTE NPF-Q400 NG v1 (v18.35) ################');
+    lines.push('################ CARTE NPF-Q400 NG v1 (v18.36) ################');
     lines.push('Carte : ' + NPF_CARTE_NOM + ' (seule carte de l’app) | état : ' + S.etat + ' | ouvertures : ' + S.ouvertures + (S.abandon ? ' | ⚠ ARRÊTÉE après ' + NPF_CARTE_GPU_RELANCES_MAX + ' rechargements' : ''));
     try { lines.push('Mémoire estimée : ' + (S.module && S.etat === 'active' ? S.module.memoire().texte : 'carte pas encore affichée')); } catch (_) {}
     lines.push('Contexte graphique : ' + S.pertes + ' perte(s), ' + S.reprises + ' reprise(s)');
@@ -66072,6 +66264,7 @@ function appendNpfCarteGpuDiagLines(lines) {
     lines.push(getNpfContoursDiagLine());
     lines.push(getNpfNomsCommunesDiagLine());
     lines.push(getNpfWxDiagLine());
+    lines.push(getNpfTemsiDiagLine());
     try { appendNpfCarteGpuTraficLines(lines); } catch (_) {}
     try {
         const m = S.module;
@@ -66372,7 +66565,7 @@ function brancherNpfCarteGpu() {
     map.options.zoomSnap = 0;
     map.getBoundsZoom = function (...a) {
         this.options.zoomSnap = 1;
-        try { return L.Map.prototype.getBoundsZoom.apply(this, a); } finally { this.options.zoomSnap = 0; }
+        try { return Math.floor(L.Map.prototype.getBoundsZoom.apply(this, a)); } finally { this.options.zoomSnap = 0; }
     };
     map.on('layeradd layerremove', prevoirNpfCarteGpuFeu);
     map.on('zoomend', relireNpfCarteGpuFeu);

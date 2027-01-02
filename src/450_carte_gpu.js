@@ -638,7 +638,7 @@ function preparerNpfCarteGpuBanc() {
 function appendNpfCarteGpuDiagLines(lines) {
     const S = npfCarteGpu;
     lines.push('');
-    lines.push('################ CARTE NPF-Q400 NG v1 (v18.35) ################');
+    lines.push('################ CARTE NPF-Q400 NG v1 (v18.36) ################');
     lines.push('Carte : ' + NPF_CARTE_NOM + ' (seule carte de l’app) | état : ' + S.etat + ' | ouvertures : ' + S.ouvertures + (S.abandon ? ' | ⚠ ARRÊTÉE après ' + NPF_CARTE_GPU_RELANCES_MAX + ' rechargements' : ''));
     try { lines.push('Mémoire estimée : ' + (S.module && S.etat === 'active' ? S.module.memoire().texte : 'carte pas encore affichée')); } catch (_) {}
     lines.push('Contexte graphique : ' + S.pertes + ' perte(s), ' + S.reprises + ' reprise(s)');
@@ -647,6 +647,7 @@ function appendNpfCarteGpuDiagLines(lines) {
     lines.push(getNpfContoursDiagLine());
     lines.push(getNpfNomsCommunesDiagLine());
     lines.push(getNpfWxDiagLine());
+    lines.push(getNpfTemsiDiagLine());
     try { appendNpfCarteGpuTraficLines(lines); } catch (_) {}
     try {
         const m = S.module;
@@ -947,7 +948,7 @@ function brancherNpfCarteGpu() {
     map.options.zoomSnap = 0;
     map.getBoundsZoom = function (...a) {
         this.options.zoomSnap = 1;
-        try { return L.Map.prototype.getBoundsZoom.apply(this, a); } finally { this.options.zoomSnap = 0; }
+        try { return Math.floor(L.Map.prototype.getBoundsZoom.apply(this, a)); } finally { this.options.zoomSnap = 0; }
     };
     map.on('layeradd layerremove', prevoirNpfCarteGpuFeu);
     map.on('zoomend', relireNpfCarteGpuFeu);
